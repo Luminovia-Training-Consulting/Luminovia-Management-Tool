@@ -45,7 +45,7 @@ fn create(doc: &str, owner: &str, input: &Input<'_>) -> WithQuery {
         .values_panic([
             uuid(doc),
             uuid(owner),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::val(input.scope),
             Expr::val(input.kind),
             id(input.room),
@@ -128,7 +128,7 @@ fn version(doc: &str, id: &str, n: i32, path: &str, p: &Input<'_>) -> InsertStat
             Expr::val(p.name),
             Expr::val(p.mime),
             Expr::val(p.size),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             uuid(p.request),
         ])
         .take()

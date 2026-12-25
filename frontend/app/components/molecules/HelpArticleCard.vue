@@ -58,7 +58,7 @@ defineExpose({
       {{ selected?.title[lang] ?? word('Probleme lösen', 'Troubleshooting') }}
     </h2>
     <template v-if="selected">
-      <p class="leading-relaxed text-muted-foreground">{{ selected.summary[lang] }}</p>
+      <p class="leading-relaxed text-muted">{{ selected.summary[lang] }}</p>
       <div class="grid gap-2">
         <h3 class="font-display text-base font-semibold tracking-tight">
           {{ word('So gehst du vor', 'How to proceed') }}
@@ -101,7 +101,7 @@ defineExpose({
         class="grid gap-1.5 rounded-r-xl border-l-4 border-l-calendar-mint bg-surface-muted/40 p-4"
       >
         <h3 class="font-display font-semibold">{{ item.title[lang] }}</h3>
-        <p class="text-sm leading-relaxed text-muted-foreground">{{ item.body[lang] }}</p>
+        <p class="text-sm leading-relaxed text-muted">{{ item.body[lang] }}</p>
         <a
           v-if="visibleModules.some((row) => row.id === item.topic)"
           class="w-fit text-sm font-semibold text-calendar-peach underline underline-offset-4 hover:opacity-80"
@@ -123,7 +123,7 @@ defineExpose({
             <span class="font-mono text-calendar-peach">{{ entry.code }}</span> ·
             {{ word(entry.title[0], entry.title[1]) }}
           </h4>
-          <p class="text-sm text-muted-foreground">{{ word(entry.body[0], entry.body[1]) }}</p>
+          <p class="text-sm text-muted">{{ word(entry.body[0], entry.body[1]) }}</p>
         </article>
       </section>
     </template>

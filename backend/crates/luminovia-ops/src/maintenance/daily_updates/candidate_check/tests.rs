@@ -192,6 +192,50 @@ fn database_options_and_memory_health_diagnostics() {
     assert_eq!(kvm2_updated["command"][4], "shared_buffers=256MB");
     assert_eq!(kvm2_updated["command"][6], "effective_cache_size=1GB");
 
+    let nvme_cmd = vec![
+        "postgres".to_owned(),
+        "-c".to_owned(),
+        "log_min_messages=warning".to_owned(),
+        "-c".to_owned(),
+        "shared_buffers=1536MB".to_owned(),
+        "-c".to_owned(),
+        "effective_cache_size=4GB".to_owned(),
+        "-c".to_owned(),
+        "work_mem=12MB".to_owned(),
+        "-c".to_owned(),
+        "maintenance_work_mem=256MB".to_owned(),
+        "-c".to_owned(),
+        "max_connections=80".to_owned(),
+        "-c".to_owned(),
+        "effective_io_concurrency=200".to_owned(),
+        "-c".to_owned(),
+        "random_page_cost=1.1".to_owned(),
+        "-c".to_owned(),
+        "jit=off".to_owned(),
+        "-c".to_owned(),
+        "wal_buffers=16MB".to_owned(),
+        "-c".to_owned(),
+        "checkpoint_completion_target=0.9".to_owned(),
+        "-c".to_owned(),
+        "min_wal_size=512MB".to_owned(),
+        "-c".to_owned(),
+        "max_wal_size=2GB".to_owned(),
+        "-c".to_owned(),
+        "pg_stat_statements.track=top".to_owned(),
+    ];
+    let nvme_db = json!({
+        "mem_limit": 4500u64 * 1024 * 1024,
+        "shm_size": 2u64 * 1024 * 1024 * 1024,
+        "command": nvme_cmd
+    });
+    let nvme_updated = candidate_database_options(&nvme_db);
+    assert_eq!(nvme_updated["mem_limit"].as_u64(), Some(1536 * 1024 * 1024));
+    assert_eq!(nvme_updated["shm_size"].as_u64(), Some(256 * 1024 * 1024));
+    assert_eq!(nvme_updated["command"][2], "log_min_messages=log");
+    assert_eq!(nvme_updated["command"][4], "shared_buffers=256MB");
+    assert_eq!(nvme_updated["command"][6], "effective_cache_size=1GB");
+    assert_eq!(nvme_updated["command"][12], "max_connections=120");
+
     let mem_diag = candidate_database_memory_diagnostics(
         &json!({ "HostConfig": { "Memory": 402_653_184 }, "State": { "OOMKilled": false } }),
         "low 0\noom 3\noom_kill 1\noom 9999999999999999\n",

@@ -109,7 +109,7 @@ const availableItems = computed<PortalSelectItem[]>(() => [
 <template>
   <div v-if="confirm" class="space-y-4 [overflow-wrap:anywhere]">
     <p>{{ confirm.label }}</p>
-    <p v-if="busy" role="status" class="text-sm text-muted-foreground">
+    <p v-if="busy" role="status" class="text-sm text-muted">
       {{ confirm.value.action === 'clear' ? 'Gespräch wird entfernt …' : 'Aktion wird ausgeführt …' }}
     </p>
     <div class="flex flex-wrap gap-2">
@@ -214,9 +214,7 @@ const availableItems = computed<PortalSelectItem[]>(() => [
         placeholder="Mitglied suchen"
         class="mt-2"
       />
-      <p v-if="!filteredMembers.length" class="mt-2 text-xs text-muted-foreground">
-        Keine passenden Mitglieder.
-      </p>
+      <p v-if="!filteredMembers.length" class="mt-2 text-xs text-muted">Keine passenden Mitglieder.</p>
       <div
         v-for="member in filteredMembers"
         :key="member.user_id"

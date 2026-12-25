@@ -1,23 +1,36 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
-import { useRoute } from '#app'
+import { useRoute, useRouter } from '#imports'
 import { z } from 'zod'
 import LearningDirectory from '~/components/templates/LearningDirectory.vue'
 const CourseRoom = defineAsyncComponent(() => import('~/components/templates/CourseRoom.vue'))
 const CourseReviews = defineAsyncComponent(() => import('~/components/templates/CourseReviews.vue'))
+const LearningProgrammesPanel = defineAsyncComponent(
+  () => import('~/components/templates/LearningProgrammesPanel.vue'),
+)
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import SectionNav, { type SectionNavItem } from '~/components/molecules/SectionNav.vue'
 import { useInstallation } from '~/composables/useInstallation'
 
-type LmsSection = 'teaching' | 'materials' | 'assignments' | 'submissions' | 'lti'
+type LmsSection = 'teaching' | 'materials' | 'assignments' | 'submissions' | 'exams' | 'enrolments' | 'lti'
 
 const { capabilities, state, refresh } = useInstallation()
 const route = useRoute()
+const router = useRouter()
 const run = computed(() => z.uuid().safeParse(route.query.run).data)
+const showProgrammes = computed(() => !run.value && route.query.view === 'programmes')
 const section = computed<LmsSection>(() => {
   const raw = route.query.section
-  if (raw === 'materials' || raw === 'assignments' || raw === 'submissions') return raw
+  if (
+    raw === 'materials' ||
+    raw === 'assignments' ||
+    raw === 'submissions' ||
+    raw === 'exams' ||
+    raw === 'enrolments'
+  ) {
+    return raw
+  }
   if (raw === 'lti' && capabilities.value?.lms) return 'lti'
   if (typeof route.query.assignment === 'string' && route.query.assignment) return 'assignments'
   return 'teaching'
@@ -59,6 +72,22 @@ const navItems = computed<SectionNavItem[]>(() => {
       current: section.value === 'submissions',
     },
     {
+      key: 'exams',
+      label: 'Prüfungen',
+      to: { path: '/lms', query: { run: id, section: 'exams' } },
+      icon: 'i-lucide-file-check-2',
+      tone: 'pink',
+      current: section.value === 'exams',
+    },
+    {
+      key: 'enrolments',
+      label: 'Teilnehmende',
+      to: { path: '/lms', query: { run: id, section: 'enrolments' } },
+      icon: 'i-lucide-users',
+      tone: 'sky',
+      current: section.value === 'enrolments',
+    },
+    {
       key: 'materials',
       label: 'Materialien',
       to: { path: '/lms', query: { run: id, section: 'materials' } },
@@ -83,6 +112,15 @@ const navItems = computed<SectionNavItem[]>(() => {
 <template>
   <AsyncState v-if="!capabilities" :state="state === 'ready' ? 'loading' : state" @retry="refresh" />
   <CourseReviews v-else-if="route.query.view === 'reviews' && !capabilities.academy" />
+  <section v-else-if="!capabilities.lms" class="mx-auto grid max-w-6xl gap-6">
+    <PageHeader
+      :level="2"
+      accent="mint"
+      title="Mein Lernbereich"
+      description="Die Lernplattform ist für diese Installation derzeit deaktiviert."
+    />
+    <AsyncState state="denied" message="Die Lernplattform ist für diese Installation derzeit deaktiviert." />
+  </section>
   <section v-else class="mx-auto grid max-w-6xl gap-6">
     <PageHeader
       :level="2"
@@ -91,6 +129,15 @@ const navItems = computed<SectionNavItem[]>(() => {
       description="Kurse, Unterricht, Aufgaben, Abgaben und Materialien an einem Ort."
     >
       <template #actions>
+        <UButton
+          :to="showProgrammes ? '/lms' : { path: '/lms', query: { view: 'programmes' } }"
+          color="neutral"
+          variant="outline"
+          :icon="showProgrammes ? 'i-lucide-arrow-left' : 'i-lucide-route'"
+          class="rounded-full"
+        >
+          {{ showProgrammes ? 'Alle Kurse' : 'Lernprogramme' }}
+        </UButton>
         <UButton
           v-if="!capabilities.academy"
           to="/my-reviews"
@@ -133,6 +180,10 @@ const navItems = computed<SectionNavItem[]>(() => {
         standalone
       />
     </template>
+    <LearningProgrammesPanel
+      v-else-if="showProgrammes"
+      @open-course="(id) => router.push({ path: '/lms', query: { run: id } })"
+    />
     <AsyncState v-else-if="route.query.run !== undefined" state="denied" />
     <LearningDirectory v-else :installation="capabilities" />
   </section>

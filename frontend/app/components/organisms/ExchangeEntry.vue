@@ -192,14 +192,14 @@ function onCompanyPlatformChange(checked: boolean) {
             {{ actionSummaryLabel }}
           </UBadge>
         </div>
-        <p class="mt-0.5 text-xs text-muted-foreground wrap-anywhere">
+        <p class="mt-0.5 text-xs text-muted wrap-anywhere">
           {{ row.description }} · <span class="font-mono">{{ row.name }}</span>
         </p>
         <div
           v-if="row.period || row.amount"
           class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
         >
-          <span v-if="row.period" class="inline-flex items-center gap-1 text-muted-foreground">
+          <span v-if="row.period" class="inline-flex items-center gap-1 text-muted">
             <UIcon name="i-lucide-calendar-days" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
             {{ row.period }}
           </span>
@@ -254,7 +254,7 @@ function onCompanyPlatformChange(checked: boolean) {
       <p
         v-for="(file, index) in row.skippedPdfs"
         :key="'pdf-' + index"
-        class="flex items-center gap-2 break-all text-xs text-muted-foreground"
+        class="flex items-center gap-2 break-all text-xs text-muted"
       >
         <UIcon name="i-lucide-paperclip" class="size-3.5 shrink-0" aria-hidden="true" />
         PDF-Anhang wird beim JSON-Import übersprungen:
@@ -262,7 +262,7 @@ function onCompanyPlatformChange(checked: boolean) {
       </p>
       <TransferDiagnostic v-if="row.issue" :issue="row.issue" />
       <template v-else-if="state?.receipt">
-        <p class="break-all font-mono text-xs text-muted-foreground">Import-ID {{ state.requestId }}</p>
+        <p class="break-all font-mono text-xs text-muted">Import-ID {{ state.requestId }}</p>
         <div class="flex flex-wrap gap-2">
           <UButton
             v-if="state.receipt.course_run_id"
@@ -322,7 +322,7 @@ function onCompanyPlatformChange(checked: boolean) {
         <p v-if="row.companyMismatch" class="rounded-md bg-warning/10 p-2.5 text-xs text-warning">
           Quellunternehmen „{{ row.sourceCompany }}“ weicht vom Zielunternehmen „{{ row.companyName }}“ ab.
         </p>
-        <p v-if="row.requiresCompany && !enabled" class="text-sm text-muted-foreground">
+        <p v-if="row.requiresCompany && !enabled" class="text-sm text-muted">
           Wähle ein Zielunternehmen für diesen Eintrag.
         </p>
         <p v-if="staff && row.publishHint" class="rounded-md bg-secondary p-3 text-sm">
@@ -447,7 +447,7 @@ function onCompanyPlatformChange(checked: boolean) {
             row.canSynthesizeOffer &&
             (action === 'publish' || action === 'assign')
           "
-          class="text-xs text-muted-foreground"
+          class="text-xs text-muted"
         >
           Beim Import wird automatisch ein verknüpfter
           {{ row.effectiveAudience === 'marketplace' ? 'Stellenbörsen-Auftrag' : 'Unternehmensauftrag' }}

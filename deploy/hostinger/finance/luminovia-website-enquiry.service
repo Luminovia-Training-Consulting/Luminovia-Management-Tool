@@ -38,3 +38,6 @@ MemoryDenyWriteExecute=yes
 MemoryMax=256M
 TasksMax=16
 LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

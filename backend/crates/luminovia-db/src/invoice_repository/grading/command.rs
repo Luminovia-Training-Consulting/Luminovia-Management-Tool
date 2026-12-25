@@ -1,8 +1,13 @@
 use super::*;
 use crate::invoice_repository::learning_notices::Notice;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CourseWeightedGradebookCommandInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Request {
+pub(crate) struct Request {
     p_run_id: String,
     p_action: String,
     p_payload: Value,

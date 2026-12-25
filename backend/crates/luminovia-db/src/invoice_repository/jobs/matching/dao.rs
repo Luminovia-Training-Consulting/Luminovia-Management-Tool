@@ -37,7 +37,7 @@ pub(super) async fn preferences(db: &mut PgConnection) -> Result<Option<Preferen
 }
 
 pub(super) async fn lock_preferences(db: &mut PgConnection) -> Result<Option<i32>> {
-    let uid: Expr = Func::cust("auth.uid").into();
+    let uid: Expr = crate::invoice_repository::builder::auth_uid();
     let hash = Func::cust("hashtextextended")
         .arg(uid.cast_as("text"))
         .arg(Expr::val(0_i64));
@@ -82,14 +82,14 @@ pub(super) async fn write_preferences(
             Query::update()
                 .table(table)
                 .values(fields)
-                .and_where(Expr::col("user_id").eq(Func::cust("auth.uid"))),
+                .and_where(Expr::col("user_id").eq(crate::invoice_repository::builder::auth_uid())),
         )
     } else {
         let mut q = Query::insert();
         q.into_table(table)
             .columns(std::iter::once("user_id").chain(fields.iter().map(|(name, _)| *name)))
             .values(
-                std::iter::once(Expr::from(Func::cust("auth.uid")))
+                std::iter::once(crate::invoice_repository::builder::auth_uid())
                     .chain(fields.into_iter().map(|(_, value)| value)),
             )
             .map_err(|_| super::INVALID)?;

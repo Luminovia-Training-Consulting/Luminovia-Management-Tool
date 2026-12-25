@@ -2,7 +2,7 @@
 //! actor visibility and the draft row lock protects revision comparisons.
 use super::{PgConnection, Result};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Order, Query};
+use sea_query::{Expr, ExprTrait, Order, Query};
 use sqlx::postgres::PgRow;
 
 pub(super) async fn shape(db: &mut PgConnection, version: i32) -> Result<Vec<PgRow>> {
@@ -67,7 +67,7 @@ pub(super) async fn draw(
             .values_panic([
                 uuid(run),
                 Expr::val(version),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(number),
                 Expr::val(positions).cast_as("int[]"),
             ])

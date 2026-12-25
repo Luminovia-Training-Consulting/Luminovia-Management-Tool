@@ -178,6 +178,7 @@ onMounted(load)
   <UModal
     :open="true"
     title="Teil- und Schlussrechnungen"
+    description="Rechnungsserie, Anteile und Fälligkeiten verwalten."
     :dismissible="!busy"
     :ui="{
       content: 'max-h-[min(92dvh,56rem)] w-[min(58rem,calc(100%-2rem))] max-w-none',

@@ -1,6 +1,6 @@
 //! Assignment and staff queries for readiness planning.
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
-use sea_query::{Expr, ExprTrait, Func, JoinType, OnConflict, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, JoinType, OnConflict, Query, SelectStatement};
 use sqlx::{PgConnection, postgres::PgRow, query_as_with, query_scalar_with};
 use std::sync::LazyLock;
 
@@ -13,7 +13,7 @@ pub(super) async fn lock_profiles(
         .expr(text("id"))
         .from(("private", "start_assign_profiles"))
         .and_where(Expr::col("id").is_in(vec![
-            Expr::from(Func::cust("auth.uid")),
+            crate::invoice_repository::builder::auth_uid(),
             uuid(responsible),
             Expr::val(backup.map(str::to_owned)).cast_as("text").cast_as("uuid"),
         ]))

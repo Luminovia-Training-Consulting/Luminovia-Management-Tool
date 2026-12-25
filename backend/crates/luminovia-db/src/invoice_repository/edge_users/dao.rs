@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 pub(super) async fn actor(db: &mut PgConnection) -> Result<String> {
     let (s, a) = statement(
         Query::select()
-            .expr(Expr::from(Func::cust("auth.uid")).cast_as("text"))
+            .expr(crate::invoice_repository::builder::auth_uid().cast_as("text"))
             .and_where(
                 Expr::from(Func::cust("current_setting").arg("request.path").arg(true))
                     .eq("/rpc/reserve_invitation"),

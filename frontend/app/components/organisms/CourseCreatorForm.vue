@@ -89,7 +89,7 @@ function change() {
 </script>
 <template>
   <form class="grid min-w-0 gap-4 text-sm" @submit.prevent="change">
-    <p class="text-muted-foreground" role="status">Schritt {{ step + 1 }} von 3 · {{ steps[step] }}</p>
+    <p class="text-muted" role="status">Schritt {{ step + 1 }} von 3 · {{ steps[step] }}</p>
     <fieldset class="grid min-w-0 gap-3" :disabled="locked">
       <template v-if="step === 0">
         <PortalDisclosure v-if="academy" label="Organisation oder Vorlage suchen">
@@ -116,7 +116,7 @@ function change() {
             class="w-full"
             @update:model-value="organisationChanged"
         /></label>
-        <p v-if="enquiry" class="text-muted-foreground">
+        <p v-if="enquiry" class="text-muted">
           Die Organisation stammt aus der Anfrage und bleibt fest zugeordnet.
         </p>
         <label class="grid gap-1"
@@ -203,6 +203,6 @@ function change() {
         >
       </div>
     </fieldset>
-    <p role="status" class="text-muted-foreground">{{ status }}</p>
+    <p role="status" class="text-muted">{{ status }}</p>
   </form>
 </template>

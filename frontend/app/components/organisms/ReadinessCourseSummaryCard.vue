@@ -54,14 +54,14 @@ function ringStroke(state: string) {
     :ui="{ body: 'grid min-w-0 gap-4' }"
   >
     <header class="space-y-1.5">
-      <p class="text-muted-foreground">{{ course.organisation_name ?? 'Freier Kurs' }}</p>
+      <p class="text-muted">{{ course.organisation_name ?? 'Freier Kurs' }}</p>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="font-display text-2xl leading-tight font-bold tracking-tight">{{ course.title }}</h3>
         <UBadge :color="statusColor(course.status)" variant="subtle" class="tabular-nums font-semibold">
           {{ progressLabels[course.status] }} · {{ course.percentage }} %
         </UBadge>
       </div>
-      <p v-if="course.starts_at" class="text-muted-foreground tabular-nums">
+      <p v-if="course.starts_at" class="text-muted tabular-nums">
         {{ courseTime(course.starts_at, course.time_zone) }} · {{ course.time_zone }} ·
         {{ course.delivery_type === 'online' ? 'Online' : course.venue }}
       </p>
@@ -77,7 +77,7 @@ function ringStroke(state: string) {
         {{ course.completed_count }} von {{ course.applicable_count }} erledigt
       </p>
     </div>
-    <p v-if="course.effective_deadline" class="text-muted-foreground tabular-nums">
+    <p v-if="course.effective_deadline" class="text-muted tabular-nums">
       Vorbereiten bis {{ courseTime(course.effective_deadline, course.time_zone) }}
     </p>
     <nav class="flex flex-wrap gap-2" aria-label="Kursaktionen">
@@ -146,7 +146,7 @@ function ringStroke(state: string) {
     </div>
     <div
       v-if="course.checks.some((item) => item.applicable) && !visibleChecks.length"
-      class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3 text-muted-foreground"
+      class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3 text-muted"
     >
       <p>Keine offenen Prüfpunkte – alle Anforderungen sind erfüllt.</p>
       <UButton

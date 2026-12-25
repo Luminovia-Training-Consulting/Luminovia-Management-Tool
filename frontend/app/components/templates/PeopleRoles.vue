@@ -297,7 +297,7 @@ function dismiss() {
             {{ person?.display_name || fields.email }} ·
             {{ person ? selected.map((key) => roleNames[key]).join(', ') : roleNames[fields.role] }}
           </p>
-          <p v-if="!person && mode === 'create'" class="text-xs text-muted-foreground">
+          <p v-if="!person && mode === 'create'" class="text-xs text-muted">
             Das Konto wird direkt mit temporärem Startpasswort angelegt und eine Zugangs-E-Mail zum Setzen des
             eigenen Passworts automatisch versendet.
           </p>

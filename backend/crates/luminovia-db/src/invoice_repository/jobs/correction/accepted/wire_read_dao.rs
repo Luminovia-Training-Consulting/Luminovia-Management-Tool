@@ -1,7 +1,7 @@
 //! Storage writes for staff-accepted assignment corrections.
 //! The caller owns the transaction and the surrounding authorization and version checks.
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::PgConnection;
 
 /// Record the financial split using the original decimal strings and database casts.
@@ -58,7 +58,7 @@ pub(super) async fn ready_event(
             .columns(["course_run_id", "actor_id", "action", "details"])
             .values_panic([
                 uuid(run),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::Constant("assignment_amendment".into()),
                 Expr::val(details).cast_as("text").cast_as("jsonb"),
             ]),
@@ -85,7 +85,7 @@ pub(super) async fn event(
             ])
             .values_panic([
                 uuid(key),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::Constant("apply_staff_direct".into()),
                 Expr::val(reason.to_owned()),
                 Expr::Constant(1.into()),

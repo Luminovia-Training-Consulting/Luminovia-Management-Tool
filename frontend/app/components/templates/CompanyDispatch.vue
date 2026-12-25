@@ -182,7 +182,7 @@ onMounted(() => {
             @update:model-value="contact = fromSelectValue($event)"
           />
         </label>
-        <p v-if="automatic" class="text-xs text-muted-foreground">
+        <p v-if="automatic" class="text-xs text-muted">
           Wähle die Person ausdrücklich aus, damit sie auch bei weiteren Kontakten Standard bleibt.
         </p>
         <div class="flex flex-wrap gap-2">
@@ -304,7 +304,7 @@ onMounted(() => {
               </div>
             </li>
           </ul>
-          <p v-else class="text-xs text-muted-foreground">Noch keine Klassen angelegt.</p>
+          <p v-else class="text-xs text-muted">Noch keine Klassen angelegt.</p>
           <form
             v-if="editing"
             class="grid gap-2 rounded-lg border border-hairline bg-surface-muted/30 p-3"

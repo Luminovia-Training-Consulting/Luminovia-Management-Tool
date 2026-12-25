@@ -5,9 +5,7 @@ use crate::invoice_repository::{
     activity_dao::{business, business_write, wire},
     builder::{statement, text, uuid, uuid_set},
 };
-use sea_query::{
-    Expr, ExprTrait, Func, InsertStatement, JoinType, Query, SubQueryStatement, WithQuery,
-};
+use sea_query::{Expr, ExprTrait, InsertStatement, JoinType, Query, SubQueryStatement, WithQuery};
 use sqlx::{PgConnection, Result};
 use std::sync::LazyLock;
 
@@ -45,7 +43,7 @@ pub(super) fn changed(
     ))
 }
 pub(super) fn actor() -> Expr {
-    Func::cust("auth.uid").into()
+    crate::invoice_repository::builder::auth_uid()
 }
 pub(super) fn cast(s: Option<&str>, ty: &'static str) -> Expr {
     Expr::val(s.map(str::to_owned)).cast_as("text").cast_as(ty)

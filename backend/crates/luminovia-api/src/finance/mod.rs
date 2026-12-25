@@ -285,6 +285,406 @@ async fn request_slot_for(
 async fn request_slot(capacity: Arc<Semaphore>) -> Option<tokio::sync::OwnedSemaphorePermit> {
     request_slot_for(capacity, SLOT_WAIT).await
 }
+pub(crate) mod read_cache {
+    use axum::body::Bytes;
+    use luminovia_domain::{Assurance, InvoiceSession};
+    use moka::future::Cache;
+    use sha2::{Digest, Sha256};
+    use std::{
+        collections::HashMap,
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicU64, Ordering},
+        },
+        time::Duration,
+    };
+
+    const PUBLIC_CACHE_TTL: Duration = Duration::from_secs(60);
+    const PUBLIC_CACHE_CAPACITY: u64 = 64;
+    const USER_CACHE_TTL: Duration = Duration::from_secs(3);
+    const USER_CACHE_CAPACITY: u64 = 2048;
+    const MAX_USER_EPOCHS: usize = 4096;
+
+    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+    struct PublicCacheKey {
+        public_epoch: u64,
+        path: &'static str,
+        body_sha256: [u8; 32],
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+    struct UserCacheKey {
+        user_id: String,
+        assurance: u8,
+        session_id: String,
+        global_epoch: u64,
+        user_epoch: u64,
+        path: &'static str,
+        body_sha256: [u8; 32],
+    }
+
+    pub(super) struct UserScope {
+        user_id: String,
+        assurance: u8,
+        session_id: String,
+    }
+
+    impl UserScope {
+        pub(super) fn from_session(session: &InvoiceSession) -> Self {
+            Self {
+                user_id: session.actor.to_string(),
+                assurance: match session.assurance {
+                    Assurance::Aal1 => 1,
+                    Assurance::Aal2 => 2,
+                },
+                session_id: session.session_id.clone(),
+            }
+        }
+    }
+
+    pub(super) fn public_cache_path(path: &str) -> Option<&'static str> {
+        match path {
+            "/rest/v1/rpc/installation_capabilities" => {
+                Some("/rest/v1/rpc/installation_capabilities")
+            }
+            "/rest/v1/rpc/academy_public_branding" => Some("/rest/v1/rpc/academy_public_branding"),
+            "/rest/v1/rpc/academy_public_brand_links" => {
+                Some("/rest/v1/rpc/academy_public_brand_links")
+            }
+            "/rest/v1/rpc/academy_public_logo" => Some("/rest/v1/rpc/academy_public_logo"),
+            "/rest/v1/rpc/academy_pwa_icon" => Some("/rest/v1/rpc/academy_pwa_icon"),
+            _ => None,
+        }
+    }
+
+    pub(super) fn user_cache_path(path: &str) -> Option<&'static str> {
+        match path {
+            "/rest/v1/rpc/calendar_course_runs" => Some("/rest/v1/rpc/calendar_course_runs"),
+            "/rest/v1/rpc/course_library" => Some("/rest/v1/rpc/course_library"),
+            "/rest/v1/rpc/job_dashboard" => Some("/rest/v1/rpc/job_dashboard"),
+            "/rest/v1/rpc/dashboard_financial_summary" => {
+                Some("/rest/v1/rpc/dashboard_financial_summary")
+            }
+            "/rest/v1/rpc/portal_bootstrap" => Some("/rest/v1/rpc/portal_bootstrap"),
+            _ => None,
+        }
+    }
+
+    fn canonical_body_hash(body: &[u8]) -> [u8; 32] {
+        let normalized = if body.iter().all(u8::is_ascii_whitespace) {
+            b"{}".to_vec()
+        } else if let Ok(value) = serde_json::from_slice::<serde_json::Value>(body)
+            && let Ok(canonical) = serde_json::to_vec(&value)
+        {
+            canonical
+        } else {
+            body.to_vec()
+        };
+        Sha256::digest(normalized).into()
+    }
+
+    pub(crate) struct ReadCache {
+        public: Cache<PublicCacheKey, Bytes>,
+        user: Cache<UserCacheKey, Bytes>,
+        public_epoch: AtomicU64,
+        global_epoch: AtomicU64,
+        user_epoch_seq: AtomicU64,
+        user_epochs: Mutex<HashMap<String, u64>>,
+    }
+
+    impl ReadCache {
+        pub(crate) fn new() -> Self {
+            Self {
+                public: Cache::builder()
+                    .max_capacity(PUBLIC_CACHE_CAPACITY)
+                    .time_to_live(PUBLIC_CACHE_TTL)
+                    .build(),
+                user: Cache::builder()
+                    .max_capacity(USER_CACHE_CAPACITY)
+                    .time_to_live(USER_CACHE_TTL)
+                    .build(),
+                public_epoch: AtomicU64::new(0),
+                global_epoch: AtomicU64::new(0),
+                user_epoch_seq: AtomicU64::new(0),
+                user_epochs: Mutex::new(HashMap::new()),
+            }
+        }
+
+        pub(crate) fn invalidate_public(&self) {
+            self.public_epoch.fetch_add(1, Ordering::AcqRel);
+            self.public.invalidate_all();
+        }
+
+        pub(crate) fn invalidate_all(&self) {
+            self.global_epoch.fetch_add(1, Ordering::AcqRel);
+            self.user.invalidate_all();
+        }
+
+        pub(crate) fn invalidate_user(&self, user_id: &str) {
+            let next = self.user_epoch_seq.fetch_add(1, Ordering::AcqRel) + 1;
+            let mut epochs = self
+                .user_epochs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if epochs.len() >= MAX_USER_EPOCHS && !epochs.contains_key(user_id) {
+                epochs.clear();
+                drop(epochs);
+                self.invalidate_all();
+                return;
+            }
+            epochs.insert(user_id.to_owned(), next);
+        }
+
+        pub(crate) fn handle_notify(&self, payload: &str) {
+            match payload {
+                "all" | "global" => self.invalidate_all(),
+                "public" => self.invalidate_public(),
+                _ => {
+                    if let Some(raw) = payload.strip_prefix("user:")
+                        && let Ok(uuid) = luminovia_domain::identifiers::uuid_lower(raw)
+                    {
+                        self.invalidate_user(&uuid);
+                    }
+                }
+            }
+        }
+
+        pub(super) async fn get_or_load_public<E, F, Fut>(
+            &self,
+            path: &'static str,
+            body: &[u8],
+            loader: F,
+        ) -> Result<Bytes, Arc<E>>
+        where
+            E: Send + Sync + 'static,
+            F: FnOnce() -> Fut,
+            Fut: std::future::Future<Output = Result<Bytes, E>>,
+        {
+            let key = PublicCacheKey {
+                public_epoch: self.public_epoch.load(Ordering::Acquire),
+                path,
+                body_sha256: canonical_body_hash(body),
+            };
+            self.public.try_get_with(key, loader()).await
+        }
+
+        pub(super) async fn get_or_load_user<E, F, Fut>(
+            &self,
+            scope: &UserScope,
+            path: &'static str,
+            body: &[u8],
+            loader: F,
+        ) -> Result<Bytes, Arc<E>>
+        where
+            E: Send + Sync + 'static,
+            F: FnOnce() -> Fut,
+            Fut: std::future::Future<Output = Result<Bytes, E>>,
+        {
+            let user_epoch = self
+                .user_epochs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&scope.user_id)
+                .copied()
+                .unwrap_or(0);
+            let key = UserCacheKey {
+                user_id: scope.user_id.clone(),
+                assurance: scope.assurance,
+                session_id: scope.session_id.clone(),
+                global_epoch: self.global_epoch.load(Ordering::Acquire),
+                user_epoch,
+                path,
+                body_sha256: canonical_body_hash(body),
+            };
+            self.user.try_get_with(key, loader()).await
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::sync::atomic::AtomicUsize;
+
+        fn test_scope(uid: &str, assurance: Assurance, sid: &str) -> UserScope {
+            let session = InvoiceSession {
+                actor: luminovia_domain::identifiers::UserId::from_bytes(
+                    luminovia_domain::identifiers::parse_uuid_bytes(uid).unwrap(),
+                ),
+                session_id: sid.to_owned(),
+                assurance,
+            };
+            UserScope::from_session(&session)
+        }
+
+        #[tokio::test]
+        async fn single_flight_coalesces_concurrent_reads_and_invalidation_clears_immediately() {
+            let cache = Arc::new(ReadCache::new());
+            let loads = Arc::new(AtomicUsize::new(0));
+            let scope = Arc::new(test_scope(
+                "00000000-0000-4000-8000-000000000001",
+                Assurance::Aal2,
+                "sess-1",
+            ));
+
+            let mut tasks = Vec::with_capacity(30);
+            for _ in 0..30 {
+                let cache = Arc::clone(&cache);
+                let loads = Arc::clone(&loads);
+                let scope = Arc::clone(&scope);
+                tasks.push(tokio::spawn(async move {
+                    cache
+                        .get_or_load_user(
+                            &scope,
+                            "/rest/v1/rpc/course_library",
+                            br#"{"b":2,"a":1}"#,
+                            || async move {
+                                let n = loads.fetch_add(1, Ordering::SeqCst) + 1;
+                                tokio::time::sleep(Duration::from_millis(40)).await;
+                                Ok::<_, &'static str>(Bytes::from(format!("v{n}")))
+                            },
+                        )
+                        .await
+                        .unwrap()
+                }));
+            }
+            for task in tasks {
+                assert_eq!(task.await.unwrap(), Bytes::from_static(b"v1"));
+            }
+            assert_eq!(loads.load(Ordering::SeqCst), 1);
+
+            // Canonical JSON key ordering hits the cached entry without reloading.
+            let hit = cache
+                .get_or_load_user(
+                    &scope,
+                    "/rest/v1/rpc/course_library",
+                    br#"{ "a": 1, "b": 2 }"#,
+                    || async {
+                        loads.fetch_add(1, Ordering::SeqCst);
+                        Ok::<_, &'static str>(Bytes::from_static(b"unexpected"))
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(hit, Bytes::from_static(b"v1"));
+            assert_eq!(loads.load(Ordering::SeqCst), 1);
+
+            // Different assurance level must not share the cached value.
+            let aal1 = test_scope(
+                "00000000-0000-4000-8000-000000000001",
+                Assurance::Aal1,
+                "sess-1",
+            );
+            let miss_aal1 = cache
+                .get_or_load_user(
+                    &aal1,
+                    "/rest/v1/rpc/course_library",
+                    br#"{"a":1,"b":2}"#,
+                    || async {
+                        let n = loads.fetch_add(1, Ordering::SeqCst) + 1;
+                        Ok::<_, &'static str>(Bytes::from(format!("v{n}")))
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(miss_aal1, Bytes::from_static(b"v2"));
+
+            // Synchronous user invalidation clears cached value immediately.
+            cache.invalidate_user("00000000-0000-4000-8000-000000000001");
+            let after_user_inv = cache
+                .get_or_load_user(
+                    &scope,
+                    "/rest/v1/rpc/course_library",
+                    br#"{"a":1,"b":2}"#,
+                    || async {
+                        let n = loads.fetch_add(1, Ordering::SeqCst) + 1;
+                        Ok::<_, &'static str>(Bytes::from(format!("v{n}")))
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(after_user_inv, Bytes::from_static(b"v3"));
+
+            // Global invalidation clears immediately.
+            cache.invalidate_all();
+            let after_all_inv = cache
+                .get_or_load_user(
+                    &scope,
+                    "/rest/v1/rpc/course_library",
+                    br#"{"a":1,"b":2}"#,
+                    || async {
+                        let n = loads.fetch_add(1, Ordering::SeqCst) + 1;
+                        Ok::<_, &'static str>(Bytes::from(format!("v{n}")))
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(after_all_inv, Bytes::from_static(b"v4"));
+
+            // Public cache never caches errors and clears immediately on invalidate_public.
+            let pub_loads = Arc::new(AtomicUsize::new(0));
+            let first_err = cache
+                .get_or_load_public("/rest/v1/rpc/installation_capabilities", b"", || {
+                    let pub_loads = Arc::clone(&pub_loads);
+                    async move {
+                        pub_loads.fetch_add(1, Ordering::SeqCst);
+                        Err::<Bytes, &'static str>("boom")
+                    }
+                })
+                .await;
+            assert!(first_err.is_err());
+            let first_ok = cache
+                .get_or_load_public("/rest/v1/rpc/installation_capabilities", b"{}", || {
+                    let pub_loads = Arc::clone(&pub_loads);
+                    async move {
+                        let n = pub_loads.fetch_add(1, Ordering::SeqCst) + 1;
+                        Ok::<_, &'static str>(Bytes::from(format!("p{n}")))
+                    }
+                })
+                .await
+                .unwrap();
+            assert_eq!(first_ok, Bytes::from_static(b"p2"));
+            let cached_ok = cache
+                .get_or_load_public("/rest/v1/rpc/installation_capabilities", b"", || {
+                    let pub_loads = Arc::clone(&pub_loads);
+                    async move {
+                        let n = pub_loads.fetch_add(1, Ordering::SeqCst) + 1;
+                        Ok::<_, &'static str>(Bytes::from(format!("p{n}")))
+                    }
+                })
+                .await
+                .unwrap();
+            assert_eq!(cached_ok, Bytes::from_static(b"p2"));
+            cache.handle_notify("public");
+            let reloaded_ok = cache
+                .get_or_load_public("/rest/v1/rpc/installation_capabilities", b"{}", || {
+                    let pub_loads = Arc::clone(&pub_loads);
+                    async move {
+                        let n = pub_loads.fetch_add(1, Ordering::SeqCst) + 1;
+                        Ok::<_, &'static str>(Bytes::from(format!("p{n}")))
+                    }
+                })
+                .await
+                .unwrap();
+            assert_eq!(reloaded_ok, Bytes::from_static(b"p3"));
+            assert_eq!(pub_loads.load(Ordering::SeqCst), 3);
+        }
+
+        #[test]
+        fn canonical_body_hash_normalizes_empty_and_json_key_order() {
+            assert_eq!(canonical_body_hash(b""), canonical_body_hash(b"{}"));
+            assert_eq!(canonical_body_hash(b"  \n\t "), canonical_body_hash(b"{}"));
+            assert_eq!(
+                canonical_body_hash(br#"{"b":2,"a":{"y":1,"x":0}}"#),
+                canonical_body_hash(br#"{ "a": { "x": 0, "y": 1 }, "b": 2 }"#)
+            );
+            assert_ne!(
+                canonical_body_hash(br#"{"a":1}"#),
+                canonical_body_hash(br#"{"a":2}"#)
+            );
+        }
+    }
+}
+
 use luminovia_db::invoice_repository::routes::*;
 use luminovia_db::invoice_repository::{
     CATALOGUE_ROUTES, EDITOR_ROUTES, EXCHANGE_ROUTES, ExchangeRequest, FRAMEWORK_ROUTES,
@@ -298,14 +698,16 @@ pub(crate) async fn configured_routes(
     (
         Router,
         Option<luminovia_db::invoice_repository::InvoiceRepository>,
+        Arc<read_cache::ReadCache>,
     ),
     &'static str,
 > {
     if !luminovia_db::portal_route::valid_contract() {
         return Err("invalid portal route contract");
     }
+    let read_cache = Arc::new(read_cache::ReadCache::new());
     let enabled = base.is_some() && key.is_some();
-    let router = routes(base, key)?;
+    let router = routes_with_cache(base, key, Arc::clone(&read_cache))?;
     let names = [
         "LUMINOVIA_INVOICE_DB_SOCKET",
         "LUMINOVIA_INVOICE_DB_DATABASE",
@@ -364,12 +766,12 @@ pub(crate) async fn configured_routes(
         if enabled {
             return Err("The native backend requires dedicated invoice database settings");
         }
-        return Ok((router, None));
+        return Ok((router, None, read_cache));
     }
     if !enabled {
         return Err("Invoice database requires finance authentication");
     }
-    let mut repository = direct::connect(config.clone(), 8).await?;
+    let mut repository = direct::connect(config.clone(), 16).await?;
     if let [Some(login), Some(secret)] = xapi {
         let [socket, db, _, _] = config.clone();
         let options = luminovia_db::storage::options(
@@ -415,12 +817,22 @@ pub(crate) async fn configured_routes(
     Ok((
         router.layer(Extension(repository.clone())),
         Some(repository),
+        read_cache,
     ))
 }
 
+#[cfg(test)]
 pub(super) fn routes(
     base: Option<OsString>,
     key: Option<OsString>,
+) -> Result<Router, &'static str> {
+    routes_with_cache(base, key, Arc::new(read_cache::ReadCache::new()))
+}
+
+pub(super) fn routes_with_cache(
+    base: Option<OsString>,
+    key: Option<OsString>,
+    read_cache: Arc<read_cache::ReadCache>,
 ) -> Result<Router, &'static str> {
     let invalid = "Invalid finance Supabase URL or publishable key";
     match (base, key) {
@@ -442,6 +854,7 @@ pub(super) fn routes(
                     "/functions/v1/accounts/v1/sessions/current",
                     axum::routing::delete(logout_current_session),
                 )
+                .layer(Extension(read_cache))
                 .with_state((repository, Arc::new(Semaphore::new(IN_FLIGHT)))))
         }
         _ => Err(invalid),
@@ -734,6 +1147,7 @@ fn parse_logout_scope(query: Option<&str>) -> Option<&'static str> {
 async fn logout_current_session(
     State((repository, capacity)): State<(DashboardRepository, Arc<Semaphore>)>,
     Extension(id): Extension<RequestId>,
+    Extension(read_cache): Extension<Arc<read_cache::ReadCache>>,
     direct_reader: Option<Extension<luminovia_db::invoice_repository::InvoiceRepository>>,
     uri: Uri,
     headers: HeaderMap,
@@ -763,6 +1177,7 @@ async fn logout_current_session(
     match scope {
         "local" => {
             luminovia_auth::account_auth::revoke_session(&uid, sid).await;
+            read_cache.invalidate_user(&uid);
             if let Some(reader) = reader {
                 let _ = reader
                     .emit_auth_revoke(&format!("session:{uid}:{sid}"))
@@ -771,6 +1186,7 @@ async fn logout_current_session(
         }
         "others" => {
             luminovia_auth::account_auth::invalidate_user(&uid).await;
+            read_cache.invalidate_user(&uid);
             if let Some(reader) = reader {
                 let _ = reader.emit_auth_revoke(&format!("invalidate:{uid}")).await;
             }
@@ -778,6 +1194,7 @@ async fn logout_current_session(
         _ => {
             luminovia_auth::account_auth::revoke_session(&uid, sid).await;
             luminovia_auth::account_auth::invalidate_user(&uid).await;
+            read_cache.invalidate_user(&uid);
             if let Some(reader) = reader {
                 let _ = reader
                     .emit_auth_revoke(&format!("session:{uid}:{sid}"))
@@ -797,6 +1214,7 @@ async fn logout_current_session(
 async fn summary(
     State((repository, capacity)): State<(DashboardRepository, Arc<Semaphore>)>,
     Extension(id): Extension<RequestId>,
+    Extension(read_cache): Extension<Arc<read_cache::ReadCache>>,
     direct_reader: Option<Extension<luminovia_db::invoice_repository::InvoiceRepository>>,
     (method, uri): (Method, Uri),
     headers: HeaderMap,
@@ -876,11 +1294,31 @@ async fn summary(
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "portal_busy", id);
         };
         let content = if pwa {
-            reader.public_pwa(uri.path(), &body).await
+            reader.public_pwa(uri.path(), &body).await.map(Bytes::from)
+        } else if let Some(cache_path) = read_cache::public_cache_path(uri.path()) {
+            let path = uri.path();
+            let req_body = body.clone();
+            read_cache
+                .get_or_load_public(cache_path, &body, || async move {
+                    let data = if brand {
+                        reader.public_branding(path, &req_body).await
+                    } else {
+                        reader.public_installation_capabilities().await
+                    };
+                    data.map(Bytes::from)
+                })
+                .await
+                .map_err(|e| *e)
         } else if brand {
-            reader.public_branding(uri.path(), &body).await
+            reader
+                .public_branding(uri.path(), &body)
+                .await
+                .map(Bytes::from)
         } else {
-            reader.public_installation_capabilities().await
+            reader
+                .public_installation_capabilities()
+                .await
+                .map(Bytes::from)
         };
         return match content {
             Ok(data) => (
@@ -912,13 +1350,18 @@ async fn summary(
             if EDITOR_ROUTES.contains(&uri.path()) {
                 return match reader.edit_course(session, uri.path(), &body).await {
                     Ok(data) => {
+                        apply_post_mutation_cache_invalidation(reader, &read_cache, uri.path())
+                            .await;
                         ([(header::CONTENT_TYPE, "application/json")], data).into_response()
                     }
                     Err(error) => editor_failure(error, id),
                 };
             }
             return match reader.import_company(session, uri.path(), &body).await {
-                Ok(data) => ([(header::CONTENT_TYPE, "application/json")], data).into_response(),
+                Ok(data) => {
+                    apply_post_mutation_cache_invalidation(reader, &read_cache, uri.path()).await;
+                    ([(header::CONTENT_TYPE, "application/json")], data).into_response()
+                }
                 Err(error) => import_failure(error, id),
             };
         }
@@ -1031,14 +1474,30 @@ async fn summary(
             Ok(s) => s,
             Err(status) => return api_error(status, "authentication_required", id),
         };
-        let result = DashboardRepository::run(reader, session, args).await;
+        let result = if let Some(cache_path) = read_cache::user_cache_path(uri.path()) {
+            let scope = read_cache::UserScope::from_session(&session);
+            read_cache
+                .get_or_load_user(&scope, cache_path, &body, || async move {
+                    DashboardRepository::run(reader, session, args)
+                        .await
+                        .map(Bytes::from)
+                })
+                .await
+                .map_err(|e| *e)
+        } else {
+            DashboardRepository::run(reader, session, args)
+                .await
+                .map(Bytes::from)
+        };
         return match result {
             Ok(_) if no_content(uri.path()) => {
-                apply_post_mutation_auth_invalidation(reader, uri.path(), &body).await;
+                apply_post_mutation_auth_invalidation(reader, &read_cache, uri.path(), &body).await;
+                apply_post_mutation_cache_invalidation(reader, &read_cache, uri.path()).await;
                 StatusCode::NO_CONTENT.into_response()
             }
             Ok(output) => {
-                apply_post_mutation_auth_invalidation(reader, uri.path(), &body).await;
+                apply_post_mutation_auth_invalidation(reader, &read_cache, uri.path(), &body).await;
+                apply_post_mutation_cache_invalidation(reader, &read_cache, uri.path()).await;
                 (
                     [
                         (header::CONTENT_TYPE, "application/json"),
@@ -1060,7 +1519,29 @@ async fn summary(
     let Some(_permit) = request_slot(capacity).await else {
         return busy_error("finance_busy", id);
     };
-    match repository.direct_read(reader, authorization, query).await {
+    let result = if let Some(cache_path) = read_cache::user_cache_path(uri.path()) {
+        match repository.direct_session(authorization).await {
+            Ok(session) => {
+                let scope = read_cache::UserScope::from_session(&session);
+                read_cache
+                    .get_or_load_user(&scope, cache_path, &body, || async move {
+                        DashboardRepository::run(reader, session, query)
+                            .await
+                            .map(Bytes::from)
+                            .map_err(DashboardRepository::status)
+                    })
+                    .await
+                    .map_err(|e| *e)
+            }
+            Err(status) => Err(status),
+        }
+    } else {
+        repository
+            .direct_read(reader, authorization, query)
+            .await
+            .map(Bytes::from)
+    };
+    match result {
         Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
         Err(status) => api_error(status, "finance_unavailable", id),
     }
@@ -1191,6 +1672,7 @@ fn extract_active_flag(body: &[u8]) -> Option<bool> {
 enum AuthInvalidation {
     Invalidate(String),
     Ban(String),
+    Unban(String),
 }
 
 fn auth_invalidation_for(path: &str, body: &[u8]) -> Option<AuthInvalidation> {
@@ -1206,32 +1688,101 @@ fn auth_invalidation_for(path: &str, body: &[u8]) -> Option<AuthInvalidation> {
         | "academy_set_member_role"
         | "revoke_account_api_token"
         | "set_account_api_access" => Some(AuthInvalidation::Invalidate(target_uid)),
-        "set_user_active" | "academy_set_member_active" => {
-            if extract_active_flag(body) == Some(false) {
-                Some(AuthInvalidation::Ban(target_uid))
-            } else {
-                Some(AuthInvalidation::Invalidate(target_uid))
-            }
-        }
+        "set_user_active" | "academy_set_member_active" => match extract_active_flag(body) {
+            Some(false) => Some(AuthInvalidation::Ban(target_uid)),
+            Some(true) => Some(AuthInvalidation::Unban(target_uid)),
+            None => Some(AuthInvalidation::Invalidate(target_uid)),
+        },
         _ => None,
     }
 }
 
+fn is_public_config_mutation(path: &str) -> bool {
+    matches!(
+        path.strip_prefix("/rest/v1/rpc/"),
+        Some(
+            "save_academy_public_brand_links"
+                | "save_academy_public_branding"
+                | "clear_academy_public_logo"
+                | "clear_academy_pwa_icon"
+                | "check_academy_pwa_icon_write"
+        )
+    )
+}
+
+fn is_mutating_rpc(path: &str) -> bool {
+    if let Some(is_write) = PortalRequest::requires_write(path) {
+        return is_write;
+    }
+    IMPORT_ROUTES.contains(&path)
+        || matches!(
+            path,
+            "/rest/v1/rpc/save_course_template"
+                | "/rest/v1/rpc/save_course_run"
+                | SAVE_DELIVERY
+                | SAVE_VENUE
+                | "/rest/v1/rpc/review_organisation_contract"
+                | "/rest/v1/rpc/register_executed_contract"
+                | "/rest/v1/rpc/submit_course_review"
+                | "/rest/v1/rpc/delete_course_review"
+                | "/rest/v1/rpc/moderate_course_review"
+                | "/rest/v1/rpc/save_course_evaluation"
+                | "/rest/v1/rpc/set_contract_status"
+                | "/rest/v1/rpc/acknowledge_contract"
+                | "/rest/v1/rpc/request_invoice_review"
+                | "/rest/v1/rpc/resolve_invoice_review_request"
+                | "/rest/v1/rpc/set_company_lecturer"
+                | "/rest/v1/rpc/set_company_lecturer_block"
+                | "/rest/v1/rpc/configure_compensation_policy"
+                | "/rest/v1/rpc/save_lecturer_compensation"
+                | "/rest/v1/rpc/set_job_commission"
+                | "/rest/v1/rpc/set_job_commission_daily"
+                | "/rest/v1/rpc/set_job_commission_fixed_total"
+                | "/rest/v1/rpc/save_internal_course_prices"
+        )
+}
+
+async fn apply_post_mutation_cache_invalidation(
+    reader: &luminovia_db::invoice_repository::InvoiceRepository,
+    read_cache: &read_cache::ReadCache,
+    path: &str,
+) {
+    if !is_mutating_rpc(path) {
+        return;
+    }
+    if is_public_config_mutation(path) {
+        read_cache.invalidate_public();
+        let _ = reader.emit_cache_invalidate("public").await;
+    }
+    read_cache.invalidate_all();
+    let _ = reader.emit_cache_invalidate("all").await;
+}
+
 async fn apply_post_mutation_auth_invalidation(
     reader: &luminovia_db::invoice_repository::InvoiceRepository,
+    read_cache: &read_cache::ReadCache,
     path: &str,
     body: &[u8],
 ) {
     match auth_invalidation_for(path, body) {
         Some(AuthInvalidation::Invalidate(target_uid)) => {
             luminovia_auth::account_auth::invalidate_user(&target_uid).await;
+            read_cache.invalidate_user(&target_uid);
             let _ = reader
                 .emit_auth_revoke(&format!("invalidate:{target_uid}"))
                 .await;
         }
         Some(AuthInvalidation::Ban(target_uid)) => {
             luminovia_auth::account_auth::revoke_user(&target_uid, true, false).await;
+            read_cache.invalidate_user(&target_uid);
             let _ = reader.emit_auth_revoke(&format!("ban:{target_uid}")).await;
+        }
+        Some(AuthInvalidation::Unban(target_uid)) => {
+            luminovia_auth::account_auth::clear_ban(&target_uid).await;
+            read_cache.invalidate_user(&target_uid);
+            let _ = reader
+                .emit_auth_revoke(&format!("unban:{target_uid}"))
+                .await;
         }
         None => {}
     }
@@ -1317,6 +1868,19 @@ mod auth_invalidation_tests {
         let reactivate = format!(r#"{{"p_user_id":"{uid}","p_active":true}}"#);
         assert!(matches!(
             auth_invalidation_for("/rest/v1/rpc/set_user_active", reactivate.as_bytes()),
+            Some(AuthInvalidation::Unban(ref found)) if found == uid
+        ));
+        let member_reactivate = format!(r#"{{"p_member_id":"{uid}","active":true}}"#);
+        assert!(matches!(
+            auth_invalidation_for(
+                "/rest/v1/rpc/academy_set_member_active",
+                member_reactivate.as_bytes()
+            ),
+            Some(AuthInvalidation::Unban(ref found)) if found == uid
+        ));
+        let missing_active = format!(r#"{{"p_user_id":"{uid}"}}"#);
+        assert!(matches!(
+            auth_invalidation_for("/rest/v1/rpc/set_user_active", missing_active.as_bytes()),
             Some(AuthInvalidation::Invalidate(ref found)) if found == uid
         ));
         assert!(auth_invalidation_for("/rest/v1/rpc/unrelated_rpc", body.as_bytes()).is_none());

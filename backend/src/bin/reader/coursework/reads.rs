@@ -756,7 +756,7 @@ mod tests {
 
         let files = coursework_files().to_string(PostgresQueryBuilder);
         assert!(files.contains("learning_file_fences"));
-        assert!(files.contains(r#""d"."owner_id" = auth.uid()"#));
+        assert!(files.contains(r#""d"."owner_id" = (SELECT auth.uid())"#));
         assert!(files.contains("coursework_roster"));
         let attempts = coursework_attempts().to_string(PostgresQueryBuilder);
         assert!(attempts.contains(r#"AS "team_title""#));

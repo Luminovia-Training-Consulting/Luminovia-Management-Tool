@@ -547,7 +547,7 @@ mod tests {
         let sql = String::from_utf8(output).unwrap();
         assert!(sql.contains("/rpc/save_person_rating"));
         assert!(sql.contains("people_rateable"));
-        assert!(sql.contains(r#""author_id" = auth.uid()"#));
+        assert!(sql.contains(r#""author_id" = (SELECT auth.uid())"#));
         assert!(sql.contains("insert(author_id,person_id,stars,comment)"));
         assert!(sql.contains("update(stars,comment,updated_at)"));
     }

@@ -1,6 +1,6 @@
 //! Scoped reads for assignment change consent.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Order, Query};
+use sea_query::{Expr, ExprTrait, Order, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 
 pub(super) async fn cases(db: &mut PgConnection) -> sqlx::Result<Vec<PgRow>> {
@@ -62,7 +62,7 @@ pub(super) async fn pending(
             .column("id")
             .from(("private", "change_details"))
             .and_where(Expr::col("id").ne(uuid(key)))
-            .and_where(Expr::col("requester_id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("requester_id").eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col("status").eq(Expr::Constant("submitted".into())))
             .and_where(Expr::col("run_id").eq(Expr::val(run.map(str::to_owned))))
             .and_where(Expr::col("requires_coordination"))

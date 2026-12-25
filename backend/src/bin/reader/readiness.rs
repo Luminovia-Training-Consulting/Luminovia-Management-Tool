@@ -300,7 +300,7 @@ mod delivery {
             .expr(Expr::val(1))
             .from_as(("private", "start_allocations"), "x")
             .and_where(Expr::col(("x", "run_id")).equals(("r", "id")))
-            .and_where(Expr::col(("x", "lecturer_id")).eq(Func::cust("auth.uid")))
+            .and_where(Expr::col(("x", "lecturer_id")).eq(crate::commands::uid()))
             .take();
         Query::select()
             .expr_as(Expr::col(("r", "id")), "run_id")
@@ -665,7 +665,7 @@ mod people {
             .expr_as(
                 Expr::case(
                     Expr::col(("p", "id"))
-                        .eq(Func::cust("auth.uid"))
+                        .eq(crate::commands::uid())
                         .or(Expr::col(("a", "manager"))),
                     Expr::col(("o", "revision")),
                 ),
@@ -674,7 +674,7 @@ mod people {
             .expr_as(
                 Expr::case(
                     Expr::col(("p", "id"))
-                        .eq(Func::cust("auth.uid"))
+                        .eq(crate::commands::uid())
                         .or(Expr::col(("a", "manager"))),
                     Expr::col(("v", "id")),
                 ),
@@ -683,7 +683,7 @@ mod people {
             .expr_as(
                 Expr::case(
                     Expr::col(("p", "id"))
-                        .eq(Func::cust("auth.uid"))
+                        .eq(crate::commands::uid())
                         .or(Expr::col(("a", "manager"))),
                     Expr::col(("v", "original_name")),
                 ),

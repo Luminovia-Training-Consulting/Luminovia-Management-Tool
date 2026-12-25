@@ -4,7 +4,7 @@ use crate::invoice_repository::{
     builder::{statement, text, uuid},
     period,
 };
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 
 pub(super) async fn first_slot(db: &mut PgConnection, key: &str) -> Result<Option<Timestamp>> {
     let (sql, args) = statement(
@@ -59,7 +59,7 @@ pub(super) async fn receipt(
             .expr(text("payload"))
             .expr(text("result"))
             .from(("private", "market_write_actions"))
-            .and_where(Expr::col("actor_id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("actor_id").eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col("request_id").eq(uuid(request))),
     );
     Ok(sqlx::query_as_with(sql, args).fetch_optional(db).await?)

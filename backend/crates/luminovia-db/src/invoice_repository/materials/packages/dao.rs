@@ -1,6 +1,6 @@
 //! Bound reads for material package completion state.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, OnConflict, Order, Query};
+use sea_query::{Expr, ExprTrait, OnConflict, Order, Query};
 use sqlx::PgConnection;
 pub(super) async fn completed(
     db: &mut PgConnection,
@@ -85,7 +85,12 @@ pub(super) async fn save_score(
         statement(&query)
     } else {
         let mut fields = vec!["version_id", "user_id", "best_score", "updated_at"];
-        let mut values = vec![uuid(key), Func::cust("auth.uid").into(), best, at(when)];
+        let mut values = vec![
+            uuid(key),
+            crate::invoice_repository::builder::auth_uid(),
+            best,
+            at(when),
+        ];
         if completion {
             fields.push("completed_at");
             values.push(at(when));
@@ -116,7 +121,7 @@ pub(super) async fn mark_completed(
             .columns(["version_id", "user_id", "item_id", "reportable"])
             .values_panic([
                 uuid(key),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(item.to_owned()),
                 Expr::val(reportable),
             ])

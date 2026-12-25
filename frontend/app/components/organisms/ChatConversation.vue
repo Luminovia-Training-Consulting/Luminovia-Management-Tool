@@ -150,14 +150,14 @@ watch([() => props.messages, () => props.anchor], async ([current, anchor], [pre
   >
     <div
       v-if="dragDepth > 0 && canDropFile"
-      class="pointer-events-none absolute inset-2 z-20 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary bg-background/90 text-center backdrop-blur-xs"
+      class="pointer-events-none absolute inset-2 z-20 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary bg-default/90 text-center backdrop-blur-xs"
       role="status"
     >
       <span class="grid size-12 place-items-center rounded-2xl bg-primary/15 text-primary">
         <UIcon name="i-lucide-upload" class="size-6" aria-hidden="true" />
       </span>
-      <p class="font-display text-sm font-semibold text-foreground">Datei hier ablegen, um sie anzuhängen</p>
-      <p class="text-xs text-muted-foreground">Sie wird sicher geprüft und im Gespräch geteilt.</p>
+      <p class="font-display text-sm font-semibold text-default">Datei hier ablegen, um sie anzuhängen</p>
+      <p class="text-xs text-muted">Sie wird sicher geprüft und im Gespräch geteilt.</p>
     </div>
     <ChatConversationHeader
       :room="room"
@@ -181,7 +181,7 @@ watch([() => props.messages, () => props.anchor], async ([current, anchor], [pre
       v-if="pinnedMessages.length"
       role="region"
       aria-label="Angeheftete Nachrichten"
-      class="border-b border-hairline/80 bg-accent/25 px-3 py-1.5 text-xs"
+      class="border-b border-hairline/80 bg-accented/25 px-3 py-1.5 text-xs"
     >
       <div class="flex items-center gap-2">
         <UIcon name="i-lucide-pin" class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
@@ -189,7 +189,7 @@ watch([() => props.messages, () => props.anchor], async ([current, anchor], [pre
           color="neutral"
           variant="ghost"
           size="sm"
-          class="h-auto min-h-0 min-w-0 flex-1 justify-start px-1 py-0.5 text-left text-xs font-normal"
+          class="h-auto min-h-11 min-w-0 flex-1 justify-start px-1 py-0.5 text-left text-xs font-normal lg:min-h-0"
           @click="$emit('context', pinnedMessages[0]!.id)"
         >
           <span class="truncate">
@@ -202,32 +202,33 @@ watch([() => props.messages, () => props.anchor], async ([current, anchor], [pre
           color="neutral"
           variant="ghost"
           size="sm"
-          class="h-6 min-h-0 shrink-0 rounded-full px-2 text-xs"
+          class="min-h-11 shrink-0 rounded-full px-2 text-xs lg:h-6 lg:min-h-0"
           :aria-expanded="pinnedExpanded"
           @click="pinnedExpanded = !pinnedExpanded"
         >
           {{ pinnedExpanded ? 'Weniger' : `+${pinnedMessages.length - 1}` }}
         </UButton>
       </div>
-      <ul
-        v-if="pinnedExpanded && pinnedMessages.length > 1"
-        class="mt-1 space-y-1 border-t border-hairline/60 pt-1"
-      >
-        <li v-for="pin in pinnedMessages.slice(1)" :key="pin.id">
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            class="h-auto min-h-0 w-full justify-start px-1 py-0.5 text-left text-xs font-normal"
-            @click="$emit('context', pin.id)"
-          >
-            <span class="truncate">
-              <strong>{{ pin.sender_name }}</strong> · {{ chatTime(pin.created_at) }} ·
-              {{ formatChatBodyPreview(pin.body) }}
-            </span>
-          </UButton>
-        </li>
-      </ul>
+      <UCollapsible v-if="pinnedMessages.length > 1" v-model:open="pinnedExpanded">
+        <template #content>
+          <ul class="mt-1 space-y-1 border-t border-hairline/60 pt-1">
+            <li v-for="pin in pinnedMessages.slice(1)" :key="pin.id">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                class="h-auto min-h-11 w-full justify-start px-1 py-0.5 text-left text-xs font-normal lg:min-h-0"
+                @click="$emit('context', pin.id)"
+              >
+                <span class="truncate">
+                  <strong>{{ pin.sender_name }}</strong> · {{ chatTime(pin.created_at) }} ·
+                  {{ formatChatBodyPreview(pin.body) }}
+                </span>
+              </UButton>
+            </li>
+          </ul>
+        </template>
+      </UCollapsible>
     </div>
     <div
       ref="viewport"
@@ -276,7 +277,7 @@ watch([() => props.messages, () => props.anchor], async ([current, anchor], [pre
         </ol>
       </template>
     </div>
-    <p v-if="notice" role="status" class="px-3 py-2 text-sm text-muted-foreground">{{ notice }}</p>
+    <p v-if="notice" role="status" class="px-3 py-2 text-sm text-muted">{{ notice }}</p>
     <ChatComposer
       v-if="anchor === undefined"
       v-model:draft="draft"

@@ -28,9 +28,7 @@ const resolvedTimeZone = computed(
     @update:model-value="emit('resetLimit')"
   />
   <div class="flex flex-wrap items-center gap-2 text-sm">
-    <span class="text-muted-foreground tabular-nums">
-      {{ count }} Verträge · Zeiten in {{ resolvedTimeZone }}
-    </span>
+    <span class="text-muted tabular-nums"> {{ count }} Verträge · Zeiten in {{ resolvedTimeZone }} </span>
     <UButton
       v-if="target"
       to="/admin/contracts"

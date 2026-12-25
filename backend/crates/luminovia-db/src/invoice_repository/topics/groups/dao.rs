@@ -38,7 +38,7 @@ pub(super) async fn insert_room(
                 Expr::val(run.map(str::to_owned))
                     .cast_as("text")
                     .cast_as("uuid"),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(restricted),
             ])
             .returning(Query::returning().expr(text("id"))),

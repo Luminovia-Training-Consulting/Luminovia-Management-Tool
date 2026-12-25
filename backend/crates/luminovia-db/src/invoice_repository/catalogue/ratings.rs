@@ -2,10 +2,14 @@ use super::*;
 mod wire_read_dao;
 use crate::invoice_repository::{framework::evaluation::dispatch_rating, period::bounded};
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ClassFeedbackInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Query {
+pub(crate) struct Query {
     p_class_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_job_id: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_after: Option<String>,
 }
 #[derive(Deserialize)]

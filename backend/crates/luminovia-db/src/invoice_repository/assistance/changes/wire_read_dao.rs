@@ -3,7 +3,7 @@ use crate::invoice_repository::{
     activity_dao::{business, business_write, wire},
     builder::{statement, text, uuid},
 };
-use sea_query::{Expr, ExprTrait, Func, Query, WithQuery};
+use sea_query::{Expr, ExprTrait, Query, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 
@@ -14,7 +14,7 @@ fn message_query(key: &str, body: &str, internal: bool) -> WithQuery {
         .columns(["ticket_id", "author_id", "body", "internal"])
         .values_panic([
             uuid(key),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::val(body.to_owned()),
             Expr::val(internal),
         ])
@@ -64,7 +64,7 @@ fn ticket_query(
             "organisation_id",
         ])
         .values_panic([
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::val(title.to_owned()),
             Expr::val(description.to_owned()),
             Expr::val(category.to_owned()),

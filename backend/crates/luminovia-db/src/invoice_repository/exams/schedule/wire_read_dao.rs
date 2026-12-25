@@ -34,7 +34,7 @@ fn settings_statement(run: &str) -> sea_query::WithQuery {
         activity_dao::{business, business_write},
         builder::uuid,
     };
-    use sea_query::{Expr, Func};
+    use sea_query::Expr;
     let write = Query::insert()
         .into_table(("private", "timed_schedule_settings"))
         .columns(["run_id", "required", "version", "updated_by"])
@@ -42,7 +42,7 @@ fn settings_statement(run: &str) -> sea_query::WithQuery {
             uuid(run),
             Expr::Constant(true.into()),
             Expr::Constant(1.into()),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
         ])
         .returning(Query::returning().exprs([Expr::col("run_id")]))
         .take();

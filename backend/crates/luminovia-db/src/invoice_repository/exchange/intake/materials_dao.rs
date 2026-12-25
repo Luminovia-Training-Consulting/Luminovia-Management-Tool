@@ -1,9 +1,7 @@
 //! Lock only the selected personal documents, in stable order.
 use super::{PgConnection, Result};
 use crate::invoice_repository::builder::statement;
-use sea_query::{
-    Expr, ExprTrait, Func, JoinType, LockType, Order, Query, extension::postgres::PgFunc,
-};
+use sea_query::{Expr, ExprTrait, JoinType, LockType, Order, Query, extension::postgres::PgFunc};
 use sqlx::postgres::PgRow;
 pub(super) async fn selected(db: &mut PgConnection, ids: Vec<String>) -> Result<Vec<PgRow>> {
     let (sql, args) = statement(
@@ -15,7 +13,7 @@ pub(super) async fn selected(db: &mut PgConnection, ids: Vec<String>) -> Result<
                 "document_key",
             )
             .expr_as(
-                Expr::col(("d", "uploaded_by")).eq(Func::cust("auth.uid")),
+                Expr::col(("d", "uploaded_by")).eq(crate::invoice_repository::builder::auth_uid()),
                 "own",
             )
             .expr(Expr::col(("v", "client_id")).cast_as("text"))

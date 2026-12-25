@@ -193,7 +193,7 @@ async function applyPreview(source: 'periods' | 'json') {
     </template>
 
     <template v-if="open">
-      <p class="text-xs text-muted-foreground">
+      <p class="text-xs text-muted">
         Der erste Kurstermin bestimmt den Zeitraum. Bereits eingetragene abweichende Preise bleiben geschützt.
       </p>
 
@@ -228,7 +228,7 @@ async function applyPreview(source: 'periods' | 'json') {
                 :key="row.id"
                 class="grid gap-3 rounded-lg border border-hairline bg-surface-muted/40 p-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end"
               >
-                <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                <label class="grid gap-1 text-xs font-medium text-muted">
                   Von (Zeitraum {{ index + 1 }})
                   <UInput
                     type="date"
@@ -238,7 +238,7 @@ async function applyPreview(source: 'periods' | 'json') {
                     @update:model-value="updateRow(row.id, { from: String($event ?? '') })"
                   />
                 </label>
-                <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                <label class="grid gap-1 text-xs font-medium text-muted">
                   Bis
                   <UInput
                     type="date"
@@ -248,7 +248,7 @@ async function applyPreview(source: 'periods' | 'json') {
                     @update:model-value="updateRow(row.id, { to: String($event ?? '') })"
                   />
                 </label>
-                <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                <label class="grid gap-1 text-xs font-medium text-muted">
                   Kundenpreis (EUR)
                   <UInput
                     type="text"
@@ -280,10 +280,7 @@ async function applyPreview(source: 'periods' | 'json') {
                 role="alert"
                 :title="periodResult.error"
               />
-              <p
-                v-else-if="periodResult.periods.length && periodPreview"
-                class="text-xs text-muted-foreground"
-              >
+              <p v-else-if="periodResult.periods.length && periodPreview" class="text-xs text-muted">
                 {{ periodPreview.changes.length }} Kurse zugeordnet ·
                 {{ periodPreview.protectedCount }} bestehende Preise geschützt
                 <template v-if="periodPreview.unmatchedCount">
@@ -337,7 +334,7 @@ async function applyPreview(source: 'periods' | 'json') {
                 />
               </div>
 
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              <label class="grid gap-1 text-xs font-medium text-muted">
                 Zeiträume als JSON (Felder: from/von, to/bis, amount/kundenpreis)
                 <UTextarea
                   v-model="jsonText"
@@ -356,7 +353,7 @@ async function applyPreview(source: 'periods' | 'json') {
                 :title="jsonResult.error"
               />
               <template v-else-if="jsonPreview">
-                <p class="text-xs text-muted-foreground">
+                <p class="text-xs text-muted">
                   {{ jsonPreview.changes.length }} Kurse zugeordnet ·
                   {{ jsonPreview.protectedCount }} bestehende Preise geschützt
                 </p>
@@ -387,7 +384,7 @@ async function applyPreview(source: 'periods' | 'json') {
             </div>
           </template>
         </UTabs>
-        <p v-if="loadingMore" role="status" class="text-xs text-muted-foreground">
+        <p v-if="loadingMore" role="status" class="text-xs text-muted">
           Weitere Durchführungen werden geladen …
         </p>
         <InfiniteSentinel

@@ -247,7 +247,7 @@ function onExportSelect(format: FinanceExportOption) {
         @select="onExportSelect"
       />
     </form>
-    <p v-if="showExport && modified" class="text-xs text-muted-foreground">
+    <p v-if="showExport && modified" class="text-xs text-muted">
       Filter geändert — Bericht neu laden für aktuellen Export.
     </p>
   </UCard>

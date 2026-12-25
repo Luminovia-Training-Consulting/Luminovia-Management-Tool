@@ -51,11 +51,11 @@ const acceptAmount = computed(() =>
   >
     <template #body>
       <div v-if="acceptTarget" class="grid gap-3 text-sm">
-        <p v-if="acceptTarget.quote.customer_name" class="text-muted-foreground">
+        <p v-if="acceptTarget.quote.customer_name" class="text-muted">
           {{ acceptTarget.quote.customer_name }}
         </p>
         <p v-if="acceptAmount" class="font-medium tabular-nums">Gesamtbetrag: {{ acceptAmount }}</p>
-        <ul v-if="acceptTarget.quote.sessions.length" class="grid gap-1 text-xs text-muted-foreground">
+        <ul v-if="acceptTarget.quote.sessions.length" class="grid gap-1 text-xs text-muted">
           <li v-for="(slot, idx) in acceptTarget.quote.sessions.slice(0, 5)" :key="idx" class="tabular-nums">
             {{ formatSubstitutionTime(acceptTarget.quote.time_zone, slot.starts_at, slot.ends_at) }}
           </li>
@@ -102,7 +102,7 @@ const acceptAmount = computed(() =>
     <template #body>
       <form class="grid gap-4 text-sm" @submit.prevent="emit('submitProposal')">
         <div class="flex flex-wrap items-end gap-2">
-          <label class="grid min-w-44 flex-1 gap-1 text-xs font-medium text-muted-foreground">
+          <label class="grid min-w-44 flex-1 gap-1 text-xs font-medium text-muted">
             Kollegin oder Kollege suchen
             <SearchField
               v-model="proposeSearch"
@@ -124,10 +124,7 @@ const acceptAmount = computed(() =>
           </UButton>
         </div>
         <AsyncState v-if="proposeCandidatesLoading" state="loading" />
-        <p
-          v-else-if="proposeCandidatesSearched && !proposeCandidates.length"
-          class="text-xs text-muted-foreground"
-        >
+        <p v-else-if="proposeCandidatesSearched && !proposeCandidates.length" class="text-xs text-muted">
           Keine verfügbaren Lehrkräfte für diesen Einsatz gefunden.
         </p>
         <ul v-else-if="proposeCandidates.length" class="grid max-h-48 gap-1.5 overflow-y-auto">
@@ -138,7 +135,7 @@ const acceptAmount = computed(() =>
               :variant="proposeSelectedUserId === candidate.id ? 'solid' : 'outline'"
               :class="
                 proposeSelectedUserId === candidate.id
-                  ? 'w-full justify-start bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
+                  ? 'w-full justify-start btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
                   : 'w-full justify-start'
               "
               :disabled="proposeBusy"
@@ -148,7 +145,7 @@ const acceptAmount = computed(() =>
             </UButton>
           </li>
         </ul>
-        <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+        <label class="grid gap-1 text-xs font-medium text-muted">
           Begründung (mindestens 5 Zeichen)
           <UTextarea
             v-model="proposeReason"

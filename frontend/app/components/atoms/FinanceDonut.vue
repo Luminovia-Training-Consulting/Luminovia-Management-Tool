@@ -37,11 +37,11 @@ function selectSlice(index: number, slice: DonutSlice) {
           :class="['size-2 shrink-0 rounded-xs', paletteAt(activeIndex ?? 0).swatch]"
           aria-hidden="true"
         />
-        <span class="text-muted-foreground">{{ activeSlice.label }}:</span>
+        <span class="text-muted">{{ activeSlice.label }}:</span>
         <strong class="font-semibold text-foreground">{{ show(activeSlice.value) }}</strong>
-        <span class="text-muted-foreground">({{ Math.round(activeSlice.share) }} %)</span>
+        <span class="text-muted">({{ Math.round(activeSlice.share) }} %)</span>
       </template>
-      <span v-else class="text-muted-foreground">Gesamt: {{ show(total) }}</span>
+      <span v-else class="text-muted">Gesamt: {{ show(total) }}</span>
     </div>
     <div class="flex flex-wrap items-center gap-4">
       <span class="relative inline-grid size-32 shrink-0 place-items-center">
@@ -102,9 +102,9 @@ function selectSlice(index: number, slice: DonutSlice) {
           @keydown.space.prevent="selectSlice(index, slice)"
         >
           <span :class="['size-2.5 shrink-0 rounded-sm', paletteAt(index).swatch]" aria-hidden="true" />
-          <span class="text-muted-foreground">{{ slice.label }}</span>
+          <span class="text-muted">{{ slice.label }}</span>
           <strong class="tabular-nums">{{ show(slice.value) }}</strong>
-          <span class="text-xs text-muted-foreground tabular-nums">{{ Math.round(slice.share) }} %</span>
+          <span class="text-xs text-muted tabular-nums">{{ Math.round(slice.share) }} %</span>
         </li>
       </ul>
     </div>

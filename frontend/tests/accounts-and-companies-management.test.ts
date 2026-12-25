@@ -18,6 +18,12 @@ const mocks = vi.hoisted(() => ({
   portalClient: {} as SupabaseClient,
   sessionRef: null as unknown,
   permissionsRef: null as unknown,
+  toastAdd: vi.fn(),
+}))
+
+vi.mock('#imports', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#imports')>()),
+  useToast: () => ({ add: mocks.toastAdd }),
 }))
 
 vi.mock('vue-router', async (importOriginal) => {

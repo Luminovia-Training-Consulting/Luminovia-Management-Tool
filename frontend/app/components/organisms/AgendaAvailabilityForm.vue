@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import type { AvailabilityKind } from '~/lib/availability'
 import { selectItem, type PortalSelectItem } from '~/lib/select-items'
 import { portalCardClass } from '~/lib/tones'
@@ -78,7 +77,7 @@ const notesModel = computed<string>({
 
       <fieldset :disabled="busy" class="grid min-w-0 gap-3">
         <div class="grid gap-3 sm:grid-cols-2">
-          <FieldLabel label="Art">
+          <UFormField label="Art" name="availability-kind">
             <USelect
               v-model="kindModel"
               :items="kindItems"
@@ -86,9 +85,9 @@ const notesModel = computed<string>({
               label-key="label"
               class="w-full"
             />
-          </FieldLabel>
+          </UFormField>
 
-          <FieldLabel label="Zeitzone">
+          <UFormField label="Zeitzone" name="availability-zone">
             <USelect
               v-model="timeZoneModel"
               :items="zoneItems"
@@ -96,21 +95,22 @@ const notesModel = computed<string>({
               label-key="label"
               class="w-full"
             />
-          </FieldLabel>
+          </UFormField>
         </div>
 
         <div class="grid gap-3 sm:grid-cols-2">
-          <FieldLabel label="Beginn">
+          <UFormField label="Beginn" name="availability-starts-at" required>
             <UInput v-model="startsAtModel" type="datetime-local" required class="w-full" />
-          </FieldLabel>
+          </UFormField>
 
-          <FieldLabel label="Ende">
+          <UFormField label="Ende" name="availability-ends-at" required>
             <UInput v-model="endsAtModel" type="datetime-local" required class="w-full" />
-          </FieldLabel>
+          </UFormField>
         </div>
 
-        <FieldLabel
+        <UFormField
           label="Notiz (privat)"
+          name="availability-notes"
           :hint="`${[...form.notes].length} / 2.000 Zeichen · Nur für dich sichtbar`"
         >
           <UTextarea
@@ -120,7 +120,7 @@ const notesModel = computed<string>({
             placeholder="Optionale Notiz"
             class="w-full"
           />
-        </FieldLabel>
+        </UFormField>
 
         <UCheckbox
           :model-value="form.share_with_management"

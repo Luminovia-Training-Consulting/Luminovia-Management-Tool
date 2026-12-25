@@ -48,7 +48,7 @@ function toggle(id: string) {
   <div class="grid gap-4">
     <section class="space-y-3">
       <h3 class="font-medium">Einladungen</h3>
-      <p v-if="!data.inbox.length" class="text-sm text-muted-foreground">Keine offenen Einladungen.</p>
+      <p v-if="!data.inbox.length" class="text-sm text-muted">Keine offenen Einladungen.</p>
       <article
         v-for="row in data.inbox"
         :key="row.id"

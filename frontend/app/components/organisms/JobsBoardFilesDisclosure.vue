@@ -59,7 +59,7 @@ function onUploadScopeChange(next: unknown) {
       />
       <AsyncState v-else state="empty" message="Keine Auftragsdateien vorhanden." />
       <div v-if="canManage" class="grid gap-2 rounded-lg border border-hairline bg-surface-muted/40 p-3">
-        <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+        <label class="grid gap-1 text-xs font-medium text-muted">
           Sichtbarkeit für neuen Upload
           <USelect
             :model-value="uploadScope"

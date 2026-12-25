@@ -210,7 +210,7 @@ mod create_tests {
 }
 
 fn defaults_statement(key: &str, selected: Option<&str>) -> sea_query::WithQuery {
-    use sea_query::{CommonTableExpression, Func, WithQuery};
+    use sea_query::{CommonTableExpression, WithQuery};
     let write = Query::insert()
         .into_table(("private", "class_write_defaults"))
         .columns(["organisation_id", "contact_id"])
@@ -230,7 +230,7 @@ fn defaults_statement(key: &str, selected: Option<&str>) -> sea_query::WithQuery
         .columns(["actor_id", "action", "resource_id"])
         .select_from_checked(
             Query::select()
-                .expr(Func::cust("auth.uid"))
+                .expr(crate::invoice_repository::builder::auth_uid())
                 .expr(Expr::Constant("company.dispatch_contact_changed".into()))
                 .expr(Expr::col("organisation_id"))
                 .from("changed")
@@ -244,7 +244,7 @@ fn defaults_statement(key: &str, selected: Option<&str>) -> sea_query::WithQuery
         .columns(["actor_id", "action", "resource_id", "resource_kind"])
         .select_from_checked(
             Query::select()
-                .expr(Func::cust("auth.uid"))
+                .expr(crate::invoice_repository::builder::auth_uid())
                 .expr(Expr::Constant(
                     "activity.company_dispatch_settings.created".into(),
                 ))
@@ -271,7 +271,7 @@ pub(super) async fn create_defaults(
 }
 
 fn update_defaults_query(key: &str, selected: Option<&str>) -> sea_query::WithQuery {
-    use sea_query::{CommonTableExpression, Func, JoinType};
+    use sea_query::{CommonTableExpression, JoinType};
     let view = "class_write_defaults";
     let id = "organisation_id";
     let write = Query::update()
@@ -299,7 +299,7 @@ fn update_defaults_query(key: &str, selected: Option<&str>) -> sea_query::WithQu
         .or(a.clone().is_null().and(b.clone().is_not_null()))
         .or(a.is_not_null().and(b.is_null()));
     let difference = Query::select()
-        .expr(Func::cust("auth.uid"))
+        .expr(crate::invoice_repository::builder::auth_uid())
         .expr(Expr::Constant("company.dispatch_contact_changed".into()))
         .column(("c", id))
         .from_as("changed", "c")

@@ -82,9 +82,7 @@ const {
     :ui="{
       root: 'min-w-0 gap-4',
       list: 'flex w-full gap-1.5 rounded-2xl border border-default bg-surface-muted/80 p-1.5',
-      indicator: 'hidden',
-      trigger:
-        'min-h-9 flex-1 rounded-xl px-3 text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm',
+      trigger: 'min-h-11 flex-1 rounded-xl px-3 text-xs lg:min-h-9',
       content: 'min-w-0',
     }"
   >
@@ -95,9 +93,9 @@ const {
             :class="portalCardClass({ surface: 'tile', accent: 'mint' })"
             :ui="{ body: 'grid gap-1 p-4' }"
           >
-            <span class="text-xs font-medium text-muted-foreground">Verfügbar</span>
+            <span class="text-xs font-medium text-muted">Verfügbar</span>
             <p class="text-xl font-semibold tabular-nums">{{ summary.availableCount }} Einträge</p>
-            <p class="text-xs text-muted-foreground tabular-nums">
+            <p class="text-xs text-muted tabular-nums">
               {{ formatHours(summary.availableHours) }}
             </p>
           </UCard>
@@ -105,9 +103,9 @@ const {
             :class="portalCardClass({ surface: 'tile', accent: 'pink' })"
             :ui="{ body: 'grid gap-1 p-4' }"
           >
-            <span class="text-xs font-medium text-muted-foreground">Blockiert</span>
+            <span class="text-xs font-medium text-muted">Blockiert</span>
             <p class="text-xl font-semibold tabular-nums">{{ summary.unavailableCount }} Einträge</p>
-            <p class="text-xs text-muted-foreground tabular-nums">
+            <p class="text-xs text-muted tabular-nums">
               {{ formatHours(summary.unavailableHours) }}
             </p>
           </UCard>

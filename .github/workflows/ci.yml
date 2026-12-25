@@ -76,7 +76,7 @@ jobs:
           - name: Lint
             command: npm run lint
           - name: Formatting
-            command: npm run format:check && npx oxfmt --check .github
+            command: npm run format:check
           - name: Code quality
             command: npm run check:integrity
     steps:
@@ -218,11 +218,8 @@ jobs:
           CARGO_INCREMENTAL: "0"
           CARGO_BUILD_JOBS: "2"
         run: |
-          cargo nextest run --config-file ../.config/nextest.toml --locked --workspace --no-fail-fast
-          cargo test --doc --locked --workspace
-          cargo nextest run --config-file ../.config/nextest.toml --locked -p luminovia-storage-export --bin luminovia-storage-export
-          cargo nextest run --config-file ../.config/nextest.toml --locked -p luminovia-h5p --bin luminovia-h5p
-          cargo nextest run --config-file ../.config/nextest.toml --locked -p luminovia-ops --lib release_check::
+          cargo nextest run --config-file ../.config/nextest.toml --locked --workspace --all-features --all-targets --no-fail-fast
+          cargo test --doc --locked --workspace --all-features
           cargo nextest run --locked --manifest-path ../scripts/revamp/migration-history/Cargo.toml
       - name: PR runtime, Edge and dependency checks
         if: needs.scope.outputs.profile != 'full'

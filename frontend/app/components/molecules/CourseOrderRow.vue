@@ -95,7 +95,7 @@ const manageItems = computed<DropdownMenuItem[][]>(() => {
           size="xs"
           square
           icon="i-lucide-ellipsis"
-          class="size-8 min-h-8 shrink-0 justify-center rounded-full"
+          class="size-11 min-h-11 shrink-0 justify-center rounded-full lg:size-8 lg:min-h-8"
           :disabled="actionBusy"
           :aria-label="'Aktionen für ' + order.title"
         />
@@ -104,7 +104,7 @@ const manageItems = computed<DropdownMenuItem[][]>(() => {
     <div class="flex flex-wrap items-center gap-2">
       <UBadge color="neutral" variant="subtle">{{ statuses[order.status] ?? order.status }}</UBadge>
       <UBadge v-if="order.company_internal" color="neutral" variant="outline">Firmenintern</UBadge>
-      <span v-if="order.capacity && order.job_claims" class="text-xs text-muted-foreground">
+      <span v-if="order.capacity && order.job_claims" class="text-xs text-muted">
         {{ order.job_claims.length }} von {{ order.capacity }} besetzt
       </span>
     </div>
@@ -149,7 +149,7 @@ const manageItems = computed<DropdownMenuItem[][]>(() => {
         :lecturer-id="claim.lecturer_id"
       />
     </div>
-    <div v-if="price" class="space-y-1 text-xs text-muted-foreground" aria-live="polite">
+    <div v-if="price" class="space-y-1 text-xs text-muted" aria-live="polite">
       <p v-if="price.state === 'denied'">Keine Berechtigung für Preisdaten.</p>
       <p v-else-if="price.state === 'unavailable'">Preisdaten momentan nicht verfügbar.</p>
       <template v-else-if="price.state === 'ready'">

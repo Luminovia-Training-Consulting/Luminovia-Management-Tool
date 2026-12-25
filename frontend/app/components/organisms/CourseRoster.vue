@@ -134,9 +134,7 @@ function save(row: AttendanceRow) {
         Alle offenen als anwesend markieren ({{ openRows.length }})
       </UButton>
     </div>
-    <p v-if="!started" class="text-xs text-muted-foreground">
-      Ab Terminbeginn erfassbar. Dann bitte aktualisieren.
-    </p>
+    <p v-if="!started" class="text-xs text-muted">Ab Terminbeginn erfassbar. Dann bitte aktualisieren.</p>
     <div v-if="data.rows.length" class="flex flex-wrap gap-1.5" role="group" aria-label="Anwesenheitsstatus">
       <UButton
         v-for="pill in filterPills"
@@ -152,7 +150,7 @@ function save(row: AttendanceRow) {
       </UButton>
     </div>
     <SearchField v-if="data.rows.length > 5" label="Namenssuche" placeholder="Name suchen" v-model="search" />
-    <p v-if="data.rows.length && !filteredRows.length" class="text-xs text-muted-foreground">
+    <p v-if="data.rows.length && !filteredRows.length" class="text-xs text-muted">
       Keine Teilnehmenden für die aktuelle Filterung gefunden.
     </p>
     <div
@@ -202,7 +200,7 @@ function save(row: AttendanceRow) {
           </UButton>
         </div>
       </div>
-      <p v-if="row.note" class="text-muted-foreground wrap-anywhere">{{ row.note }}</p>
+      <p v-if="row.note" class="text-muted wrap-anywhere">{{ row.note }}</p>
       <form v-if="current === row.user_id && edit" class="grid min-w-0 gap-3" @submit.prevent="save(row)">
         <label class="grid gap-1 text-sm">
           <span class="font-medium">Status</span>
@@ -218,7 +216,7 @@ function save(row: AttendanceRow) {
           />
         </label>
         <template v-if="edit.status === 'present'">
-          <p class="text-xs text-muted-foreground">
+          <p class="text-xs text-muted">
             Ortszeit dieses Geräts. Leere Felder übernehmen Beginn und Ende des Termins.
           </p>
           <label class="grid gap-1 text-sm">

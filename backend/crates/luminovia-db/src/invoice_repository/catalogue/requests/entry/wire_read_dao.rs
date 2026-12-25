@@ -75,13 +75,12 @@ fn submission_statement(company: &str, client: &str, payload: String) -> sea_que
         activity_dao::{business, business_write},
         builder::uuid,
     };
-    use sea_query::Func;
     let write = Query::insert()
         .into_table(("private", "request_write_submissions"))
         .columns(["organisation_id", "requested_by", "client_id", "payload"])
         .values_panic([
             uuid(company),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             uuid(client),
             Expr::val(payload).cast_as("text").cast_as("jsonb"),
         ])

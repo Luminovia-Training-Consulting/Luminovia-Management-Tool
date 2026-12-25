@@ -52,7 +52,7 @@ pub(super) async fn ensure(db: &mut PgConnection, key: &str) -> Result<()> {
                 Query::select()
                     .expr(uuid(key))
                     .column("organisation_id")
-                    .expr(Func::cust("auth.uid"))
+                    .expr(crate::invoice_repository::builder::auth_uid())
                     .expr(Expr::val(1))
                     .from(("private", "assessment_course"))
                     .take(),
@@ -102,7 +102,7 @@ pub(super) async fn save(
                 Expr::val(topic),
                 Expr::val(difficulty),
                 Expr::val(hidden),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
             ]),
     );
     sqlx::query_with(s, a).execute(&mut *db).await?;

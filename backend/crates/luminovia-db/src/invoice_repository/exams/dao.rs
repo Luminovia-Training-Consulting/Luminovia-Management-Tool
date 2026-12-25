@@ -202,7 +202,7 @@ pub(super) async fn share(
                 uuid(run),
                 uuid(version),
                 Expr::val(audience.to_owned()),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
             ])
             .returning(Query::returning().expr(text("id"))),
     );

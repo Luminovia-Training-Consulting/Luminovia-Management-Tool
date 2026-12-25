@@ -24,9 +24,7 @@ const measures = {
 }
 </script>
 <template>
-  <p class="text-sm text-muted-foreground">
-    Zeitzone {{ timeZone }} · Beträge in {{ currency }} ohne Umrechnung
-  </p>
+  <p class="text-sm text-muted">Zeitzone {{ timeZone }} · Beträge in {{ currency }} ohne Umrechnung</p>
   <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
     <UCard
       v-for="month in months"
@@ -45,7 +43,7 @@ const measures = {
       <dl v-if="month.amounts" class="space-y-1 border-t pt-2 text-sm">
         <template v-for="(label, key) in measures" :key="key"
           ><div v-if="month.amounts[key] != null" class="flex flex-wrap justify-between gap-1">
-            <dt class="text-muted-foreground">{{ label }}</dt>
+            <dt class="text-muted">{{ label }}</dt>
             <dd class="tabular-nums">{{ money(month.amounts[key]!, currency) }}</dd>
           </div></template
         >

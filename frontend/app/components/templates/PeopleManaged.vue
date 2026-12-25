@@ -478,7 +478,7 @@ onMounted(() => void load())
               class="w-full"
               @update:model-value="(val) => updateField('bio_de', String(val ?? ''))"
             />
-            <p :id="`${fieldId}-bio-de-count`" class="text-right text-xs text-muted-foreground tabular-nums">
+            <p :id="`${fieldId}-bio-de-count`" class="text-right text-xs text-muted tabular-nums">
               {{ draft.bio_de.length }} / 4000
             </p>
           </div>
@@ -497,7 +497,7 @@ onMounted(() => void load())
               class="w-full"
               @update:model-value="(val) => updateField('bio_en', String(val ?? ''))"
             />
-            <p :id="`${fieldId}-bio-en-count`" class="text-right text-xs text-muted-foreground tabular-nums">
+            <p :id="`${fieldId}-bio-en-count`" class="text-right text-xs text-muted tabular-nums">
               {{ draft.bio_en.length }} / 4000
             </p>
           </div>
@@ -507,7 +507,7 @@ onMounted(() => void load())
               <label :for="`${fieldId}-languages`" class="block text-sm font-medium leading-none">
                 Unterrichtssprachen
               </label>
-              <span class="text-xs text-muted-foreground tabular-nums">
+              <span class="text-xs text-muted tabular-nums">
                 {{ draft.languages.length }} / {{ MAX_LANGUAGES }}
               </span>
             </div>
@@ -527,7 +527,7 @@ onMounted(() => void load())
                   size="xs"
                   square
                   icon="i-lucide-x"
-                  class="min-h-5 size-5 rounded-full text-muted-foreground hover:text-foreground"
+                  class="min-h-5 size-5 rounded-full text-muted hover:text-default"
                   :aria-label="`${tag} entfernen`"
                   :disabled="busy"
                   @click="removeTag('languages', index)"
@@ -572,10 +572,7 @@ onMounted(() => void load())
               class="w-full"
               @update:model-value="(val) => updateField('teaching_experience', String(val ?? ''))"
             />
-            <p
-              :id="`${fieldId}-experience-count`"
-              class="text-right text-xs text-muted-foreground tabular-nums"
-            >
+            <p :id="`${fieldId}-experience-count`" class="text-right text-xs text-muted tabular-nums">
               {{ draft.teaching_experience.length }} / 4000
             </p>
           </div>
@@ -585,7 +582,7 @@ onMounted(() => void load())
               <label :for="`${fieldId}-labels`" class="block text-sm font-medium leading-none">
                 Stichwörter / Labels
               </label>
-              <span class="text-xs text-muted-foreground tabular-nums">
+              <span class="text-xs text-muted tabular-nums">
                 {{ draft.labels.length }} / {{ MAX_LABELS }}
               </span>
             </div>
@@ -605,7 +602,7 @@ onMounted(() => void load())
                   size="xs"
                   square
                   icon="i-lucide-x"
-                  class="min-h-5 size-5 rounded-full text-muted-foreground hover:text-foreground"
+                  class="min-h-5 size-5 rounded-full text-muted hover:text-default"
                   :aria-label="`${tag} entfernen`"
                   :disabled="busy"
                   @click="removeTag('labels', index)"

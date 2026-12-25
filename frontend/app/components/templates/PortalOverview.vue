@@ -15,17 +15,20 @@ import {
   saveAvailability,
   type AvailabilityEntry,
 } from '~/lib/availability'
+import { coursePage, courseRequest } from '~/lib/course-library'
 import { financeWorkspaceAccess } from '~/lib/finance-routes'
 import { formatCurrencyDe, getDateTimeFormatter } from '~/lib/format-cache'
 import { loadJobSubstitutions } from '~/lib/job-substitutions'
 import { hasAdminAccess } from '~/lib/navigation'
-import { readProfile } from '~/lib/profile'
+import { sessionReadRequest } from '~/lib/order-request'
+import { hasProfileDocuments, readProfile } from '~/lib/profile'
 import { peekPortalQuery, portalDomainKey, swrPortalQuery } from '~/lib/query-client'
 import { accessDenied } from '~/lib/scoped-rpc'
 import { portalCardClass, toneAt, toneClass } from '~/lib/tones'
 import { cn } from '~/lib/utils'
 import {
   DASHBOARD_LAYOUT_TTL_MS,
+  DASHBOARD_SWR_TTL_MS,
   assignmentPreview,
   displayedPanels,
   invalidateDashboardCache,
@@ -36,13 +39,16 @@ import {
   readLayout,
   readNextStep,
   readScope,
+  upcomingOverviewCourses,
   type DashboardFinancialSummaryRow,
+  type OverviewCourseItem,
 } from '~/lib/dashboard'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AssignmentPreview from '~/components/organisms/AssignmentPreview.vue'
 import DashboardQuickActions from '~/components/molecules/DashboardQuickActions.vue'
 import OverviewSearch from '~/components/molecules/OverviewSearch.vue'
 import OverviewMetrics from '~/components/molecules/OverviewMetrics.vue'
+import OverviewUpcomingCoursesCard from '~/components/organisms/OverviewUpcomingCoursesCard.vue'
 import DashboardFollowups from '~/components/molecules/DashboardFollowups.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
@@ -69,11 +75,21 @@ const showFinance = ref(false)
 const financeRows = shallowRef<DashboardFinancialSummaryRow[]>()
 const financeState = ref<'idle' | 'loading' | 'unavailable' | 'denied'>('idle')
 const pendingSubstitutions = ref(0)
-const todayAvailability = shallowRef<AvailabilityEntry | null>(null)
+const todayAvailable = shallowRef<AvailabilityEntry | null>(null)
+const todayUnavailable = shallowRef<AvailabilityEntry | null>(null)
 const availabilityBusy = ref(false)
 const availabilityError = ref('')
+const upcomingCourses = shallowRef<OverviewCourseItem[]>([])
+const upcomingCoursesState = ref<'idle' | 'loading' | 'unavailable' | 'denied'>('idle')
+const upcomingCoursesReload = ref(0)
 let lecturerWidgetController: AbortController | undefined
-onScopeDispose(() => lecturerWidgetController?.abort())
+let toggleAbortController: AbortController | undefined
+let upcomingCoursesController: AbortController | undefined
+onScopeDispose(() => {
+  lecturerWidgetController?.abort()
+  toggleAbortController?.abort()
+  upcomingCoursesController?.abort()
+})
 const client = usePortal()
 const { capabilities } = useInstallation()
 const { session, permissions } = usePortalAuth()
@@ -141,11 +157,14 @@ const { value: scope, state: scopeState } = useScopedRead(
   60_000,
   { cacheKey: 'dashboard:scope' },
 )
+const isOperational = computed(
+  () => hasAdminAccess(permissions.value) || (rolesLoaded.value && hasProfileDocuments(roles.value)),
+)
 const {
   value: layout,
   state: layoutState,
   reload: retryLayout,
-} = useScopedRead(request, () => actor.value, readLayout, 120_000, {
+} = useScopedRead(request, () => (isOperational.value ? actor.value : ''), readLayout, 120_000, {
   cacheKey: 'dashboard:layout',
   ttlMs: DASHBOARD_LAYOUT_TTL_MS,
 })
@@ -165,7 +184,10 @@ const canReadFinancialSummary = computed(() =>
   Boolean(
     request.value &&
     actor.value &&
-    (scope.value?.staff || scope.value?.company || hasAdminAccess(permissions.value)),
+    (scope.value?.staff ||
+      scope.value?.company ||
+      permissions.value.includes('finance.gross.read') ||
+      permissions.value.includes('finance.manage')),
   ),
 )
 async function loadFinancialOverview(force = false) {
@@ -196,19 +218,124 @@ watch(actor, () => {
   financeRows.value = undefined
   financeState.value = 'idle'
   pendingSubstitutions.value = 0
-  todayAvailability.value = null
+  todayAvailable.value = null
+  todayUnavailable.value = null
   availabilityError.value = ''
+  upcomingCourses.value = []
+  upcomingCoursesState.value = 'idle'
 })
+
+const isGuestOnly = computed(
+  () =>
+    rolesLoaded.value &&
+    !hasAdminAccess(permissions.value) &&
+    roles.value.includes('guest') &&
+    !roles.value.some(
+      (r) =>
+        r === 'admin' ||
+        r === 'owner' ||
+        r === 'management' ||
+        r === 'client' ||
+        r === 'lecturer' ||
+        r === 'senior_lecturer' ||
+        r === 'participant',
+    ),
+)
+const canReadUpcomingCourses = computed(() =>
+  Boolean(
+    actor.value &&
+    client &&
+    session.value &&
+    online.value &&
+    (permissions.value.includes('courses.manage') ||
+      permissions.value.includes('jobs.manage') ||
+      scope.value?.staff ||
+      scope.value?.company ||
+      scope.value?.teaching),
+  ),
+)
+function reloadUpcomingCourses() {
+  upcomingCoursesReload.value++
+}
+watch(
+  [actor, canReadUpcomingCourses, upcomingCoursesReload],
+  ([uid, allowed], _, cleanup) => {
+    upcomingCoursesController?.abort()
+    if (!uid || !allowed || !client || !session.value) {
+      if (!allowed) upcomingCourses.value = []
+      upcomingCoursesState.value = 'idle'
+      return
+    }
+    const controller = new AbortController()
+    upcomingCoursesController = controller
+    cleanup(() => controller.abort())
+    const currentSession = session.value
+    const cacheKey = portalDomainKey(uid, 'dashboard:upcoming_courses')
+    const cached = peekPortalQuery<OverviewCourseItem[]>(cacheKey)
+    if (cached) {
+      upcomingCourses.value = cached
+      upcomingCoursesState.value = 'idle'
+    } else {
+      upcomingCoursesState.value = 'loading'
+    }
+    void swrPortalQuery(
+      cacheKey,
+      DASHBOARD_SWR_TTL_MS,
+      async (signal) => {
+        const raw = await sessionReadRequest(
+          client,
+          currentSession,
+          'course_library',
+          courseRequest(uid),
+          signal,
+        )
+        return upcomingOverviewCourses(coursePage(raw))
+      },
+      (fresh) => {
+        if (!controller.signal.aborted && actor.value === uid) {
+          upcomingCourses.value = fresh
+          upcomingCoursesState.value = 'idle'
+        }
+      },
+      controller.signal,
+    )
+      .then((rows) => {
+        if (!controller.signal.aborted && actor.value === uid) {
+          upcomingCourses.value = rows
+          upcomingCoursesState.value = 'idle'
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted && actor.value === uid) {
+          if (accessDenied(err)) {
+            upcomingCourses.value = []
+            upcomingCoursesState.value = 'denied'
+          } else {
+            upcomingCoursesState.value = 'unavailable'
+          }
+        }
+      })
+  },
+  { immediate: true },
+)
 
 function todayBounds() {
   const now = new Date()
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0)
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0)
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0)
   return {
+    fromMs: start.getTime(),
+    toMs: end.getTime(),
     fromIso: start.toISOString(),
     toIso: end.toISOString(),
     zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin',
   }
+}
+
+function isSingleDayEntry(entry: AvailabilityEntry, fromMs: number, toMs: number): boolean {
+  const entryStart = Date.parse(entry.starts_at)
+  const entryEnd = Date.parse(entry.ends_at)
+  return Number.isFinite(entryStart) && Number.isFinite(entryEnd) && entryStart >= fromMs && entryEnd <= toMs
 }
 
 watch(
@@ -216,7 +343,8 @@ watch(
   async ([uid, isTeaching, isOnline], _, cleanup) => {
     lecturerWidgetController?.abort()
     pendingSubstitutions.value = 0
-    todayAvailability.value = null
+    todayAvailable.value = null
+    todayUnavailable.value = null
     availabilityError.value = ''
     const currentSession = session.value
     if (!uid || !isTeaching || !isOnline || !client || !currentSession) return
@@ -235,7 +363,8 @@ watch(
       ).length
     }
     if (availResult.status === 'fulfilled') {
-      todayAvailability.value = availResult.value[0] ?? null
+      todayAvailable.value = availResult.value.find((entry) => entry.kind === 'available') ?? null
+      todayUnavailable.value = availResult.value.find((entry) => entry.kind === 'unavailable') ?? null
     }
   },
   { immediate: true },
@@ -244,29 +373,26 @@ watch(
 async function toggleTodayAvailability() {
   const currentSession = session.value
   if (!client || !currentSession || availabilityBusy.value) return
+  const { fromMs, toMs, fromIso, toIso, zone } = todayBounds()
+  const existingAvailable = todayAvailable.value
+  if (!existingAvailable && todayUnavailable.value) {
+    availabilityError.value = 'Für heute besteht eine Abwesenheit – bitte im Kalender anpassen.'
+    return
+  }
+  if (existingAvailable && !isSingleDayEntry(existingAvailable, fromMs, toMs)) {
+    availabilityError.value = 'Mehrtägige Verfügbarkeit bitte direkt im Kalender anpassen.'
+    return
+  }
+  toggleAbortController?.abort()
+  const controller = new AbortController()
+  toggleAbortController = controller
   availabilityBusy.value = true
   availabilityError.value = ''
-  const controller = new AbortController()
   const ctx = { client, session: currentSession, signal: controller.signal }
-  const { fromIso, toIso, zone } = todayBounds()
   try {
-    const existing = todayAvailability.value
-    if (existing?.kind === 'available') {
-      await removeAvailability(ctx, existing.id, existing.version)
-      todayAvailability.value = null
-    } else if (existing) {
-      await saveAvailability(ctx, {
-        id: existing.id,
-        version: existing.version,
-        kind: 'available',
-        starts_at: existing.starts_at,
-        ends_at: existing.ends_at,
-        time_zone: existing.time_zone || zone,
-        notes: existing.notes,
-        share_with_management: true,
-      })
-      const refreshed = await readMyAvailability(ctx, fromIso, toIso, true)
-      todayAvailability.value = refreshed[0] ?? null
+    if (existingAvailable) {
+      await removeAvailability(ctx, existingAvailable.id, existingAvailable.version)
+      if (!controller.signal.aborted) todayAvailable.value = null
     } else {
       await saveAvailability(ctx, {
         kind: 'available',
@@ -277,12 +403,20 @@ async function toggleTodayAvailability() {
         share_with_management: true,
       })
       const refreshed = await readMyAvailability(ctx, fromIso, toIso, true)
-      todayAvailability.value = refreshed[0] ?? null
+      if (!controller.signal.aborted) {
+        todayAvailable.value = refreshed.find((entry) => entry.kind === 'available') ?? null
+        todayUnavailable.value = refreshed.find((entry) => entry.kind === 'unavailable') ?? null
+      }
     }
   } catch {
-    availabilityError.value = 'Verfügbarkeit konnte nicht aktualisiert werden.'
+    if (!controller.signal.aborted) {
+      availabilityError.value = 'Verfügbarkeit konnte nicht aktualisiert werden.'
+    }
   } finally {
-    availabilityBusy.value = false
+    if (toggleAbortController === controller) {
+      toggleAbortController = undefined
+      availabilityBusy.value = false
+    }
   }
 }
 
@@ -296,11 +430,13 @@ const platformAccess = [
 ] as const
 
 const staffActions = computed<StaffAction[]>(() => {
-  if (!scope.value?.manage) return []
   const perms = permissions.value
   const has = (p: string) => perms.includes(p)
+  const canManageStaff = Boolean(scope.value?.manage)
+  const canSeeCourses = Boolean(scope.value?.staff || canManageStaff || has('courses.manage'))
+  if (!canManageStaff && !canSeeCourses) return []
   const list: StaffAction[] = []
-  if (hasAdminAccess(perms)) {
+  if (canManageStaff && hasAdminAccess(perms)) {
     list.push({
       to: '/admin',
       label: 'Verwaltungsübersicht',
@@ -309,6 +445,16 @@ const staffActions = computed<StaffAction[]>(() => {
       icon: 'i-lucide-sliders-horizontal',
     })
   }
+  if (canSeeCourses) {
+    list.push({
+      to: '/courses',
+      label: 'Kurse & Planung',
+      shortLabel: 'Kurse',
+      description: 'Aktive, geplante und archivierte Kurse verwalten',
+      icon: 'i-lucide-book-open',
+    })
+  }
+  if (!canManageStaff) return list
   if (has('jobs.manage')) {
     list.push(
       {
@@ -444,14 +590,15 @@ const hasSide = computed(() =>
   Boolean(summary.value && scope.value && (dates.value.length || summary.value.suggestions.length)),
 )
 const showParticipantOverview = computed(() => Boolean(roles.value.includes('participant')))
-const agendaDefaultScope = computed<'personal' | 'courses'>(() =>
-  scope.value?.company || (showParticipantOverview.value && !scope.value?.teaching && !scope.value?.staff)
-    ? 'courses'
-    : 'personal',
-)
 const router = useRouter()
 const pendingSearch = useState<string>('portal-header-search', () => '')
-const portalSearch = computed(() => Boolean(capabilities.value && !capabilities.value.academy))
+const portalSearch = computed(() =>
+  Boolean(
+    capabilities.value &&
+    !capabilities.value.academy &&
+    (hasAdminAccess(permissions.value) || (rolesLoaded.value && !isGuestOnly.value)),
+  ),
+)
 function search(term: string) {
   pendingSearch.value = term
   void router.push('/search')
@@ -492,7 +639,7 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
       </template>
     </PageHeader>
     <OverviewSearch v-if="portalSearch" @submit="search" />
-    <div v-if="!online" role="status" class="rounded-2xl border bg-card p-4 text-sm">
+    <div v-if="!online" role="status" class="rounded-2xl border bg-default p-4 text-sm">
       Keine Verbindung. Die Übersicht wird nach dem Verbinden aktualisiert.
     </div>
     <div
@@ -524,19 +671,19 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
         <UButton
           type="button"
           size="sm"
-          :color="todayAvailability?.kind === 'available' ? 'primary' : 'neutral'"
-          :variant="todayAvailability?.kind === 'available' ? 'soft' : 'outline'"
-          :icon="
-            todayAvailability?.kind === 'available' ? 'i-lucide-calendar-check-2' : 'i-lucide-calendar-x-2'
-          "
+          :color="todayAvailable ? 'primary' : 'neutral'"
+          :variant="todayAvailable ? 'soft' : 'outline'"
+          :icon="todayAvailable ? 'i-lucide-calendar-check-2' : 'i-lucide-calendar-x-2'"
           :disabled="availabilityBusy || !online"
           class="rounded-full"
           @click="toggleTodayAvailability"
         >
           {{
-            todayAvailability?.kind === 'available'
+            todayAvailable
               ? 'Heute verfügbar (ändern)'
-              : 'Heute als verfügbar markieren'
+              : todayUnavailable
+                ? 'Heute abwesend (Kalender)'
+                : 'Heute als verfügbar markieren'
           }}
         </UButton>
         <UButton
@@ -582,6 +729,7 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
       :teaching="scope.teaching"
       :manage="false"
       :lms="Boolean(capabilities?.lms)"
+      :permissions="permissions"
     />
     <section v-if="staffActions.length" aria-label="Verwaltung und Steuerung" class="min-w-0">
       <UCard
@@ -596,7 +744,7 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
             :to="item.to"
             :class="
               cn(
-                'group flex min-w-0 items-center justify-between gap-2 rounded-2xl border border-hairline/90 border-t-[3px] border-t-tone bg-surface-muted/40 px-3 py-3 text-left shadow-2xs transition-all duration-150 hover:-translate-y-0.5 hover:border-tone/50 hover:bg-tone/10 hover:shadow-sm motion-reduce:hover:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:last:odd:col-span-2 sm:items-start sm:gap-3 sm:p-3.5',
+                'group flex min-w-0 items-center justify-between gap-2 rounded-2xl border border-hairline/90 border-t-[3px] border-t-tone bg-surface-muted/40 px-3 py-3 text-left shadow-2xs transition-all duration-150 hover:-translate-y-0.5 hover:border-tone/50 hover:bg-tone/10 hover:shadow-sm motion-reduce:hover:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary max-lg:last:odd:col-span-2 sm:items-start sm:gap-3 sm:p-3.5',
                 toneClass[toneAt(index)],
               )
             "
@@ -616,13 +764,11 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
                 </span>
                 <UIcon
                   name="i-lucide-arrow-right"
-                  class="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-tone sm:size-4"
+                  class="size-3.5 shrink-0 text-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-tone sm:size-4"
                   aria-hidden="true"
                 />
               </span>
-              <span class="hidden text-xs text-muted-foreground wrap-anywhere sm:block">{{
-                item.description
-              }}</span>
+              <span class="hidden text-xs text-muted wrap-anywhere sm:block">{{ item.description }}</span>
             </span>
           </NuxtLink>
         </div>
@@ -630,7 +776,7 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
     </section>
     <ParticipantOverviewPanel v-if="showParticipantOverview" />
     <AsyncState
-      v-if="request && !layout && layoutState !== 'loading'"
+      v-if="isOperational && request && !layout && layoutState !== 'loading'"
       :state="layoutState"
       :message="
         layoutState === 'unavailable' ? 'Persönliche Ansicht konnte nicht geladen werden.' : undefined
@@ -678,13 +824,13 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
             :key="`${row.kind}-${row.currency}-${row.organisation_id ?? index}`"
             class="grid gap-0.5 rounded-xl border border-hairline/80 bg-surface-muted/40 px-3.5 py-2.5"
           >
-            <dt class="truncate text-xs text-muted-foreground">
+            <dt class="truncate text-xs text-muted">
               {{ row.organisation_name || financeKindLabels[row.kind] }} · {{ row.currency }}
             </dt>
             <dd class="font-display text-lg font-semibold tabular-nums">
               {{ formatCurrencyDe(row.amount, row.currency) }}
             </dd>
-            <dd v-if="row.accepted_gross !== null" class="text-xs text-muted-foreground tabular-nums">
+            <dd v-if="row.accepted_gross !== null" class="text-xs text-muted tabular-nums">
               Akzeptiert brutto: {{ formatCurrencyDe(row.accepted_gross, row.currency) }}
             </dd>
           </div>
@@ -704,12 +850,18 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
             :company="scope.company"
           />
         </template>
+        <OverviewUpcomingCoursesCard
+          v-if="canReadUpcomingCourses"
+          :courses="upcomingCourses"
+          :state="upcomingCoursesState"
+          @retry="reloadUpcomingCourses"
+        />
         <UCard
+          v-if="(hasAdminAccess(permissions) || rolesLoaded) && !isGuestOnly"
           :class="cn(portalCardClass({ accent: 'blue', surface: 'tile' }), 'min-w-0')"
           :ui="{ body: 'min-w-0 p-4' }"
         >
-          <Agenda v-if="scope" compact :default-scope="agendaDefaultScope" />
-          <USkeleton v-else class="h-48 w-full rounded-xl" />
+          <Agenda compact default-scope="courses" />
         </UCard>
       </div>
       <AssignmentPreview

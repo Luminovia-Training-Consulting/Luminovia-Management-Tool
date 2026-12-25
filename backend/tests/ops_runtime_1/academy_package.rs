@@ -90,6 +90,7 @@ fn synthetic_package_files(
         "icons/icon-512.png",
         "icons/maskable-512.png",
         "push-sw.js",
+        "theme.js",
         "workbox-2fbc6a65.js",
         runtime_path,
     ] {
@@ -393,4 +394,213 @@ fn browser_package_packs_deterministically_and_verifies_release_signatures() {
     .unwrap();
     assert!(decoded.contains("max_tokens: 60"));
     assert!(decoded.contains("tokens_per_fill: 60"));
+}
+
+#[test]
+fn browser_package_accepts_nuxt4_assets_without_workbox_and_routes_functions_natively() {
+    let revision = "c".repeat(40);
+    let edition = "customer-self-hosted";
+    let installation_id = "4f252e76-30c0-4890-9b44-351c754ca240";
+    let backend = "https://academy.example.invalid/backend";
+    let name = "Example Nuxt Academy";
+    let short_name = "Nuxt Academy";
+    let (api, workflows, mut files) = synthetic_package_files(
+        backend,
+        edition,
+        installation_id,
+        &revision,
+        name,
+        short_name,
+    );
+    files.remove("workbox-2fbc6a65.js");
+    files.insert("theme.js".to_owned(), b"(() => {})()".to_vec());
+    for asset in [
+        "assets/02cKvoVk.js",
+        "assets/-aqAXk9i.js",
+        "assets/entry.Bm-ufZQw.css",
+        "assets/runtime-config-910d28cd0b9f.js",
+        "assets/inter-latin-wght-normal.B-_oQOMI.woff2",
+    ] {
+        files.insert(asset.to_owned(), b"Fictional Nuxt 4 asset".to_vec());
+    }
+    let notices = b"Fictional notice text\n".to_vec();
+    files.insert(
+        SBOM_PATH.to_owned(),
+        synthetic_sbom(&revision, edition, &notices, "assets/02cKvoVk.js"),
+    );
+    files.insert(NOTICES_PATH.to_owned(), notices);
+
+    let brand = json!({
+        "sourceRevision": revision,
+        "edition": edition,
+        "installationId": installation_id,
+        "name": name,
+        "shortName": short_name,
+        "defaultLanguage": "en",
+        "themeColor": "#102857",
+        "backend": backend
+    });
+    let records: Vec<Value> = files
+        .iter()
+        .map(|(path, bytes)| json!({ "path": path, "sha256": sha256_hex(bytes), "bytes": bytes.len() }))
+        .collect();
+    let mut pack_input = serde_json::to_vec(&json!({
+        "brand": brand,
+        "contract": {
+            "client_format": "academy-clients-v1",
+            "api": api,
+            "workflows": workflows,
+            "release": null
+        },
+        "files": records
+    }))
+    .unwrap();
+    pack_input.push(b'\n');
+    for bytes in files.values() {
+        pack_input.extend_from_slice(bytes);
+    }
+    let packed = run_bin(
+        academy_bin(),
+        &["--browser-pack"],
+        Some(&pack_input),
+        &[],
+        None,
+    );
+    assert!(
+        packed.status.success(),
+        "expected Nuxt 4 --browser-pack success: {}",
+        String::from_utf8_lossy(&packed.stderr)
+    );
+
+    let mut index_input = serde_json::to_vec(&json!({
+        "brand": brand,
+        "contract": {
+            "client_format": "academy-clients-v1",
+            "api": api,
+            "workflows": workflows,
+            "release": null
+        },
+        "files": []
+    }))
+    .unwrap();
+    index_input.push(b'\n');
+    index_input.extend_from_slice(&packed.stdout);
+    let indexed = run_bin(
+        academy_bin(),
+        &["--browser-index"],
+        Some(&index_input),
+        &[],
+        None,
+    );
+    assert!(
+        indexed.status.success(),
+        "expected Nuxt 4 --browser-index success: {}",
+        String::from_utf8_lossy(&indexed.stderr)
+    );
+
+    // Reject a package whose sw.js references workbox- without shipping workbox-*.js.
+    let mut missing_wb = files;
+    missing_wb.insert(
+        "sw.js".to_owned(),
+        br#"importScripts("push-sw.js","workbox-2fbc6a65.js"); precache("brand/academy-logo.png","icons/icon-512.png");"#
+            .to_vec(),
+    );
+    let mut missing_wb_pack = serde_json::to_vec(&json!({
+        "brand": brand,
+        "contract": { "client_format": "academy-clients-v1", "api": api, "workflows": workflows, "release": null },
+        "files": missing_wb.iter().map(|(p, b)| json!({"path": p, "sha256": sha256_hex(b), "bytes": b.len()})).collect::<Vec<_>>()
+    }))
+    .unwrap();
+    missing_wb_pack.push(b'\n');
+    for b in missing_wb.values() {
+        missing_wb_pack.extend_from_slice(b);
+    }
+    assert!(
+        !run_bin(
+            academy_bin(),
+            &["--browser-pack"],
+            Some(&missing_wb_pack),
+            &[],
+            None
+        )
+        .status
+        .success()
+    );
+
+    // Confirm the real Envoy ingress template patches cleanly within 16 KiB and
+    // sends /functions/v1/* to native clusters while keeping auth/rest/realtime on api-gw.
+    let root = super::helpers::repo_root();
+    let template = std::fs::read_to_string(root.join("deploy/academy/api-ingress.template.yml"))
+        .expect("api-ingress.template.yml");
+    assert!(template.len() <= 16_384, "template exceeded 16 KiB limit");
+    let rate_out = run_bin(
+        maintenance_bin(),
+        &["--academy-rate"],
+        Some(
+            serde_json::to_vec(&json!({
+                "mode": "template",
+                "next": 120,
+                "policy": STANDARD.encode(&template),
+            }))
+            .unwrap()
+            .as_slice(),
+        ),
+        &[],
+        None,
+    );
+    assert!(
+        rate_out.status.success(),
+        "academy-rate on template failed: {}",
+        String::from_utf8_lossy(&rate_out.stderr)
+    );
+    let rate_json: Value = serde_json::from_slice(&rate_out.stdout).unwrap();
+    let patched = String::from_utf8(
+        STANDARD
+            .decode(rate_json["policy"].as_str().unwrap())
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(patched.contains("max_tokens: 120"));
+    assert!(patched.contains("tokens_per_fill: 120"));
+
+    let mut current_match = "";
+    for line in template.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("- match:")
+            || trimmed.contains("/functions/v1/")
+            || trimmed.contains("/auth/v1/")
+            || trimmed.contains("/rest/v1/rpc/")
+            || trimmed.contains("/realtime/v1/websocket")
+        {
+            if trimmed.contains("/functions/v1/") {
+                current_match = "function";
+            } else if trimmed.contains("/auth/v1/")
+                || trimmed.contains("/rest/v1/rpc/")
+                || trimmed.contains("/realtime/v1/websocket")
+            {
+                current_match = "gateway";
+            }
+        }
+        if let Some(rest) = trimmed.strip_prefix("route: {cluster: ") {
+            if current_match == "function" {
+                assert!(
+                    !rest.starts_with("academy-api-gateway"),
+                    "function route unexpectedly targets api-gw: {trimmed}"
+                );
+            } else if current_match == "gateway" {
+                assert!(
+                    rest.starts_with("academy-api-gateway"),
+                    "core route unexpectedly left api-gw: {trimmed}"
+                );
+            }
+            current_match = "";
+        }
+    }
+
+    let overlay = std::fs::read_to_string(root.join("deploy/academy/compose.native-functions.yml"))
+        .expect("compose.native-functions.yml");
+    assert!(overlay.contains("academy-api:"));
+    assert!(!overlay.contains("\n  functions:"));
+    assert!(overlay.contains("/run/luminovia-edge"));
+    assert!(overlay.contains("/run/luminovia-invite-http"));
 }

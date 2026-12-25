@@ -142,9 +142,11 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
             .next()
             .is_some_and(|t| t.trim().eq_ignore_ascii_case("multipart/form-data"))
         {
-            if std::env::var("LUMINOVIA_UPLOAD_CLAMAV_ADDR").as_deref()
-                != Ok(super::clamd::UPLOAD_ENDPOINT)
-            {
+            if !valid_clamav_endpoint(
+                std::env::var("LUMINOVIA_UPLOAD_CLAMAV_ADDR")
+                    .ok()
+                    .as_deref(),
+            ) {
                 return error(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "scanner_unavailable",
@@ -266,4 +268,54 @@ fn read_secret(path: &Path) -> Result<Zeroizing<String>, &'static str> {
     let trimmed = value.trim_end_matches(['\n', '\r']).len();
     value.truncate(trimmed);
     Ok(value)
+}
+
+fn valid_clamav_endpoint(raw: Option<&str>) -> bool {
+    let Some(raw) = raw else {
+        return false;
+    };
+    let Ok(addr) = raw.parse::<std::net::SocketAddr>() else {
+        return false;
+    };
+    let ip = addr.ip();
+    let private = ip.is_loopback()
+        || match ip {
+            std::net::IpAddr::V4(v) => v.is_private() || v.is_link_local(),
+            std::net::IpAddr::V6(v) => v.is_unique_local() || v.is_unicast_link_local(),
+        };
+    addr.port() == 3310 && private
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_clamav_endpoint;
+
+    #[test]
+    fn valid_clamav_endpoint_matches_private_port_3310_policy() {
+        for allowed in [
+            super::super::clamd::UPLOAD_ENDPOINT,
+            "[::1]:3310",
+            "10.0.0.5:3310",
+            "172.16.1.2:3310",
+            "192.168.1.20:3310",
+            "169.254.1.2:3310",
+            "[fd00::1]:3310",
+            "[fe80::1]:3310",
+        ] {
+            assert!(valid_clamav_endpoint(Some(allowed)), "expected {allowed}");
+        }
+        for rejected in [
+            None,
+            Some(""),
+            Some("   "),
+            Some("127.0.0.1:3311"),
+            Some("8.8.8.8:3310"),
+            Some("0.0.0.0:3310"),
+            Some("[2001:db8::1]:3310"),
+            Some("clamav:3310"),
+            Some("127.0.0.1:3310 "),
+        ] {
+            assert!(!valid_clamav_endpoint(rejected), "rejected {rejected:?}");
+        }
+    }
 }

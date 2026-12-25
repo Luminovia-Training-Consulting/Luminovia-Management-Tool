@@ -7,7 +7,7 @@ use crate::invoice_repository::{
     builder::{statement, text, uuid},
     period,
 };
-use sea_query::{Expr, ExprTrait, Func, InsertStatement, OnConflict, Query, WithQuery};
+use sea_query::{Expr, ExprTrait, InsertStatement, OnConflict, Query, WithQuery};
 use std::sync::LazyLock;
 pub(super) enum Quota {
     Creation,
@@ -57,7 +57,7 @@ pub(super) async fn insert(
                 "retry_of",
             ])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(&req.key),
                 req.email.clone().into(),
                 t.name.clone().into(),
@@ -93,7 +93,7 @@ fn create_query(req: &Request, t: &Target, org: Option<&str>, class: Option<&str
             "participant_class_id",
         ])
         .values_panic([
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             uuid(&req.key),
             req.email.clone().into(),
             t.name.clone().into(),
@@ -140,7 +140,7 @@ fn dispatch_query(
             "delivery_class_bound",
         ])
         .values_panic([
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             uuid(&req.key),
             req.email.clone().into(),
             t.name.clone().into(),

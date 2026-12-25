@@ -118,8 +118,8 @@ const secondaryMenuItems = computed<DropdownMenuItem[][]>(() => {
 
 <template>
   <div class="flex flex-wrap items-center gap-2.5 border-b border-hairline/70 pb-4">
-    <p v-if="failure" role="alert" class="text-sm text-danger xl:hidden">{{ failure }}</p>
-    <p v-if="saving" role="status" class="text-sm xl:hidden">Löschvorgang wird geprüft …</p>
+    <p v-if="failure" role="alert" class="w-full text-sm text-danger">{{ failure }}</p>
+    <p v-if="saving" role="status" class="w-full text-sm">Löschvorgang wird geprüft …</p>
     <TemplateReview
       v-if="reviewing"
       v-model:acknowledged="acknowledged"
@@ -140,7 +140,7 @@ const secondaryMenuItems = computed<DropdownMenuItem[][]>(() => {
         variant="solid"
         size="sm"
         icon="i-lucide-pencil"
-        class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+        class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
         :disabled="busyOrPending"
         @click="emit('adminEdit', course)"
       >
@@ -165,11 +165,11 @@ const secondaryMenuItems = computed<DropdownMenuItem[][]>(() => {
       </UDropdownMenu>
       <p
         v-if="!canEditRun && !canEditLinkedDates && canPlan && course?.jobs.length"
-        class="text-xs text-muted-foreground"
+        class="text-xs text-muted"
       >
         Änderungen an verknüpften Durchführungen erfordern eine Prüfung der Aufträge.
       </p>
-      <span v-if="showDeleteButton && !allowed && deleteDisabledReason" class="text-xs text-muted-foreground">
+      <span v-if="showDeleteButton && !allowed && deleteDisabledReason" class="text-xs text-muted">
         {{ deleteDisabledReason }}
       </span>
     </template>

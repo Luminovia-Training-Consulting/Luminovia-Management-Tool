@@ -104,7 +104,7 @@ fn audit_query(event: Audit, version: i32, details: String) -> WithQuery {
     q.into_table(("private", table))
         .columns(["actor_id", "settings_version", "action", "details"])
         .values_panic([
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             version.into(),
             Expr::Constant(action.into()),
             Expr::val(details).cast_as("text").cast_as("jsonb"),
@@ -139,12 +139,11 @@ pub(in crate::invoice_repository) async fn request_test(
             .values_panic([
                 Expr::val(protocol.to_owned()),
                 version.into(),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
             ])
             .returning(Query::returning().expr(crate::invoice_repository::builder::text("id"))),
     );
     let ticket = sqlx::query_scalar_with(s, a).fetch_one(&mut *db).await?;
-    crate::storage::emit_pg_notify(&mut *db, "luminovia_mail_queue", "mail_test").await?;
     let (s, a) = statement(&audit_query(
         event,
         version,

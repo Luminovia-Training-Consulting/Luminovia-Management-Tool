@@ -160,34 +160,34 @@ async function copySummary() {
                 </h4>
                 <dl class="grid min-w-0 gap-x-6 gap-y-2 sm:grid-cols-2">
                   <div class="min-w-0">
-                    <dt class="text-xs text-muted-foreground">Quellunternehmen (Datei)</dt>
+                    <dt class="text-xs text-muted">Quellunternehmen (Datei)</dt>
                     <dd class="font-medium wrap-anywhere">
                       {{ preview.sourceCompany || 'Nicht angegeben' }}
                     </dd>
                   </div>
                   <div class="min-w-0">
-                    <dt class="text-xs text-muted-foreground">Zielunternehmen (Import)</dt>
+                    <dt class="text-xs text-muted">Zielunternehmen (Import)</dt>
                     <dd class="font-medium wrap-anywhere">
                       {{ preview.targetCompany || 'Ohne Unternehmen (freier Kurs)' }}
                     </dd>
                   </div>
                   <div class="min-w-0">
-                    <dt class="text-xs text-muted-foreground">Unterrichtssprache</dt>
+                    <dt class="text-xs text-muted">Unterrichtssprache</dt>
                     <dd class="font-medium">{{ preview.teachingLanguage }}</dd>
                   </div>
                   <div class="min-w-0">
-                    <dt class="text-xs text-muted-foreground">Klausurpflicht</dt>
+                    <dt class="text-xs text-muted">Klausurpflicht</dt>
                     <dd class="font-medium">{{ preview.examRequired ? 'Ja' : 'Nein' }}</dd>
                   </div>
                   <div v-if="preview.planningBudget" class="min-w-0 sm:col-span-2">
-                    <dt class="text-xs text-muted-foreground">Planungsbudget</dt>
+                    <dt class="text-xs text-muted">Planungsbudget</dt>
                     <dd class="font-mono font-medium">
                       {{ preview.planningBudget.amountLabel }} · {{ preview.planningBudget.rateUnitLabel }}
                     </dd>
                   </div>
                 </dl>
                 <div v-if="preview.courseTopics.length" class="grid gap-1.5 pt-1">
-                  <span class="text-xs text-muted-foreground">Kursthemen</span>
+                  <span class="text-xs text-muted">Kursthemen</span>
                   <div class="flex flex-wrap gap-1.5">
                     <UBadge
                       v-for="(topic, idx) in preview.courseTopics"
@@ -201,31 +201,28 @@ async function copySummary() {
                 </div>
               </section>
 
-              <section class="grid min-w-0 gap-2 rounded-xl border border-hairline bg-card p-4">
+              <section class="grid min-w-0 gap-2 rounded-xl border border-hairline bg-default p-4">
                 <h4 class="flex items-center gap-2 font-display text-sm font-semibold">
                   <UIcon name="i-lucide-user-check" class="size-4 shrink-0 text-primary" aria-hidden="true" />
                   Dozentenzuweisung
                 </h4>
                 <dl class="grid min-w-0 gap-x-6 gap-y-2 sm:grid-cols-2">
                   <div class="min-w-0">
-                    <dt class="text-xs text-muted-foreground">In der Datei angegeben</dt>
+                    <dt class="text-xs text-muted">In der Datei angegeben</dt>
                     <dd class="font-medium wrap-anywhere">
                       {{ preview.fileAssignee?.displayName || 'Keine Angabe' }}
-                      <span
-                        v-if="preview.fileAssignee?.accountId"
-                        class="block font-mono text-xs text-muted-foreground"
-                      >
+                      <span v-if="preview.fileAssignee?.accountId" class="block font-mono text-xs text-muted">
                         {{ preview.fileAssignee.accountId }}
                       </span>
                     </dd>
                   </div>
                   <div class="min-w-0">
-                    <dt class="text-xs text-muted-foreground">Ausgewählte Zuweisung (Override)</dt>
+                    <dt class="text-xs text-muted">Ausgewählte Zuweisung (Override)</dt>
                     <dd class="font-medium wrap-anywhere">
                       {{ preview.selectedAssignee?.displayName || 'Keine Überschreibung' }}
                       <span
                         v-if="preview.selectedAssignee?.accountId"
-                        class="block font-mono text-xs text-muted-foreground"
+                        class="block font-mono text-xs text-muted"
                       >
                         {{ preview.selectedAssignee.accountId }}
                       </span>
@@ -239,25 +236,25 @@ async function copySummary() {
           <template #course-content>
             <section
               v-if="hasContent"
-              class="grid min-w-0 gap-3 rounded-xl border border-hairline bg-card p-4"
+              class="grid min-w-0 gap-3 rounded-xl border border-hairline bg-default p-4"
             >
               <h4 class="flex items-center gap-2 font-display text-sm font-semibold">
                 <UIcon name="i-lucide-book-open" class="size-4 shrink-0 text-primary" aria-hidden="true" />
                 Inhalte &amp; Voraussetzungen
               </h4>
               <div v-if="preview.description" class="grid min-w-0 gap-1">
-                <span class="text-xs font-medium text-muted-foreground">Beschreibung</span>
-                <p class="whitespace-pre-wrap wrap-anywhere text-foreground">{{ preview.description }}</p>
+                <span class="text-xs font-medium text-muted">Beschreibung</span>
+                <p class="whitespace-pre-wrap wrap-anywhere text-default">{{ preview.description }}</p>
               </div>
               <USeparator v-if="preview.description && (preview.syllabus || preview.prerequisites)" />
               <div v-if="preview.syllabus" class="grid min-w-0 gap-1">
-                <span class="text-xs font-medium text-muted-foreground">Lehrplan / Kursinhalt</span>
-                <p class="whitespace-pre-wrap wrap-anywhere text-foreground">{{ preview.syllabus }}</p>
+                <span class="text-xs font-medium text-muted">Lehrplan / Kursinhalt</span>
+                <p class="whitespace-pre-wrap wrap-anywhere text-default">{{ preview.syllabus }}</p>
               </div>
               <USeparator v-if="preview.syllabus && preview.prerequisites" />
               <div v-if="preview.prerequisites" class="grid min-w-0 gap-1">
-                <span class="text-xs font-medium text-muted-foreground">Vorkenntnisse</span>
-                <p class="whitespace-pre-wrap wrap-anywhere text-foreground">{{ preview.prerequisites }}</p>
+                <span class="text-xs font-medium text-muted">Vorkenntnisse</span>
+                <p class="whitespace-pre-wrap wrap-anywhere text-default">{{ preview.prerequisites }}</p>
               </div>
             </section>
           </template>
@@ -265,7 +262,7 @@ async function copySummary() {
           <template #schedule>
             <section
               v-if="preview.delivery"
-              class="grid min-w-0 gap-3 rounded-xl border border-hairline bg-card p-4"
+              class="grid min-w-0 gap-3 rounded-xl border border-hairline bg-default p-4"
             >
               <h4 class="flex items-center gap-2 font-display text-sm font-semibold">
                 <UIcon name="i-lucide-map-pin" class="size-4 shrink-0 text-primary" aria-hidden="true" />
@@ -273,27 +270,27 @@ async function copySummary() {
               </h4>
               <dl class="grid min-w-0 gap-x-6 gap-y-2 sm:grid-cols-2">
                 <div class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Durchführungsart</dt>
+                  <dt class="text-xs text-muted">Durchführungsart</dt>
                   <dd class="font-medium">{{ preview.delivery.deliveryType }}</dd>
                 </div>
                 <div class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Zeitzone</dt>
+                  <dt class="text-xs text-muted">Zeitzone</dt>
                   <dd class="font-mono text-xs sm:text-sm">{{ preview.delivery.timeZone }}</dd>
                 </div>
                 <div v-if="preview.delivery.venue" class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Lernort / Adresse</dt>
+                  <dt class="text-xs text-muted">Lernort / Adresse</dt>
                   <dd class="font-medium wrap-anywhere">{{ preview.delivery.venue }}</dd>
                 </div>
                 <div v-if="preview.delivery.defaultMode" class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Standard-Format</dt>
+                  <dt class="text-xs text-muted">Standard-Format</dt>
                   <dd class="font-medium">{{ preview.delivery.defaultMode }}</dd>
                 </div>
                 <div v-if="preview.delivery.defaultVenueName" class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Standard-Standort</dt>
+                  <dt class="text-xs text-muted">Standard-Standort</dt>
                   <dd class="font-medium wrap-anywhere">{{ preview.delivery.defaultVenueName }}</dd>
                 </div>
                 <div v-if="preview.delivery.defaultMeetingPlatform" class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Meeting-Plattform</dt>
+                  <dt class="text-xs text-muted">Meeting-Plattform</dt>
                   <dd class="font-medium">{{ preview.delivery.defaultMeetingPlatform }}</dd>
                 </div>
               </dl>
@@ -308,7 +305,7 @@ async function copySummary() {
                 v-if="preview.delivery.overridesEnabled && preview.delivery.overrides.length"
                 class="grid gap-2"
               >
-                <span class="text-xs font-medium text-muted-foreground">Abweichende Durchführungen</span>
+                <span class="text-xs font-medium text-muted">Abweichende Durchführungen</span>
                 <ul class="grid gap-1.5">
                   <li
                     v-for="(override, idx) in preview.delivery.overrides"
@@ -316,7 +313,7 @@ async function copySummary() {
                     class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-muted/50 px-3 py-2 text-xs"
                   >
                     <span class="font-medium">{{ override.rangeLabel }}</span>
-                    <span class="text-muted-foreground">
+                    <span class="text-muted">
                       {{
                         [override.mode, override.venueName, override.meetingPlatform]
                           .filter(Boolean)
@@ -328,7 +325,7 @@ async function copySummary() {
               </div>
               <div class="grid gap-2 pt-1">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <span class="flex items-center gap-1.5 text-xs font-medium text-muted">
                     <UIcon name="i-lucide-calendar-days" class="size-3.5" aria-hidden="true" />
                     {{ preview.sessions.length }}
                     {{ preview.sessions.length === 1 ? 'Termin' : 'Termine' }}
@@ -343,7 +340,7 @@ async function copySummary() {
                   >
                     <div class="min-w-0">
                       <p class="font-medium wrap-anywhere">{{ session.index }}. {{ session.rangeLabel }}</p>
-                      <p class="break-all font-mono text-xs text-muted-foreground">
+                      <p class="break-all font-mono text-xs text-muted">
                         {{ session.startsAtIso }} → {{ session.endsAtIso }}
                       </p>
                     </div>
@@ -357,7 +354,7 @@ async function copySummary() {
           <template #offer>
             <section
               v-if="preview.offer"
-              class="grid min-w-0 gap-3 rounded-xl border border-hairline bg-card p-4"
+              class="grid min-w-0 gap-3 rounded-xl border border-hairline bg-default p-4"
             >
               <h4 class="flex items-center gap-2 font-display text-sm font-semibold">
                 <UIcon name="i-lucide-coins" class="size-4 shrink-0 text-primary" aria-hidden="true" />
@@ -372,40 +369,40 @@ async function copySummary() {
               />
               <dl class="grid min-w-0 gap-x-6 gap-y-2 sm:grid-cols-2">
                 <div class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Auftragstitel</dt>
+                  <dt class="text-xs text-muted">Auftragstitel</dt>
                   <dd class="font-medium wrap-anywhere">{{ preview.offer.title }}</dd>
                 </div>
                 <div class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Zielgruppe</dt>
+                  <dt class="text-xs text-muted">Zielgruppe</dt>
                   <dd class="font-medium">{{ preview.offer.audience }}</dd>
                 </div>
                 <div class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Veröffentlichung</dt>
+                  <dt class="text-xs text-muted">Veröffentlichung</dt>
                   <dd class="font-medium">{{ preview.offer.publication }}</dd>
                 </div>
                 <div class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Mit Kurs verknüpft</dt>
+                  <dt class="text-xs text-muted">Mit Kurs verknüpft</dt>
                   <dd class="font-medium">{{ preview.offer.linkedCourse ? 'Ja' : 'Nein (eigenständig)' }}</dd>
                 </div>
                 <div v-if="preview.offer.claimDeadline" class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Bewerbungsfrist</dt>
+                  <dt class="text-xs text-muted">Bewerbungsfrist</dt>
                   <dd class="font-medium">{{ preview.offer.claimDeadline }}</dd>
                 </div>
                 <div class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Vertrag erforderlich</dt>
+                  <dt class="text-xs text-muted">Vertrag erforderlich</dt>
                   <dd class="font-medium">{{ preview.offer.requiresContract ? 'Ja' : 'Nein' }}</dd>
                 </div>
                 <div v-if="preview.offer.location" class="min-w-0 sm:col-span-2">
-                  <dt class="text-xs text-muted-foreground">Abweichender Auftragslernort</dt>
+                  <dt class="text-xs text-muted">Abweichender Auftragslernort</dt>
                   <dd class="font-medium wrap-anywhere">{{ preview.offer.location }}</dd>
                 </div>
               </dl>
               <div v-if="preview.offer.description" class="grid gap-1">
-                <span class="text-xs font-medium text-muted-foreground">Auftragsbeschreibung</span>
+                <span class="text-xs font-medium text-muted">Auftragsbeschreibung</span>
                 <p class="whitespace-pre-wrap wrap-anywhere">{{ preview.offer.description }}</p>
               </div>
               <div v-if="preview.offer.terms" class="grid gap-1">
-                <span class="text-xs font-medium text-muted-foreground">Bedingungen</span>
+                <span class="text-xs font-medium text-muted">Bedingungen</span>
                 <p class="whitespace-pre-wrap wrap-anywhere">{{ preview.offer.terms }}</p>
               </div>
               <div v-if="preview.offer.topics.length" class="flex flex-wrap gap-1.5">
@@ -423,21 +420,21 @@ async function copySummary() {
                 class="grid gap-2 rounded-lg bg-surface-muted/40 p-3 sm:grid-cols-2"
               >
                 <div>
-                  <span class="block text-xs text-muted-foreground">Preisbasis</span>
+                  <span class="block text-xs text-muted">Preisbasis</span>
                   <strong class="font-medium">{{ preview.offer.pricing.basisLabel }}</strong>
                 </div>
                 <div>
-                  <span class="block text-xs text-muted-foreground">Satz &amp; Einheit</span>
+                  <span class="block text-xs text-muted">Satz &amp; Einheit</span>
                   <strong class="font-mono">
                     {{ preview.offer.pricing.amountLabel }} · {{ preview.offer.pricing.rateUnitLabel }}
                   </strong>
                 </div>
                 <div>
-                  <span class="block text-xs text-muted-foreground">Gesamtbetrag</span>
+                  <span class="block text-xs text-muted">Gesamtbetrag</span>
                   <strong class="font-mono">{{ preview.offer.pricing.totalAmountLabel }}</strong>
                 </div>
                 <div>
-                  <span class="block text-xs text-muted-foreground">Plattformanteil</span>
+                  <span class="block text-xs text-muted">Plattformanteil</span>
                   <strong class="font-medium">{{ preview.offer.pricing.platformShareLabel }}</strong>
                 </div>
               </div>
@@ -454,7 +451,7 @@ async function copySummary() {
                 </template>
               </UAlert>
               <div v-if="preview.offer.trainingComponents" class="grid gap-1.5 text-xs">
-                <span class="font-medium text-muted-foreground">
+                <span class="font-medium text-muted">
                   Vergütungspositionen ({{ preview.offer.trainingComponents.items.length }} ·
                   {{ preview.offer.trainingComponents.unitMinutes }} Min./UE ·
                   {{ preview.offer.trainingComponents.unpaidBreakCount }} Pausen ·
@@ -472,7 +469,7 @@ async function copySummary() {
                     <span v-if="item.agreedRate" class="font-mono"> / vereinbart {{ item.agreedRate }}</span>
                     <span v-if="item.quantity"> · Menge {{ item.quantity }}</span>
                     <span v-if="item.sessionRateCount"> · {{ item.sessionRateCount }} Terminsätze</span>
-                    <span v-if="item.reason" class="text-muted-foreground"> — {{ item.reason }}</span>
+                    <span v-if="item.reason" class="text-muted"> — {{ item.reason }}</span>
                   </li>
                 </ul>
               </div>
@@ -480,15 +477,12 @@ async function copySummary() {
           </template>
 
           <template #attachments>
-            <section class="grid min-w-0 gap-2 rounded-xl border border-hairline bg-card p-4">
+            <section class="grid min-w-0 gap-2 rounded-xl border border-hairline bg-default p-4">
               <h4 class="flex items-center gap-2 font-display text-sm font-semibold">
                 <UIcon name="i-lucide-paperclip" class="size-4 shrink-0 text-primary" aria-hidden="true" />
                 Anhänge &amp; übersprungene PDFs
               </h4>
-              <p
-                v-if="!preview.attachments.length && !preview.skippedPdfs.length"
-                class="text-muted-foreground"
-              >
+              <p v-if="!preview.attachments.length && !preview.skippedPdfs.length" class="text-muted">
                 Keine eingebetteten Anhänge enthalten.
               </p>
               <ul v-else class="grid gap-1.5">
@@ -502,7 +496,7 @@ async function copySummary() {
                       <UIcon name="i-lucide-file-text" class="size-3.5 shrink-0" aria-hidden="true" />
                       {{ item.name }}
                     </p>
-                    <p class="text-xs text-muted-foreground">
+                    <p class="text-xs text-muted">
                       {{ item.category }} · {{ item.audience }} · {{ item.mimeType }}
                     </p>
                   </div>
@@ -518,7 +512,7 @@ async function copySummary() {
                       <UIcon name="i-lucide-file-text" class="size-3.5 shrink-0" aria-hidden="true" />
                       {{ item.name }}
                     </p>
-                    <p class="text-xs text-muted-foreground">
+                    <p class="text-xs text-muted">
                       {{ item.category }} · {{ item.audience }} · {{ item.mimeType }}
                     </p>
                   </div>

@@ -27,13 +27,14 @@ const selectedCategory = computed({
 })
 </script>
 <template>
-  <form
+  <UForm
+    :state="{ term, category }"
+    :loading-auto="false"
     role="search"
     class="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(10rem,15rem)_auto] items-end"
-    @submit.prevent="$emit('submit')"
+    @submit="$emit('submit')"
   >
-    <label class="grid gap-1 text-sm font-medium"
-      >Suchbegriff
+    <UFormField label="Suchbegriff">
       <SearchField
         v-model="term"
         label="Suchbegriff"
@@ -41,13 +42,12 @@ const selectedCategory = computed({
         autocomplete="off"
         maxlength="100"
       />
-    </label>
-    <label class="grid gap-1 text-sm font-medium"
-      >Bereich
+    </UFormField>
+    <UFormField label="Bereich">
       <USelect v-model="selectedCategory" :items="categoryItems" class="w-full" />
-    </label>
+    </UFormField>
     <UButton type="submit" class="rounded-full" :disabled="busy || !validSearch({ term, category })">
       Suchen
     </UButton>
-  </form>
+  </UForm>
 </template>

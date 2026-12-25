@@ -254,17 +254,37 @@ mod files {
     }
 
     pub(super) fn lock(path: &Path, create: bool) -> Result<Option<File>> {
-        let mut opts = OpenOptions::new();
-        opts.read(true)
-            .write(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        if create {
-            opts.create(true).mode(0o600);
-        }
-        let f = match opts.open(path) {
-            Ok(f) => f,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err("unsafe_monitor_lock"),
+        let mut attempts = 0u8;
+        let f = loop {
+            attempts += 1;
+            let mut opts = OpenOptions::new();
+            opts.read(true)
+                .write(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+            if create {
+                opts.create_new(true).mode(0o600);
+            }
+            match opts.open(path) {
+                Ok(f) => break f,
+                Err(e) if create && e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let mut existing = OpenOptions::new();
+                    existing
+                        .read(true)
+                        .write(true)
+                        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+                    match existing.open(path) {
+                        Ok(f) => break f,
+                        Err(reopen)
+                            if reopen.kind() == std::io::ErrorKind::NotFound && attempts < 2 =>
+                        {
+                            continue;
+                        }
+                        Err(_) => return Err("unsafe_monitor_lock"),
+                    }
+                }
+                Err(e) if !create && e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(_) => return Err("unsafe_monitor_lock"),
+            }
         };
         let m = f.metadata().map_err(|_| "unsafe_monitor_lock")?;
         if !m.is_file() || m.uid() != 0 || m.mode() & 0o022 != 0 || m.nlink() != 1 {
@@ -669,7 +689,7 @@ mod recovery {
             }
         }
 
-        let Some(_lock) = super::files::lock(Path::new(LOCK), false)? else {
+        let Some(_lock) = super::files::lock(Path::new(LOCK), true)? else {
             return Ok(());
         };
         let Ok((journal, Ok(current))) = super::installed::snapshot(root) else {

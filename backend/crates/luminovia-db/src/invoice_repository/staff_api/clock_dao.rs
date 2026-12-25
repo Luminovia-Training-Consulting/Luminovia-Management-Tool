@@ -2,7 +2,7 @@ use crate::invoice_repository::{
     activity_dao::{business, business_write, wire},
     builder::{statement, uuid},
 };
-use sea_query::{Expr, ExprTrait, Func, Query, WithQuery};
+use sea_query::{Expr, ExprTrait, Query, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 fn time(value: Option<String>) -> Expr {
@@ -67,7 +67,7 @@ fn entry(p: Entry<'_>, revision: Option<(i32, i32, String)>) -> WithQuery {
             .values_panic([
                 uuid(p.key),
                 uuid(p.session),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 start,
                 end,
                 p.pause.into(),

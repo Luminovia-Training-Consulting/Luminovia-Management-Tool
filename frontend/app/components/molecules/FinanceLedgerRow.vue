@@ -66,7 +66,7 @@ function statusColor(status: LedgerRow['status']) {
               variant="ghost"
               size="sm"
               square
-              class="size-7 min-h-0 rounded-full p-0"
+              class="size-11 min-h-11 rounded-full p-0 lg:size-7 lg:min-h-0"
               :aria-label="'Rechnungsnummer ' + row.number + ' kopieren'"
               @click="copyText(row.number, 'num-' + row.id)"
             >
@@ -78,7 +78,7 @@ function statusColor(status: LedgerRow['status']) {
             </UButton>
             <UBadge :color="statusColor(row.status)" variant="soft">{{ statusLabel }}</UBadge>
           </div>
-          <p class="text-sm text-muted-foreground">
+          <p class="text-sm text-muted">
             {{ row.organisation_name }} · {{ invoiceDate(row.issued_on) }} · Fällig
             {{ invoiceDate(row.due_on) }}
           </p>
@@ -132,7 +132,7 @@ function statusColor(status: LedgerRow['status']) {
           variant="ghost"
           size="sm"
           square
-          class="size-6 min-h-0 rounded-full p-0"
+          class="size-11 min-h-11 rounded-full p-0 lg:size-6 lg:min-h-0"
           :aria-label="'Zahlungsreferenz ' + payment.reference + ' kopieren'"
           @click="copyText(payment.reference, 'pay-' + payment.id)"
         >

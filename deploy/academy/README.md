@@ -1,6 +1,6 @@
 # Dedicated Academy installation
 
-This is the isolated setup for a customer-operated academy and for a dedicated managed academy. Use the exact reviewed source revision for the backend and browser. The private runtime and the public browser package have separate inputs. The provisioning machine needs Node from `.node-version`, repository dependencies, and Docker Compose with support for the merge `!reset` tag.
+This is the isolated setup for a customer-operated academy and for a dedicated managed academy. Use the exact reviewed source revision for the backend and browser. The private runtime and the public browser package have separate inputs. The provisioning machine needs the latest stable Rust toolchain, Node from `.node-version` with npm for Nuxt 4 SPA builds, repository dependencies, and Docker Compose 2.24.4+ with support for the `!reset` and `!override` tags.
 
 ## Review a private customer academy draft
 
@@ -85,9 +85,9 @@ API and workflow documents in a bounded header before the payload.
 Only signed release verification can admit reviewed nonempty historical
 catalogues. Plain package verification and signing can read the original
 empty 1.1.0 catalogue. New builds always require the current contract. Mixed versions reject the input
-before publication. The parent browser build passes its verified operator
+before publication. The parent Nuxt 4 SPA build (`ssr: false`, Vite bundler) passes its verified operator
 path to Vite, which uses that operator for client generation; Vite does not
-discover or substitute a different binary. The native `--browser-inventory`
+discover or substitute a different binary. Production runs zero Node.js and zero Deno; only static Nuxt output and compiled Rust binaries are shipped. The native `--browser-inventory`
 command receives one bounded JSON request on stdin with paths to the private
 Vite module trace, browser output directory, locked `node_modules` tree and
 staged `package-lock.json`, together with the source revision and edition.
@@ -156,7 +156,7 @@ academy_compose config --quiet
 academy_compose up -d --wait
 ```
 
-The default profile starts only the private backend with its own database, Auth, PostgREST, Realtime, Storage, Edge runtime, gateway and mail relay. Academy validates bounded file types and formats before private publication. The services expose no host ports.
+The default profile starts the private backend with its own database, Auth, PostgREST, Realtime, Storage, and Caddy `api-gw` gateway. Legacy Edge runtime and Python mail services have been removed from the base Compose file; layer `compose.native-mail.yml` and `compose.native-functions.yml` on provisioned native hosts to run the Rust `luminovia-worker` and `luminovia-api` services. Academy validates bounded file types and formats before private publication. The services expose no host ports.
 
 On an isolated test instance, add the capture override to route Auth invitation and recovery mail to the private Mailpit mailbox.
 
@@ -165,7 +165,7 @@ academy_compose -f deploy/academy/mail-capture.override.yml \
   --profile mail-capture up -d --wait
 ```
 
-The mail relay, invitation routes and notification delivery each have separate activation controls. After the confirmed local administrator can sign in, open Administration → Email transport. Store the chosen provider and sender there and run a connection check. The setup panel shows whether the private relay is configured and the runtime allows invitations. The connection check verifies TLS and credentials without sending a message. The relay uses the stored sender for both Auth invitation and recovery mail. Enable `PORTAL_INVITES_ENABLED=true` in the private runtime environment and recreate the `functions` service only when the operator has approved invitation delivery. Activating invitations and activating separate scheduled notifications are independent controls.
+The mail relay, invitation routes and notification delivery each have separate activation controls. After the confirmed local administrator can sign in, open Administration → Email transport. Store the chosen provider and sender there and run a connection check. The setup panel shows whether the private relay is configured and the runtime allows invitations. The connection check verifies TLS and credentials without sending a message. The relay uses the stored sender for both Auth invitation and recovery mail. Enable `PORTAL_INVITES_ENABLED=true` in the private runtime environment and recreate `academy-api` (via `compose.native-functions.yml`) only when the operator has approved invitation delivery. Activating invitations and activating separate scheduled notifications are independent controls.
 
 ### Optional course notification email
 
@@ -181,19 +181,26 @@ This worker uses only the local gateway and authenticated private SMTP relay. It
 
 Set the option back to `false` and stop `notification-mail` to deactivate the worker. Include this profile when stopping the entire project for recovery.
 
-### Native mail on a dedicated Academy host
+### Native mail and native functions on a dedicated Academy host
 
-Use Compose 2.24.4 or newer for the optional `!override` maps and lists. First provision a dedicated Rust mail worker for this Academy database. Give it a unique IPC key and a private runtime directory. Never share the CMS worker, keys or socket with a tenant. Keep the existing setup until these prerequisites are in place.
+Use Compose 2.24.4 or newer for the `!override` maps and lists. First provision a dedicated Rust mail worker for this Academy database. Give it a unique IPC key and a private runtime directory. Never share the CMS worker, keys or socket with a tenant. Keep the existing setup until these prerequisites are in place.
 
-Set the following in the private `runtime.env` for the native profile.
+Set the following in the private `runtime.env` for the native mail profile (`deploy/academy/compose.native-mail.yml`).
 
 - `ACADEMY_MAIL_BINARY_DIR` is the absolute path to the trusted directory containing the verified Linux `luminovia-worker` executable (invoked with `--mail-relay`, `--mail-relay-health`, and `--notices`).
 - `ACADEMY_MAIL_WORKER_UID` and `ACADEMY_MAIL_WORKER_GID` are the numeric non-root UID and socket group of the dedicated host worker. Set `ACADEMY_MAIL_SOCKET_DIR` to its absolute runtime directory (0750) containing `mail.sock` (0660). Ensure both containers can traverse the directory through that group.
 - `ACADEMY_MAIL_CREDENTIAL_DIR` is an absolute private directory outside the checkout, web root and data volumes. Provide regular single-link files owned by container UID 10001, mode 0600. Set `ipc.key` to the worker's 64 hexadecimal characters and `smtp-password` to the exact relay password from `MAIL_RELAY_PASSWORD`. Recreate both services when rotating files.
 
-The installer, browser installer, host preflight and health check select the native mail overlay automatically when all five settings are present in `runtime.env`. Partial profiles are rejected. Without these settings the compatibility profile still uses the base services. The health check verifies the image, executable, user and read-only mounts against the profile. A relay sharing the Auth network namespace must point to the Auth container in this project. Signed schema 5 reserves notification delivery for the host worker and rejects a separate notification-mail container.
+The installer, browser installer, host preflight and health check select the native mail overlay automatically when all five settings are present in `runtime.env`. Partial profiles are rejected. The overlay provisions `mail-relay` with `network_mode: service:auth` (sharing Auth's network namespace with no extra `networks` attachment) and `notification-mail` on the private `backend` network behind `profiles: ["notification-mail"]`, both hardened (`read_only: true`, `cap_drop: ["ALL"]`, `no-new-privileges:true`, resource limits, and JSON log rotation). The health check verifies the image, executable, user and exact read-only bind mounts (3 on `mail-relay`, 4 on `notification-mail`). A relay sharing the Auth network namespace must point to the Auth container in this project. Signed schema 5 reserves notification delivery for the host worker and rejects a separate `notification-mail` container.
 
-For manual operations, append `-f deploy/academy/compose.native-mail.yml` after the Academy override and before `"$@"` in the helper above for **every** operation on this installation. Review with `academy_compose --profile notification-mail config --quiet`. Drain and stop the old consumers first. Recreate both mail services together, retaining the notification opt-in and profile controls. Allow 270 seconds for shutdown when overriding the stop timeout. Never run two delivery stacks against one queue. The override replaces both mail service mounts and environment maps with the Rust `luminovia-worker --mail-relay` and `luminovia-worker --notices --run --watch-academy` commands. Neither container receives a service-role key. The notification consumer uses authenticated worker IPC and the private SMTP relay.
+For native Rust HTTP functions (`deploy/academy/compose.native-functions.yml`), apply the overlay **after** `compose.override.yml` (and `compose.native-mail.yml` when native mail is active). It runs `academy-api` (never named `functions` in the native profile) using `/app/luminovia-api` inside `api-ingress`'s network namespace (`network_mode: "service:api-ingress"`, loopback-only `LUMINOVIA_API_BIND=127.0.0.1:18765`) and mounts read-only Unix socket directories for the least-privilege `luminovia-worker` HTTP families into `api-ingress` (`/run/luminovia-edge` and `/run/luminovia-invite-http`). Service-role keys never enter `api-ingress` or `academy-api`. Supply:
+
+- `ACADEMY_FUNCTIONS_ENV_FILE`: private environment file for `academy-api`.
+- `ACADEMY_FUNCTIONS_BINARY_DIR`: absolute directory containing the verified Linux `luminovia-api` binary.
+- `ACADEMY_FUNCTIONS_CREDENTIAL_DIR`: private directory containing `control.token` (mode 0600, UID 10001).
+- `ACADEMY_EDGE_SOCKET_DIR` and `ACADEMY_INVITE_SOCKET_DIR`: dedicated host worker socket directories containing only each worker's `http.sock`.
+
+For manual operations, append `-f deploy/academy/compose.native-mail.yml` (and `-f deploy/academy/compose.native-functions.yml` when running native HTTP functions) after the Academy override and before `"$@"` in the helper above for **every** operation on this installation. Review with `academy_compose --profile notification-mail config --quiet`. Drain and stop the old consumers first. Recreate both mail services together, retaining the notification opt-in and profile controls. Allow 270 seconds for shutdown when overriding the stop timeout. Never run two delivery stacks against one queue. Neither mail container receives a service-role key; the notification consumer uses authenticated worker IPC and the private SMTP relay.
 
 ### Offline planning prerequisites
 

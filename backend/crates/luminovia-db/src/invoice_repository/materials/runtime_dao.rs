@@ -1,6 +1,6 @@
 use super::{DENIED, PgConnection, Result};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, Order, Query};
+use sea_query::{Expr, ExprTrait, LockType, OnConflict, Order, Query};
 use sqlx::postgres::PgRow;
 type Rows<'a> =
     std::pin::Pin<Box<dyn futures_core::Stream<Item = sqlx::Result<PgRow>> + Send + 'a>>;
@@ -19,7 +19,10 @@ pub(super) fn revisions(db: &mut PgConnection, staff: bool) -> Rows<'_> {
 pub(super) async fn access(db: &mut PgConnection) -> Result<PgRow> {
     let (sql, args) = statement(
         Query::select()
-            .expr_as(Expr::from(Func::cust("auth.uid")).cast_as("text"), "actor")
+            .expr_as(
+                crate::invoice_repository::builder::auth_uid().cast_as("text"),
+                "actor",
+            )
             .columns([
                 "edition", "staff", "manager", "learner", "premium", "writable",
             ])
@@ -95,7 +98,7 @@ pub(super) async fn save(
                 ])
                 .values_panic([
                     uuid(key),
-                    Func::cust("auth.uid").into(),
+                    crate::invoice_repository::builder::auth_uid(),
                     Expr::val(item.to_owned()),
                     s.revision.into(),
                     cmi,
@@ -125,7 +128,11 @@ pub(super) async fn complete(db: &mut PgConnection, key: &str, item: String) -> 
         Query::insert()
             .into_table(("private", "materials_do_completed"))
             .columns(["version_id", "user_id", "item_id"])
-            .values_panic([uuid(key), Func::cust("auth.uid").into(), Expr::val(item)])
+            .values_panic([
+                uuid(key),
+                crate::invoice_repository::builder::auth_uid(),
+                Expr::val(item),
+            ])
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );
     sqlx::query_with(sql, args).execute(db).await?;

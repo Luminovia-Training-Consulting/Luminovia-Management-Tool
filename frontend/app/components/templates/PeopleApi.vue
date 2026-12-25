@@ -476,7 +476,7 @@ onUnmounted(() => {
                       : 'Gültig bis ' + new Date(item.expires_at).toLocaleDateString('de-DE')
                   }}</strong
                 >
-                <p class="text-muted-foreground">{{ item.scopes.map((scope) => names[scope]).join(', ') }}</p>
+                <p class="text-muted">{{ item.scopes.map((scope) => names[scope]).join(', ') }}</p>
               </div>
             </div>
             <UButton
@@ -491,7 +491,7 @@ onUnmounted(() => {
             >
           </li>
         </ul>
-        <p v-else class="text-sm text-muted-foreground">Keine Schlüssel für diesen Filter.</p>
+        <p v-else class="text-sm text-muted">Keine Schlüssel für diesen Filter.</p>
       </div>
     </template>
   </component>

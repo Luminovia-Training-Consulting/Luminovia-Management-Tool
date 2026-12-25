@@ -19,7 +19,7 @@ defineProps<{
     <ul class="mt-2 grid gap-2">
       <li v-for="criterion in rubric" :key="criterion.label" class="grid gap-1">
         <strong>{{ criterion.label }}</strong>
-        <ul class="grid gap-0.5 pl-4 text-xs text-muted-foreground">
+        <ul class="grid gap-0.5 pl-4 text-xs text-muted">
           <li v-for="level in criterion.levels" :key="level.points">
             {{ level.label }} · {{ level.points }} Punkte
           </li>

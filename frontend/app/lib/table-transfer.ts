@@ -5,6 +5,7 @@ import { AttendanceImportError, readSpreadsheetCsv } from '../../shared/operatio
 import { scopedRpc, type RequestContext } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 import { saveBlob } from './document-download'
+import { buildCsv } from './csv-export'
 export type TablePayload = { [key: string]: JsonValue }
 export type TableRow<T extends TablePayload = TablePayload> = {
   key: string
@@ -25,7 +26,7 @@ export async function downloadTable(
       ? await (await import('../../shared/spreadsheet')).spreadsheetXlsxTemplate(headers, rows)
       : format === 'json'
         ? tableJsonBlob(headers, rows)
-        : new Blob([headers.join(',') + '\r\n'], { type: 'text/csv;charset=utf-8' })
+        : new Blob([buildCsv(headers, rows) + '\r\n'], { type: 'text/csv;charset=utf-8' })
   await assertCurrent(ctx.client, ctx.session)
   ctx.signal.throwIfAborted()
   saveBlob(blob, name + '.' + format)

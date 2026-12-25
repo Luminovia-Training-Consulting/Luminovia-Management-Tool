@@ -225,11 +225,11 @@ fn valid_base(value: &str) -> bool {
 }
 
 fn reply(status: u16) -> Response {
-    super::lti_http::json(status, json!({"error":"lti_deep_link"}))
+    super::lti_http::problem(status, "lti_deep_link")
 }
 
 fn service_unavailable() -> Response {
-    super::lti_http::json(503, json!({"error":"lti_deep_link"}))
+    super::lti_http::problem(503, "lti_deep_link")
 }
 
 #[cfg(test)]

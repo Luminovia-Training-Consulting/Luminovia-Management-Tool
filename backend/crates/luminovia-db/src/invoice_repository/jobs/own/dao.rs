@@ -1,7 +1,7 @@
 //! Session-bound lecturer history and exact revision lookup.
 use super::{PgConnection, Result, amendments};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Order, Query};
+use sea_query::{Expr, ExprTrait, Order, Query};
 use sqlx::postgres::PgRow;
 pub(super) async fn detail(
     db: &mut PgConnection,
@@ -31,7 +31,7 @@ pub(super) async fn slots(
 }
 type Case = (String, String, String, String, String, String, String);
 pub(super) async fn history(db: &mut PgConnection, actor: &str, page: u32) -> Result<Vec<Case>> {
-    let uid: Expr = Func::cust("auth.uid").into();
+    let uid: Expr = crate::invoice_repository::builder::auth_uid();
     let (sql, args) = statement(
         Query::select()
             .expr(text("id"))

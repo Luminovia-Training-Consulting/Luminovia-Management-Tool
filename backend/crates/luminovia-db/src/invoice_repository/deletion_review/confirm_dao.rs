@@ -6,7 +6,7 @@ fn now() -> Expr {
     Func::cust("pg_catalog.clock_timestamp").into()
 }
 fn actor() -> Expr {
-    Func::cust("auth.uid").into()
+    crate::invoice_repository::builder::auth_uid()
 }
 
 pub(super) async fn request(

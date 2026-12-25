@@ -1,7 +1,7 @@
 //! Bound handoff response queries. The caller retains the transaction and
 //! checks the returned permission flags before making any changes.
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, JoinType, Query};
+use sea_query::{Expr, ExprTrait, JoinType, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 
 /// Read the same party and history facts before and after acquiring locks.
@@ -48,7 +48,7 @@ pub(super) async fn accepted_state(
             .from(("private", "handoff_write_claims"))
             .and_where(Expr::col("id").eq(uuid(claim)))
             .and_where(Expr::col("job_id").eq(uuid(job)))
-            .and_where(Expr::col("lecturer_id").eq(Func::cust("auth.uid"))),
+            .and_where(Expr::col("lecturer_id").eq(crate::invoice_repository::builder::auth_uid())),
     );
     sqlx::query_scalar_with(sql, args).fetch_optional(db).await
 }

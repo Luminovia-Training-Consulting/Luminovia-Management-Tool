@@ -61,7 +61,7 @@ function sign() {
     <section v-if="value.signed" class="grid gap-1 border-t border-hairline/80 pt-3">
       <h3 class="font-display font-semibold">{{ value.signed.topic }}</h3>
       <p class="whitespace-pre-wrap">{{ value.signed.description }}</p>
-      <p class="text-muted-foreground">
+      <p class="text-muted">
         Signiert von {{ value.signed.lecturer_name }} ·
         {{ courseTime(value.signed.signed_at, value.time_zone) }} · Version {{ value.signed.revision }}
       </p>

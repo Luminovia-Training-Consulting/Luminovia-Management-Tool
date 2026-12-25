@@ -103,7 +103,7 @@ function onApplyPreset(preset: FilterPreset<TemplateFilterPreset>) {
         color="primary"
         variant="solid"
         icon="i-lucide-plus"
-        class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+        class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
         :disabled="saving || reviewing"
         @click="emit('openNew')"
       >
@@ -162,13 +162,13 @@ function onApplyPreset(preset: FilterPreset<TemplateFilterPreset>) {
                 color="neutral"
                 variant="ghost"
                 size="sm"
-                class="min-h-0 h-auto px-2 py-1 text-xs"
+                class="min-h-11 h-auto px-2 py-1 text-xs lg:min-h-0"
                 @click="emit('resetFilters')"
               >
                 Zurücksetzen
               </UButton>
             </div>
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            <label class="grid gap-1 text-xs font-medium text-muted">
               Status
               <USelect
                 :model-value="statusFilter"
@@ -180,7 +180,7 @@ function onApplyPreset(preset: FilterPreset<TemplateFilterPreset>) {
                 @update:model-value="emit('update:statusFilter', String($event ?? 'all') as StatusFilter)"
               />
             </label>
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            <label class="grid gap-1 text-xs font-medium text-muted">
               Prüfung
               <USelect
                 :model-value="examFilter"
@@ -192,7 +192,7 @@ function onApplyPreset(preset: FilterPreset<TemplateFilterPreset>) {
                 @update:model-value="emit('update:examFilter', String($event ?? 'all') as ExamFilter)"
               />
             </label>
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            <label class="grid gap-1 text-xs font-medium text-muted">
               Eigentümer
               <USelect
                 :model-value="ownerFilter"
@@ -204,7 +204,7 @@ function onApplyPreset(preset: FilterPreset<TemplateFilterPreset>) {
                 @update:model-value="emit('update:ownerFilter', String($event ?? 'all'))"
               />
             </label>
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            <label class="grid gap-1 text-xs font-medium text-muted">
               Sortierung
               <USelect
                 :model-value="sortBy"
@@ -217,7 +217,7 @@ function onApplyPreset(preset: FilterPreset<TemplateFilterPreset>) {
               />
             </label>
             <div v-if="actorId" class="grid gap-2 border-t border-hairline/70 pt-3">
-              <p class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+              <p class="flex items-center gap-1.5 text-xs font-semibold text-muted">
                 <UIcon name="i-lucide-bookmark" class="size-3.5" aria-hidden="true" />
                 Gespeicherte Ansichten
               </p>
@@ -241,7 +241,7 @@ function onApplyPreset(preset: FilterPreset<TemplateFilterPreset>) {
                   Speichern
                 </UButton>
               </form>
-              <p v-if="!filterPresets.length" class="text-xs text-muted-foreground">
+              <p v-if="!filterPresets.length" class="text-xs text-muted">
                 Noch keine gespeicherten Filteransichten.
               </p>
               <div v-else class="flex flex-wrap gap-1.5">
@@ -255,7 +255,7 @@ function onApplyPreset(preset: FilterPreset<TemplateFilterPreset>) {
                     size="sm"
                     color="neutral"
                     variant="ghost"
-                    class="min-h-0 h-6 rounded-full px-1.5 text-xs"
+                    class="min-h-11 rounded-full px-1.5 text-xs lg:h-6 lg:min-h-0"
                     @click="onApplyPreset(preset)"
                   >
                     {{ preset.name }}
@@ -267,7 +267,7 @@ function onApplyPreset(preset: FilterPreset<TemplateFilterPreset>) {
                     variant="ghost"
                     square
                     icon="i-lucide-x"
-                    class="min-h-0 size-5 rounded-full"
+                    class="size-11 min-h-11 rounded-full lg:size-5 lg:min-h-0"
                     :aria-label="preset.name + ' löschen'"
                     @click="emit('removePreset', preset.id)"
                   />

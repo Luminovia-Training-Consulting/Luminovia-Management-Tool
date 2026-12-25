@@ -3,11 +3,11 @@ use crate::invoice_repository::{
     builder::{statement, text, uuid, uuid_set},
     ordered_rows,
 };
-use sea_query::{Expr, ExprTrait, Func, JoinType, Order, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, JoinType, Order, Query, SelectStatement};
 pub(super) async fn access(db: &mut PgConnection) -> Result<(String, bool, bool, String)> {
     let (sql, args) = statement(
         Query::select()
-            .expr(Expr::from(Func::cust("auth.uid")).cast_as("text"))
+            .expr(crate::invoice_repository::builder::auth_uid().cast_as("text"))
             .columns(["assessor", "writable", "edition"])
             .from(("private", "paths_skills")),
     );

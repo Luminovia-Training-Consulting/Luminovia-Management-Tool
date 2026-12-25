@@ -59,7 +59,7 @@ impl Record<'_> {
                 zero(),
                 Expr::val(self.terms),
                 Expr::Constant(false.into()),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::Constant(true.into()),
             ])
             .returning(Query::returning().columns(["id", "terms_version"]))

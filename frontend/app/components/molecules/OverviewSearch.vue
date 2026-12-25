@@ -15,11 +15,13 @@ function submit() {
 </script>
 
 <template>
-  <form
+  <UForm
+    :state="{ term }"
+    :loading-auto="false"
     role="search"
     aria-label="Portal-Suche"
     class="flex min-w-0 flex-wrap items-center gap-2"
-    @submit.prevent="submit"
+    @submit="submit"
   >
     <SearchField
       v-model="term"
@@ -34,5 +36,5 @@ function submit() {
     <UButton v-else to="/search" color="primary" variant="subtle" class="rounded-full">
       Erweiterte Suche
     </UButton>
-  </form>
+  </UForm>
 </template>

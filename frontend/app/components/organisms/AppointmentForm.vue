@@ -46,7 +46,7 @@ function change(field: keyof AppointmentDraft, value: string | number | null | u
           @update:model-value="change('end', $event)"
         />
       </label>
-      <p class="text-xs text-muted-foreground">Ortszeit · {{ zone }}</p>
+      <p class="text-xs text-muted">Ortszeit · {{ zone }}</p>
       <slot name="repeat" />
       <label class="grid gap-1.5"
         >Besprechungslink

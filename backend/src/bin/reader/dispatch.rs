@@ -691,7 +691,7 @@ mod tests {
     #[test]
     fn booking_scope_keeps_manager_or_own_claim_and_capacity_stays_confirmed() {
         let bookings = calendar::dispatch_bookings().to_string(PostgresQueryBuilder);
-        assert!(bookings.contains(r#""a"."manager" OR "c"."lecturer_id" = auth.uid()"#));
+        assert!(bookings.contains(r#""a"."manager" OR "c"."lecturer_id" = (SELECT auth.uid())"#));
         assert!(bookings.contains(r#""i"."claim_id" = "c"."id""#));
         let capacity = calendar::dispatch_capacity().to_string(PostgresQueryBuilder);
         assert!(capacity.contains(r#""c"."status" = 'confirmed'"#));

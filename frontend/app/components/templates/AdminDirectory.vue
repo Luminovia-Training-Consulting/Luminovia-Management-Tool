@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
-import { useRoute, useRouter } from '#app'
+import { useRoute, useRouter } from '#imports'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import SectionNav, { type SectionNavItem } from '~/components/molecules/SectionNav.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -315,7 +315,7 @@ const platformNav = computed<SectionNavItem[]>(() => {
       aria-label="Schnellzugriff"
       class="flex flex-wrap items-center gap-2"
     >
-      <span class="text-sm font-medium text-muted-foreground">Schnellzugriff</span>
+      <span class="text-sm font-medium text-muted">Schnellzugriff</span>
       <UButton
         v-for="link in quick"
         :key="link.to"
@@ -355,19 +355,16 @@ const platformNav = computed<SectionNavItem[]>(() => {
         <li v-for="link in platformDangerLinks" :key="link.to">
           <NuxtLink
             :to="link.to"
-            class="group flex min-h-11 items-center justify-between gap-3 rounded-xl border border-danger/30 bg-surface px-3.5 py-2.5 text-sm font-medium transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            class="group flex min-h-11 items-center justify-between gap-3 rounded-xl border border-danger/30 bg-surface px-3.5 py-2.5 text-sm font-medium transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
             ><span class="wrap-anywhere">{{ link.title }}</span
             ><UIcon name="i-lucide-arrow-right" aria-hidden="true" class="size-4 shrink-0 text-danger"
           /></NuxtLink>
         </li>
       </ul>
     </section>
-    <div
-      v-if="!isPlatform && sections.length"
-      class="grid min-w-0 items-start gap-4 md:grid-cols-2 xl:grid-cols-3"
-    >
+    <div v-if="sections.length" class="grid min-w-0 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
       <UCard
-        v-for="group in sections"
+        v-for="group in sections.filter((item) => !isPlatform || item.links.length)"
         :key="group.id"
         :class="[
           portalCardClass({ accent: group.tone }),
@@ -385,29 +382,29 @@ const platformNav = computed<SectionNavItem[]>(() => {
               <NuxtLink
                 v-if="overview && group.to"
                 :to="group.to"
-                class="rounded-sm hover:text-tone focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                class="rounded-sm hover:text-tone focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                 >{{ group.title }}</NuxtLink
               >
-              <template v-else>{{ group.title }}</template>
+              <template v-else>{{ isPlatform ? 'Plattformbereiche' : group.title }}</template>
             </h3>
-            <p class="text-sm text-muted-foreground wrap-anywhere">{{ group.description }}</p>
+            <p class="text-sm text-muted wrap-anywhere">{{ group.description }}</p>
           </div>
         </header>
         <ul class="grid gap-1.5" :class="!overview && 'sm:grid-cols-2 xl:grid-cols-3'">
           <li v-for="link in group.links" :key="link.to">
             <NuxtLink
               :to="link.to"
-              class="group flex min-h-11 items-center justify-between gap-3 rounded-xl border border-hairline/70 bg-surface-muted/40 px-3.5 py-2.5 text-sm font-medium transition-colors hover:border-tone/50 hover:bg-tone/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              class="group flex min-h-11 items-center justify-between gap-3 rounded-xl border border-hairline/70 bg-surface-muted/40 px-3.5 py-2.5 text-sm font-medium transition-colors hover:border-tone/50 hover:bg-tone/10 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
               ><span class="wrap-anywhere">{{ link.title }}</span
               ><UIcon
                 name="i-lucide-arrow-right"
                 aria-hidden="true"
-                class="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-tone"
+                class="size-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-tone"
             /></NuxtLink>
           </li>
         </ul>
         <section
-          v-if="group.danger.length"
+          v-if="!isPlatform && group.danger.length"
           class="grid gap-1.5 rounded-xl border border-danger/30 bg-danger/5 p-3"
           aria-label="Gefahrenbereich"
         >
@@ -416,7 +413,7 @@ const platformNav = computed<SectionNavItem[]>(() => {
             <li v-for="link in group.danger" :key="link.to">
               <NuxtLink
                 :to="link.to"
-                class="group flex min-h-11 items-center justify-between gap-3 rounded-xl border border-danger/30 bg-surface px-3.5 py-2.5 text-sm font-medium transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                class="group flex min-h-11 items-center justify-between gap-3 rounded-xl border border-danger/30 bg-surface px-3.5 py-2.5 text-sm font-medium transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                 ><span class="wrap-anywhere">{{ link.title }}</span
                 ><UIcon name="i-lucide-arrow-right" aria-hidden="true" class="size-4 shrink-0 text-danger"
               /></NuxtLink>

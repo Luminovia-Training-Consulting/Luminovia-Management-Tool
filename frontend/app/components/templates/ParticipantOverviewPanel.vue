@@ -7,21 +7,30 @@ import { useCourseQuery } from '~/composables/useCourseQuery'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedRpc } from '~/composables/useScopedRpc'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import { readLearning } from '~/lib/course-learning'
 import { courseTime } from '~/lib/course-library'
 import { featureAccent } from '~/lib/feature-accents'
+import { hasAdminAccess } from '~/lib/navigation'
 import {
   acceptParticipantInvitation,
   readMyParticipantInvitations,
   type ParticipantInvitation,
 } from '~/lib/participant-invitations'
+import { hasProfileDocuments } from '~/lib/profile'
 import { accessDenied } from '~/lib/scoped-rpc'
 import { portalCardClass } from '~/lib/tones'
 
 type Shortcut = { to: string; label: string; description: string; icon: string }
 
 const { capabilities } = useInstallation()
-const { session } = usePortalAuth()
+const { session, permissions } = usePortalAuth()
+const { roles, loaded: rolesLoaded } = useSessionRoles(() =>
+  Boolean(capabilities.value && !capabilities.value.academy),
+)
+const isOperational = computed(
+  () => hasAdminAccess(permissions.value) || (rolesLoaded.value && hasProfileDocuments(roles.value)),
+)
 const { request } = useScopedRpc(() => Boolean(capabilities.value?.lms))
 const { value, status, reload } = useCourseQuery(
   () => (capabilities.value?.lms ? 'participant-overview' : ''),
@@ -118,30 +127,38 @@ const shortcuts = computed<Shortcut[]>(() => {
       description: 'Kurstermine und Veranstaltungen ansehen',
       icon: 'i-lucide-calendar-days',
     },
-    {
-      to: '/files',
-      label: 'Dateien',
-      description: 'Freigegebene Unterlagen verwalten',
-      icon: 'i-lucide-folder-open',
-    },
+    ...(isOperational.value
+      ? [
+          {
+            to: '/files',
+            label: 'Dateien',
+            description: 'Freigegebene Unterlagen verwalten',
+            icon: 'i-lucide-folder-open',
+          },
+        ]
+      : []),
     {
       to: '/chat',
       label: 'Chats',
       description: 'Direktnachrichten und Kurschats',
       icon: 'i-lucide-messages-square',
     },
-    {
-      to: '/chats/forum',
-      label: 'Forum',
-      description: 'Fragen und Austausch mit der Gruppe',
-      icon: 'i-lucide-message-square-text',
-    },
-    {
-      to: '/assistance',
-      label: 'Hilfe',
-      description: 'Antworten und Support finden',
-      icon: 'i-lucide-circle-help',
-    },
+    ...(isOperational.value
+      ? [
+          {
+            to: '/chats/forum',
+            label: 'Forum',
+            description: 'Fragen und Austausch mit der Gruppe',
+            icon: 'i-lucide-message-square-text',
+          },
+          {
+            to: '/assistance',
+            label: 'Hilfe',
+            description: 'Antworten und Support finden',
+            icon: 'i-lucide-circle-help',
+          },
+        ]
+      : []),
   )
   return list
 })
@@ -150,29 +167,25 @@ const shortcuts = computed<Shortcut[]>(() => {
 <template>
   <section aria-label="Mein Lernbereich" class="grid min-w-0 gap-4">
     <nav aria-label="Schnellzugriffe für Teilnehmende" class="grid min-w-0 gap-3">
-      <h3 class="text-sm font-semibold text-muted-foreground">Schnellzugriffe</h3>
+      <h3 class="text-sm font-semibold text-muted">Schnellzugriffe</h3>
       <div class="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         <NuxtLink
           v-for="item in shortcuts"
           :key="item.to"
           :to="item.to"
-          class="group flex min-w-0 items-start gap-3 rounded-xl border border-hairline bg-card p-3.5 text-left transition-colors hover:border-primary/40 hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="group flex min-w-0 items-start gap-3 rounded-xl border border-hairline bg-default p-3.5 text-left transition-colors hover:border-primary/40 hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <span
-            class="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground"
+            class="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-inverted"
           >
             <UIcon :name="item.icon" class="size-4" aria-hidden="true" />
           </span>
           <span class="grid min-w-0 flex-1 gap-0.5">
             <span class="flex items-center justify-between gap-2 text-sm font-semibold wrap-anywhere">
               <span>{{ item.label }}</span>
-              <UIcon
-                name="i-lucide-arrow-up-right"
-                class="size-4 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
+              <UIcon name="i-lucide-arrow-up-right" class="size-4 shrink-0 text-muted" aria-hidden="true" />
             </span>
-            <span class="text-xs text-muted-foreground wrap-anywhere">{{ item.description }}</span>
+            <span class="text-xs text-muted wrap-anywhere">{{ item.description }}</span>
           </span>
         </NuxtLink>
       </div>
@@ -224,8 +237,8 @@ const shortcuts = computed<Shortcut[]>(() => {
                     : 'Bereit für deinen ersten Kurs'
                 }}
               </h3>
-              <p v-if="primaryCourse" class="text-sm text-muted-foreground wrap-anywhere">
-                Nächster Fokus: <strong class="text-foreground">{{ primaryCourse.title }}</strong>
+              <p v-if="primaryCourse" class="text-sm text-muted wrap-anywhere">
+                Nächster Fokus: <strong class="text-default">{{ primaryCourse.title }}</strong>
                 <template v-if="primaryCourse.starts_at">
                   · {{ courseTime(primaryCourse.starts_at, primaryCourse.time_zone) }}
                 </template>
@@ -259,13 +272,13 @@ const shortcuts = computed<Shortcut[]>(() => {
         <div class="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Lernkennzahlen">
           <NuxtLink
             to="/lms"
-            class="rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <UCard
               :class="portalCardClass({ accent: 'mint', surface: 'tile', interactive: true })"
               :ui="{ body: 'grid gap-1 p-4 sm:p-4' }"
             >
-              <span class="text-xs font-medium text-muted-foreground">Aktive Kurse</span>
+              <span class="text-xs font-medium text-muted">Aktive Kurse</span>
               <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
                 value.items.length
               }}</strong>
@@ -273,13 +286,13 @@ const shortcuts = computed<Shortcut[]>(() => {
           </NuxtLink>
           <NuxtLink
             to="/calendar?scope=courses"
-            class="rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <UCard
               :class="portalCardClass({ accent: 'blue', surface: 'tile', interactive: true })"
               :ui="{ body: 'grid gap-1 p-4 sm:p-4' }"
             >
-              <span class="text-xs font-medium text-muted-foreground">Vergangene Termine</span>
+              <span class="text-xs font-medium text-muted">Vergangene Termine</span>
               <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
                 elapsedSessions
               }}</strong>
@@ -287,13 +300,13 @@ const shortcuts = computed<Shortcut[]>(() => {
           </NuxtLink>
           <NuxtLink
             to="/calendar?scope=courses"
-            class="col-span-2 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:col-span-1"
+            class="col-span-2 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:col-span-1"
           >
             <UCard
               :class="portalCardClass({ accent: 'lilac', surface: 'tile', interactive: true })"
               :ui="{ body: 'grid gap-1 p-4 sm:p-4' }"
             >
-              <span class="text-xs font-medium text-muted-foreground">Termine gesamt</span>
+              <span class="text-xs font-medium text-muted">Termine gesamt</span>
               <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
                 totalSessions
               }}</strong>
@@ -329,27 +342,28 @@ const shortcuts = computed<Shortcut[]>(() => {
             </div>
             <div class="space-y-1">
               <h3 class="font-display text-base font-semibold tracking-tight">{{ row.title }}</h3>
-              <p v-if="row.instructor_names.length" class="flex items-center gap-1.5 text-muted-foreground">
+              <p v-if="row.instructor_names.length" class="flex items-center gap-1.5 text-muted">
                 <UIcon name="i-lucide-user-round" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
                 <span>{{ row.instructor_names.join(', ') }}</span>
               </p>
-              <p v-if="row.starts_at" class="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <p v-if="row.starts_at" class="flex items-center gap-1.5 text-xs text-muted">
                 <UIcon name="i-lucide-calendar-days" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
                 <span>{{ courseTime(row.starts_at, row.time_zone) }} · {{ row.time_zone }}</span>
               </p>
             </div>
             <div v-if="row.lms_enabled" class="grid gap-1.5">
-              <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <div class="flex items-center justify-between gap-2 text-xs text-muted">
                 <span>Fortschritt</span>
                 <span class="tabular-nums"
                   >{{ row.elapsed_session_count }} von {{ row.session_count }} Terminen</span
                 >
               </div>
-              <progress
-                :value="row.elapsed_session_count"
+              <UProgress
+                :model-value="row.elapsed_session_count"
                 :max="Math.max(row.session_count, 1)"
+                size="sm"
+                :ui="{ base: 'bg-surface-muted', indicator: 'bg-tone' }"
                 :aria-label="'Fortschritt ' + row.title"
-                class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-tone [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-tone"
               />
             </div>
             <div class="mt-auto flex flex-wrap gap-2 pt-1">

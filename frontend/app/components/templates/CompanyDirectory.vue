@@ -577,8 +577,7 @@ function onDeleteDialogOpen(open: boolean) {
     </section>
 
     <UModal
-      v-if="create && directory"
-      :open="create"
+      :open="create && Boolean(directory)"
       title="Unternehmen anlegen"
       description="Neues Kundenunternehmen erfassen und optional direkt ein Firmenkonto anlegen oder einladen."
       :ui="{
@@ -589,7 +588,7 @@ function onDeleteDialogOpen(open: boolean) {
       @update:open="!$event && closeEdit()"
     >
       <template #body>
-        <CompanyEdit :ctx="directory" @cancel="closeEdit" @saved="saved" />
+        <CompanyEdit v-if="create && directory" :ctx="directory" @cancel="closeEdit" @saved="saved" />
       </template>
     </UModal>
 
@@ -656,11 +655,10 @@ function onDeleteDialogOpen(open: boolean) {
     </UModal>
 
     <UModal
-      v-if="confirmSingleBlock"
       :open="!!confirmSingleBlock"
       :dismissible="!blocking"
-      :title="confirmSingleBlock.archived_at ? 'Unternehmen entsperren' : 'Unternehmen sperren'"
-      :description="confirmSingleBlock.name"
+      :title="confirmSingleBlock?.archived_at ? 'Unternehmen entsperren' : 'Unternehmen sperren'"
+      :description="confirmSingleBlock?.name ?? 'Unternehmensstatus ändern.'"
       :ui="{
         content: 'w-[min(32rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
         header: 'surface-hero tone-blue',
@@ -670,7 +668,7 @@ function onDeleteDialogOpen(open: boolean) {
       @update:open="!$event && !blocking && (confirmSingleBlock = undefined)"
     >
       <template #body>
-        <p class="text-sm text-muted-foreground">
+        <p v-if="confirmSingleBlock" class="text-sm text-muted">
           {{
             confirmSingleBlock.archived_at
               ? `${confirmSingleBlock.name} wieder freigeben?`
@@ -690,20 +688,18 @@ function onDeleteDialogOpen(open: boolean) {
             Abbrechen
           </UButton>
           <UButton
-            :color="confirmSingleBlock.archived_at ? 'primary' : 'error'"
+            :color="confirmSingleBlock?.archived_at ? 'primary' : 'error'"
             variant="solid"
             class="rounded-full"
             :disabled="blocking"
             @click="runSingleBlock"
           >
-            {{ confirmSingleBlock.archived_at ? 'Entsperrung bestätigen' : 'Sperrung bestätigen' }}
+            {{ confirmSingleBlock?.archived_at ? 'Entsperrung bestätigen' : 'Sperrung bestätigen' }}
           </UButton>
         </div>
       </template>
     </UModal>
-
     <UModal
-      v-if="confirmBulk"
       :open="!!confirmBulk"
       :dismissible="!bulkBusy"
       :title="
@@ -719,7 +715,7 @@ function onDeleteDialogOpen(open: boolean) {
       @update:open="!$event && !bulkBusy && (confirmBulk = null)"
     >
       <template #body>
-        <p class="text-sm text-muted-foreground">
+        <p class="text-sm text-muted">
           {{
             confirmBulk === 'block'
               ? 'Gesperrte Unternehmen bleiben im Verzeichnis sichtbar, sind jedoch für Buchungen und Self-Service deaktiviert.'

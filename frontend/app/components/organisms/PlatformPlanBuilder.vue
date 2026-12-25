@@ -76,7 +76,7 @@ function onActionUpdate(value: unknown) {
   <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'grid min-w-0 gap-4 p-4' }">
     <div class="grid gap-2">
       <h3 class="font-display font-semibold">Kursdateien</h3>
-      <p class="text-sm text-muted-foreground">
+      <p class="text-sm text-muted">
         Für Kurse und Aufträge mit Anhängen oder mehrere JSON-Dateien aus einem ZIP.
       </p>
       <UButton
@@ -151,7 +151,7 @@ function onActionUpdate(value: unknown) {
             @update:model-value="target = String($event ?? '')"
         /></label>
       </template>
-      <p v-if="['update', 'archive'].includes(action) && !revision" class="text-xs text-muted-foreground">
+      <p v-if="['update', 'archive'].includes(action) && !revision" class="text-xs text-muted">
         Lies den Datensatz zuerst, um seine aktuelle Version zu erhalten.
       </p>
       <UButton

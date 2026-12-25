@@ -56,7 +56,7 @@ const props = withDefaults(
       >
         {{ title }}
       </h2>
-      <p v-if="description" class="max-w-prose text-sm text-muted-foreground wrap-anywhere sm:text-base">
+      <p v-if="description" class="max-w-prose text-sm text-muted wrap-anywhere sm:text-base">
         {{ description }}
       </p>
     </div>

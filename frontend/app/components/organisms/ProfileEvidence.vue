@@ -43,7 +43,7 @@ watch(
     class="grid min-w-0 gap-3 rounded-xl border border-hairline bg-surface-muted/50 p-4 text-sm"
     :aria-busy="busy"
   >
-    <p v-if="busy" role="status" class="text-muted-foreground">Bitte warten …</p>
+    <p v-if="busy" role="status" class="text-muted">Bitte warten …</p>
     <div v-if="error" class="grid justify-items-start gap-2">
       <UAlert color="error" variant="subtle" role="alert" class="w-full" :description="error" />
       <UButton
@@ -60,7 +60,7 @@ watch(
     <template v-if="review">
       <template v-if="review.evidence">
         <p class="wrap-anywhere">Freigegeben <strong>{{ review.evidence.name }}</strong></p>
-        <p class="text-xs text-muted-foreground">
+        <p class="text-xs text-muted">
           Das Zurückziehen beendet den Zugriff auf den Beleg. Bestätigungen und angenommene Aufträge bleiben
           bestehen.
         </p>
@@ -74,7 +74,7 @@ watch(
           >Freigabe zurückziehen</UButton
         >
       </template>
-      <p v-else class="text-muted-foreground">Kein Nachweis freigegeben.</p>
+      <p v-else class="text-muted">Kein Nachweis freigegeben.</p>
       <template v-if="!archived">
         <label v-if="options.length" class="grid min-w-0 gap-1 text-sm font-medium">
           Zertifikatsversion
@@ -88,9 +88,7 @@ watch(
             @update:model-value="version = fromSelectValue($event)"
           />
         </label>
-        <p v-else-if="!busy && !error" class="text-muted-foreground">
-          Lade zuerst einen Qualifikationsnachweis hoch.
-        </p>
+        <p v-else-if="!busy && !error" class="text-muted">Lade zuerst einen Qualifikationsnachweis hoch.</p>
         <InfiniteSentinel v-if="more && !busy && !error" @visible="$emit('load')" />
         <template v-if="selected">
           <p class="wrap-anywhere tabular-nums">{{ selected.name }} · Version {{ selected.version }}</p>

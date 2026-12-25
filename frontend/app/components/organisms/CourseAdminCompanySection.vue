@@ -25,22 +25,26 @@ interface ChatProtectionItem {
   can_write: boolean
 }
 
-const props = defineProps<{
-  companyId: string
-  companies: readonly CompanyOptionItem[]
-  fallbackOrganisationName: string
-  proposal: CompanyProposalItem | null
-  proposalLoading: boolean
-  deliveryType: 'online' | 'onsite'
-  language: string
-  timeZone: string
-  venue: string
-  archived: boolean
-  canEditRunOverrides: boolean
-  saving: boolean
-  chatProtection: ChatProtectionItem | null
-  chatSaving: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    companyId: string
+    companies: readonly CompanyOptionItem[]
+    fallbackOrganisationName: string
+    proposal: CompanyProposalItem | null
+    proposalLoading: boolean
+    deliveryType: 'online' | 'onsite'
+    language: string
+    timeZone: string
+    venue: string
+    archived: boolean
+    canEditRunOverrides: boolean
+    existingRun?: boolean
+    saving: boolean
+    chatProtection: ChatProtectionItem | null
+    chatSaving: boolean
+  }>(),
+  { existingRun: true },
+)
 
 const emit = defineEmits<{
   'update:companyId': [value: string]
@@ -89,13 +93,20 @@ function onDeliveryTypeChange(value: unknown) {
       variant="subtle"
       description="Dieser Kurs hat verknüpfte Aufträge. Ein Wechsel des Auftraggebers ist gesperrt, um bestehende Abrechnungen und Zugriffsrechte zu schützen."
     />
-    <UFormField label="Auftraggeber / Unternehmen">
+    <UFormField
+      label="Auftraggeber / Unternehmen"
+      :help="
+        props.existingRun && props.canEditRunOverrides
+          ? 'Der Auftraggeber einer bestehenden Durchführung kann nachträglich nicht geändert werden.'
+          : undefined
+      "
+    >
       <USelect
         :model-value="toSelectValue(props.companyId)"
         :items="companyItems"
         value-key="value"
         label-key="label"
-        :disabled="props.saving || !props.canEditRunOverrides"
+        :disabled="props.saving || !props.canEditRunOverrides || props.existingRun"
         class="w-full"
         @update:model-value="emit('update:companyId', fromSelectValue($event))"
       />

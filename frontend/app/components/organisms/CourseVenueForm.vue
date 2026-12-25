@@ -17,7 +17,7 @@ const fields = {
 <template>
   <form class="grid gap-3" @submit.prevent="$emit('save')">
     <h3 class="font-medium">{{ editing ? 'Veranstaltungsort bearbeiten' : 'Neuer Veranstaltungsort' }}</h3>
-    <p class="text-xs text-muted-foreground">
+    <p class="text-xs text-muted">
       Der Ort wird im Firmenverzeichnis gespeichert. Du kannst ihn danach als Kursstandard oder für einzelne
       Termine auswählen.
     </p>

@@ -3,7 +3,7 @@ use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
 
 pub(super) async fn lock_actor(db: &mut PgConnection) -> Result<()> {
-    let actor: Expr = Func::cust("auth.uid").into();
+    let actor: Expr = crate::invoice_repository::builder::auth_uid();
     let hash = Func::cust("hashtextextended")
         .arg(actor.cast_as("text"))
         .arg(0_i64);
@@ -25,7 +25,7 @@ pub(super) async fn activity(
             .columns(["id", "actor_id", "action", "resource_id", "created_at"])
             .values_panic([
                 uuid(&event),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(action.to_owned()),
                 uuid(key),
                 Expr::val(now.to_owned())

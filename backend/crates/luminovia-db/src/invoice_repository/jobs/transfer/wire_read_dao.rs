@@ -1,6 +1,6 @@
 //! Bound handoff reads on the caller's connection.
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Order, Query};
+use sea_query::{Expr, ExprTrait, LockType, Order, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 
 pub(super) async fn lock_people(
@@ -16,7 +16,7 @@ pub(super) async fn lock_people(
             .from_as(("private", "handoff_write_people"), "p")
             .and_where(
                 Expr::col("id")
-                    .eq(Func::cust("auth.uid"))
+                    .eq(crate::invoice_repository::builder::auth_uid())
                     .or(
                         Expr::col("id").eq(sea_query::extension::postgres::PgFunc::any(
                             Expr::val(ids).cast_as("text[]").cast_as("uuid[]"),
@@ -44,7 +44,7 @@ pub(super) async fn prior(db: &mut PgConnection, req: &str) -> Result<Option<PgR
             )
             .column("reason")
             .from(("private", "handoff_write_offers"))
-            .and_where(Expr::col("proposed_by").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("proposed_by").eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col("request_id").eq(uuid(req))),
     );
     sqlx::query_with(sql, args).fetch_optional(db).await
@@ -57,7 +57,7 @@ pub(super) async fn target(
         Query::select()
             .expr(Expr::col("lecturer_id").cast_as("text"))
             .expr(Expr::col("job_id").cast_as("text"))
-            .expr(Expr::from(Func::cust("auth.uid")).cast_as("text"))
+            .expr(crate::invoice_repository::builder::auth_uid().cast_as("text"))
             .from(("private", "release_target")),
     );
     sqlx::query_as_with(sql, args).fetch_optional(db).await
@@ -172,7 +172,10 @@ pub(super) async fn source(db: &mut PgConnection) -> Result<Option<PgRow>, sqlx:
             .expr_as(Expr::col("booked_net").cast_as("text"), "booked_net")
             .expr_as(Expr::col("booked_fee").cast_as("text"), "booked_fee")
             .column("invoiced")
-            .expr_as(Expr::col("lecturer_id").eq(Func::cust("auth.uid")), "own")
+            .expr_as(
+                Expr::col("lecturer_id").eq(crate::invoice_repository::builder::auth_uid()),
+                "own",
+            )
             .from(("private", "handoff_source")),
     );
     sqlx::query_with(sql, args).fetch_optional(db).await

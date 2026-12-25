@@ -51,7 +51,7 @@ pub(super) async fn authorized(db: &mut PgConnection) -> Result<bool> {
                 "r",
                 Expr::col(("r", "role")).equals(("u", "role")),
             )
-            .and_where(Expr::col(("a", "id")).eq(Func::cust("auth.uid")))
+            .and_where(Expr::col(("a", "id")).eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col(("a", "active")))
             .and_where(Expr::exists(internal))
             .and_where(

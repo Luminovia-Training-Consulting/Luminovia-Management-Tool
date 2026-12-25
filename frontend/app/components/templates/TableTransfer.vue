@@ -221,7 +221,7 @@ const previewColumns = computed<TableColumn<TableRow<T>>[]>(() => [
   {
     accessorKey: 'rowNumber',
     header: 'Zeile',
-    meta: { class: { th: 'px-3 py-2', td: 'px-3 py-2 font-mono tabular-nums text-foreground' } },
+    meta: { class: { th: 'px-3 py-2', td: 'px-3 py-2 font-mono tabular-nums text-default' } },
   },
   {
     id: 'status',
@@ -235,20 +235,20 @@ const previewColumns = computed<TableColumn<TableRow<T>>[]>(() => [
     meta: {
       class: {
         th: 'px-3 py-2 whitespace-nowrap',
-        td: 'max-w-52 px-3 py-2 whitespace-pre-wrap wrap-anywhere text-foreground',
+        td: 'max-w-52 px-3 py-2 whitespace-pre-wrap wrap-anywhere text-default',
       },
     },
   })),
 ])
 
 const tableUi = {
-  root: 'max-h-72 w-full min-w-0 overflow-auto rounded-2xl border border-hairline bg-card shadow-2xs',
+  root: 'max-h-72 w-full min-w-0 overflow-auto rounded-2xl border border-hairline bg-default shadow-2xs',
   base: 'w-full border-collapse text-left text-sm',
   thead: 'bg-surface-muted/60',
   tbody:
     'divide-y divide-hairline/70 [&>tr]:align-top [&>tr]:text-xs [&>tr]:transition-colors [&>tr:hover]:bg-surface-muted/40',
-  th: 'px-3 py-2 font-display text-xs font-semibold tracking-wider text-muted-foreground uppercase',
-  td: 'px-3 py-2 text-xs text-foreground',
+  th: 'px-3 py-2 font-display text-xs font-semibold tracking-wider text-muted uppercase',
+  td: 'px-3 py-2 text-xs text-default',
 }
 </script>
 <template>

@@ -106,7 +106,7 @@ async function copyLink() {
       </p>
     </div>
     <footer class="flex flex-wrap items-center justify-between gap-2">
-      <p class="text-sm text-muted-foreground tabular-nums">{{ displayRange(item) }}</p>
+      <p class="text-sm text-muted tabular-nums">{{ displayRange(item) }}</p>
       <UButton
         :color="item.acknowledged_at ? 'neutral' : 'primary'"
         variant="soft"

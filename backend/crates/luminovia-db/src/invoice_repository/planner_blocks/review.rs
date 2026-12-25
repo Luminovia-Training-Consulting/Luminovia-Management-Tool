@@ -3,8 +3,10 @@ mod wire_read_dao;
 use super::*;
 pub use wire_read_dao::block_edit_template_hooks;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ListTrainingBlockOffersInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Offers {
+pub(crate) struct Offers {
     p_job_ids: Vec<String>,
 }
 #[derive(Deserialize)]

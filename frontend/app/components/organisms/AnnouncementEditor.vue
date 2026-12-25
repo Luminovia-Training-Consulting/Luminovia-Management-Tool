@@ -40,9 +40,7 @@ function toggle(role: (typeof audienceRoles)[number]) {
       <label>Beginn<UInput v-model="fields.starts_at" type="datetime-local" required /></label>
       <label>Ende<UInput v-model="fields.ends_at" type="datetime-local" required /></label>
       <label>Zeitzone<UInput v-model="fields.time_zone" required placeholder="Europe/Berlin" /></label>
-      <p class="text-sm text-muted-foreground">
-        Geplante Entwürfe müssen nach Beginn manuell veröffentlicht werden.
-      </p>
+      <p class="text-sm text-muted">Geplante Entwürfe müssen nach Beginn manuell veröffentlicht werden.</p>
       <fieldset class="space-y-2">
         <legend class="font-medium">Zielgruppe</legend>
         <p v-if="!fields.audience_roles.length" class="text-sm">Alle aktiven Konten</p>
@@ -81,9 +79,7 @@ function toggle(role: (typeof audienceRoles)[number]) {
     </fieldset>
   </form>
   <div v-else-if="source" class="space-y-4 [overflow-wrap:anywhere]">
-    <p class="text-sm text-muted-foreground">
-      Version {{ source.version }} · {{ displayRange(source.draft) }}
-    </p>
+    <p class="text-sm text-muted">Version {{ source.version }} · {{ displayRange(source.draft) }}</p>
     <strong v-if="source.draft.important" class="text-primary">Wichtig</strong>
     <h3 class="font-semibold">{{ source.draft.title_de }}</h3>
     <p class="whitespace-pre-wrap">{{ source.draft.body_de }}</p>

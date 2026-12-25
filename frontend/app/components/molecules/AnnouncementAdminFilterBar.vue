@@ -20,7 +20,12 @@ function onStatusChange(value: unknown) {
 }
 </script>
 <template>
-  <form class="flex flex-wrap gap-2" @submit.prevent="emit('filter')">
+  <UForm
+    :state="{ search, selected }"
+    :loading-auto="false"
+    class="flex flex-wrap gap-2"
+    @submit="emit('filter')"
+  >
     <SearchField
       v-model="search"
       label="Ankündigungen suchen"
@@ -40,5 +45,5 @@ function onStatusChange(value: unknown) {
     <UButton type="submit" color="neutral" variant="outline" class="rounded-full" :disabled="busy"
       >Filtern</UButton
     >
-  </form>
+  </UForm>
 </template>

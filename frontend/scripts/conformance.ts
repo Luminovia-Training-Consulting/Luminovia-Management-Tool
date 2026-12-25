@@ -36,7 +36,9 @@ for (const file of readdirSync(root, { recursive: true })) {
   }
   if (/#[\da-f]{3,8}\b|\b(?:rgb|hsl|oklch)a?\(|<style\b|\s:?[sS]tyle=/.test(source))
     fail('Use the central theme')
-  if (/<(?:button|textarea|input|select|dialog|table|hr|details)\b/.test(source))
+  if (
+    /<(?:button|textarea|input|select|dialog|table|hr|details|progress|thead|tbody|tr|th|td)\b/.test(source)
+  )
     fail('Use a @nuxt/ui or shared primitive')
   if (folder === 'pages' && source.replace(/\n$/, '').split('\n').length > 25)
     fail('Keep Nuxt pages thin (<= 25 lines)')

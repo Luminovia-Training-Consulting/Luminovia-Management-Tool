@@ -212,6 +212,18 @@ export type CourseCloseoutFollowupsInput = {
 
 export type TrainingBlockReviewInput = { p_job_id: string }
 
+export type PreviewTrainingBlockImportInput = { p_organisation_id: string; p_package: JsonValue }
+
+export type ImportTrainingBlocksInput = {
+  p_organisation_id: string
+  p_package: JsonValue
+  p_review_token: string
+}
+
+export type ListTrainingBlockImportsInput = { p_organisation_id: string }
+
+export type ListTrainingBlockOffersInput = { p_job_ids: Array<string> }
+
 export type AttendanceSnapshot = {
   session_id: string | null
   user_id: string | null
@@ -596,4 +608,178 @@ export type ManageWikiCourseTemplateInput = {
   p_template_id: string
   p_remove: boolean
   p_organisation_id?: string | null
+}
+
+export type AcademyCourseParticipationReportInput = {
+  p_run_id?: string | null
+  p_after_user_id?: string | null
+  p_limit?: number | null
+}
+
+export type AcademyStudentExamPdfOptionsInput = { p_run_id?: string | null }
+
+export type CourseEnrolmentRunInput = { p_course_run_id: string }
+
+export type CourseEnrolmentCandidatesInput = { p_course_run_id: string; p_search?: string | null }
+
+export type ManageCourseEnrolmentInput = { p_course_run_id: string; p_user_id: string; p_status: string }
+
+export type CourseExamStateInput = { p_run_id: string; p_projection?: JsonValue | null }
+
+export type PublishedCourseExamResultsInput = {
+  p_user_id?: string | null
+  p_organisation_id?: string | null
+  p_run_id?: JsonValue | null
+}
+
+export type SaveCourseExamScheduleInput = {
+  p_run_id: string
+  p_title: string
+  p_visible_from: string
+  p_starts_at: string
+  p_ends_at: string
+  p_pass_percent: number
+  p_version: number
+}
+
+export type SetCourseExamExtraTimeInput = {
+  p_run_id: string
+  p_participant_id: string
+  p_extra_minutes: number
+  p_expected_revision: number
+}
+
+export type SaveCourseExamGradesInput = {
+  p_run_id: string
+  p_scores: JsonValue
+  p_version: number
+  p_publish: boolean
+}
+
+export type ImportCourseExamGradesInput = { p_run_id: string; p_rows: JsonValue; p_version: number }
+
+export type ShareCourseExamPdfInput = { p_run_id: string; p_version_id: string; p_audience: string }
+
+export type RemoveCourseExamPdfInput = { p_run_id: string; p_exam_id: string }
+
+export type SetCourseExamRequiredInput = { p_run_id: string; p_required: boolean; p_expected_version: number }
+
+export type SubmitCourseExamInput = { p_run_id: string; p_version_id: string }
+
+export type CourseTextExamInput = {
+  p_run_id: string
+  p_revision?: number | null
+  p_learner_id?: string | null
+  p_offset?: number
+}
+
+export type CourseTextExamActionInput = {
+  p_run_id: string
+  p_action: string
+  p_revision: number | null
+  p_expected: number
+  p_payload: JsonValue
+}
+
+export type CourseTextExamGradeExportInput = {
+  p_run_id: string
+  p_revision: number
+  p_after?: string | null
+  p_as_of?: string | null
+}
+
+export type CourseWeightedGradebookInput = {
+  p_run_id: string
+  p_user_id: string | null
+  p_before_revision: number | null
+}
+
+export type CourseWeightedGradebookCommandInput = {
+  p_run_id: string
+  p_action: string
+  p_payload: JsonValue
+  p_expected_policy: number
+}
+
+export type CourseCompletionPolicyInput = { p_run_id: string }
+
+export type CourseCompletionPolicyActionInput = {
+  p_run_id: string
+  p_action: string
+  p_payload: JsonValue
+  p_expected_version: number
+}
+
+export type CourseEvaluationsInput = { p_run_id: string }
+
+export type CourseEvaluationCommentsInput = {
+  p_run_id: string
+  p_rater_role: string
+  p_subject_kind: string
+  p_subject_id: string
+  p_after: string | null
+}
+
+export type SaveCourseEvaluationInput = {
+  p_run_id: string
+  p_rater_role: string
+  p_subject_kind: string
+  p_subject_id: string
+  p_comment: string
+  p_score: number
+  p_expected_version: number
+}
+
+export type LearningProgramsInput = {
+  p_program_id: string | null
+  p_organisation_id: string | null
+  p_search: string | null
+}
+
+export type SaveLearningProgramInput = {
+  p_program_id: string
+  p_organisation_id: string
+  p_title: string
+  p_description: string
+  p_sequential: boolean
+  p_course_ids: Array<string>
+  p_archived: boolean
+  p_expected_version: number
+}
+
+export type EnrolLearningProgramInput = {
+  p_program_id: string
+  p_user_id: string
+  p_expected_version: number
+}
+
+export type StartLearningProgramCourseInput = { p_program_id: string; p_course_id: string }
+
+export type LearningProgramKeyInput = { p_program_id: string }
+
+export type LearningProgramGradeReportInput = { p_program_id: string; p_user_id: string | null }
+
+export type LearningProgramCohortGradesInput = { p_program_id: string; p_search: string; p_offset: number }
+
+export type SetLearningProgramPrerequisiteInput = {
+  p_program_id: string
+  p_position: number
+  p_mode: string
+  p_requires: Array<number>
+  p_expected_version: number
+}
+
+export type ConfigureLearningProgramCurriculumInput = {
+  p_program_id: string
+  p_curriculum: JsonValue
+  p_expected_version: number
+}
+
+export type SetLearningProgramPathExceptionInput = {
+  p_program_id: string
+  p_participant_id: string
+  p_position: number
+  p_active: boolean
+  p_reason: string
+  p_expected_revision: number
 }

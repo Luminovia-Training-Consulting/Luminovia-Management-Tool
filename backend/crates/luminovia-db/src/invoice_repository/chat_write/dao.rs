@@ -1,6 +1,6 @@
 //! All reads and writes stay on the transaction's actor-scoped projections.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Keyword, LockType, Order, Query, UpdateStatement};
+use sea_query::{Expr, ExprTrait, Keyword, LockType, Order, Query, UpdateStatement};
 use sqlx::{Error, PgConnection};
 pub(super) enum Receipt {
     Mention,
@@ -46,7 +46,7 @@ pub(super) async fn lock_member(
         Query::select()
             .column("user_id")
             .from(("private", "chat_write_lock_members"))
-            .and_where(Expr::col("user_id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("user_id").eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col("removed_at").is_null())
             .lock(LockType::Share),
     );

@@ -289,7 +289,7 @@ watch(
     >
       <div class="flex flex-wrap items-center gap-2">
         <UBadge :color="stateColor(task.state)" variant="soft">{{ states[task.state] }}</UBadge>
-        <span v-if="task.due_at" class="text-xs text-muted-foreground tabular-nums">
+        <span v-if="task.due_at" class="text-xs text-muted tabular-nums">
           Fällig am {{ dateTime(task.due_at, 'de', task.time_zone) }}
         </span>
       </div>
@@ -363,9 +363,7 @@ watch(
             Alle auswählen
           </UButton>
           <template v-if="selectedRows.length">
-            <span class="text-sm text-muted-foreground tabular-nums"
-              >{{ selectedRows.length }} ausgewählt</span
-            >
+            <span class="text-sm text-muted tabular-nums">{{ selectedRows.length }} ausgewählt</span>
             <UButton
               type="button"
               color="neutral"
@@ -447,14 +445,14 @@ watch(
           >
             <div class="grid min-w-0 gap-1">
               <strong class="font-medium">{{ row.title }}</strong>
-              <span class="text-xs text-muted-foreground">{{ row.course_title }}</span>
+              <span class="text-xs text-muted">{{ row.course_title }}</span>
             </div>
             <div class="flex flex-col items-start gap-1 sm:items-end">
               <div class="flex flex-wrap items-center gap-1.5">
                 <UBadge v-if="isOverdue(row)" color="error" variant="soft">Überfällig</UBadge>
                 <UBadge :color="stateColor(row.state)" variant="soft">{{ states[row.state] }}</UBadge>
               </div>
-              <span v-if="row.due_at" class="text-xs text-muted-foreground tabular-nums">
+              <span v-if="row.due_at" class="text-xs text-muted tabular-nums">
                 Fällig am {{ dateTime(row.due_at, 'de', row.time_zone) }}
               </span>
             </div>

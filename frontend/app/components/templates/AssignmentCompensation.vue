@@ -25,7 +25,7 @@ const units = getNumberFormatter('de-DE', { maximumFractionDigits: 4 })
 <template>
   <PortalDisclosure v-model:open="open" label="Vereinbarte Honorarbestandteile">
     <AsyncState v-if="value === undefined" :state="online ? state : 'unavailable'" @retry="reload" />
-    <p v-else-if="!value" class="text-sm text-muted-foreground">
+    <p v-else-if="!value" class="text-sm text-muted">
       Für diesen Auftrag ist keine separate Aufteilung hinterlegt.
     </p>
     <dl v-else class="grid gap-3 text-sm">

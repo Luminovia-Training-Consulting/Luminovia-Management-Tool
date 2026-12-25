@@ -3,7 +3,7 @@ use super::{
     activity_dao::{business, business_write, wire},
     builder::{statement, uuid},
 };
-use sea_query::{Expr, ExprTrait, Func, OnConflict, Query, SubQueryStatement, WithQuery};
+use sea_query::{Expr, ExprTrait, OnConflict, Query, SubQueryStatement, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 const SETTINGS: &str = "course_exam_settings";
@@ -100,7 +100,7 @@ impl Mode {
         };
         event(
             q.value("version", version)
-                .value("updated_by", Func::cust("auth.uid"))
+                .value("updated_by", crate::invoice_repository::builder::auth_uid())
                 .value("updated_at", time(at))
                 .returning_col("run_id")
                 .take(),
@@ -123,7 +123,7 @@ pub(super) fn requirement(
                 .table(view)
                 .value("required", required)
                 .value("version", next)
-                .value("updated_by", Func::cust("auth.uid"))
+                .value("updated_by", crate::invoice_repository::builder::auth_uid())
                 .value("updated_at", time(at))
                 .and_where(Expr::col("run_id").eq(uuid(run)))
                 .returning_col("run_id")
@@ -140,7 +140,7 @@ pub(super) fn requirement(
                     uuid(run),
                     Expr::val(required),
                     Expr::val(next),
-                    Func::cust("auth.uid").into(),
+                    crate::invoice_repository::builder::auth_uid(),
                     time(at),
                 ])
                 .returning_col("run_id")

@@ -1287,7 +1287,7 @@ async fn download_avatar(
     if expected.is_some_and(|v| v != selected) {
         return Err((409, "avatar_changed"));
     }
-    let metadata = read_evidence_metadata(state, "avatar", &selected, None, None)
+    let metadata = read_evidence_metadata(state, "avatar", None, &selected, None, None)
         .await
         .map_err(|s| (s, "avatar_unavailable"))?;
     let document = metadata.get("document").unwrap_or(&Value::Null);
@@ -1544,9 +1544,16 @@ async fn download_access(
                 &["application/pdf", "image/jpeg", "image/png", "image/webp"],
                 1,
             )?;
-            let evidence = read_evidence_metadata(state, "expense", &version, Some(&sha), None)
-                .await
-                .map_err(|_| DENIED)?;
+            let evidence = read_evidence_metadata(
+                state,
+                "expense",
+                Some(&expense),
+                &version,
+                Some(&sha),
+                None,
+            )
+            .await
+            .map_err(|_| DENIED)?;
             let path = evidence["object_path"]
                 .as_str()
                 .filter(|s| !s.is_empty())
@@ -1685,9 +1692,16 @@ async fn download_evidence(
         .as_str()
         .filter(|s| is_uuid(s))
         .ok_or(DENIED)?;
-    let row = read_evidence_metadata(state, kind, version_id, None, Some(&selection))
-        .await
-        .map_err(|_| DENIED)?;
+    let row = read_evidence_metadata(
+        state,
+        kind,
+        Some(&target),
+        version_id,
+        None,
+        Some(&selection),
+    )
+    .await
+    .map_err(|_| DENIED)?;
     if row["grant_verified"] != true
         || row["status"] != "clean"
         || row["id"] != selection["version_id"]
@@ -1702,13 +1716,17 @@ async fn download_evidence(
     if kind != "certificate" && mime != "application/pdf" {
         return Err(DENIED);
     }
+    let sha256 = row["sha256"]
+        .as_str()
+        .filter(|s| canonical_sha256(s))
+        .ok_or(DENIED)?;
     let disposition = download_disposition(row["original_name"].as_str().ok_or(DENIED)?);
     let bytes = download_verified_object(
         state,
         row["object_path"].as_str().ok_or(DENIED)?,
         size,
         true,
-        row["sha256"].as_str(),
+        Some(sha256),
     )
     .await
     .map_err(|_| (503, "download_unavailable"))?;
@@ -2189,9 +2207,69 @@ async fn read_version_row(
         .ok_or(404)
 }
 
+fn validate_evidence_grant(
+    kind: &str,
+    target: Option<&str>,
+    version_id: &str,
+    row: &Value,
+    doc: &Value,
+    grant: Option<&Value>,
+) -> bool {
+    if row["status"] != "clean" || !doc["deleted_at"].is_null() {
+        return false;
+    }
+    let Some(g) = grant.filter(|v| v.is_object()) else {
+        return match kind {
+            "avatar" => doc["kind"] == "avatar" && doc["scope"] == "personal",
+            "expense" => doc["kind"] == "expense_receipt",
+            _ => false,
+        };
+    };
+    let Some(target) = target else {
+        return false;
+    };
+    let size_ok = row["size_bytes"]
+        .as_u64()
+        .is_some_and(|size| size > 0 && size <= MAX_FILE_SIZE as u64);
+    let sha_ok = row["sha256"].as_str().is_some_and(canonical_sha256);
+    if !size_ok
+        || !sha_ok
+        || g["sha256"] != row["sha256"]
+        || g["version_id"] != version_id
+        || g["document_id"] != row["document_id"]
+    {
+        return false;
+    }
+    match kind {
+        "certificate" => {
+            g["id"] == target
+                && g["name"] == row["original_name"]
+                && g["user_id"] == doc["owner_id"]
+                && doc["scope"] == "personal"
+                && doc["kind"] == "certificate"
+        }
+        "contract" => {
+            version_id == target
+                && g["user_id"] == doc["owner_id"]
+                && g["file_name"] == row["original_name"]
+                && row["mime_type"] == "application/pdf"
+                && doc["scope"] == "personal"
+                && doc["kind"] == "contract"
+        }
+        "organisation_contract" => {
+            g["document_id"] == target
+                && g["file_name"] == row["original_name"]
+                && row["mime_type"] == "application/pdf"
+                && doc["kind"] == "organisation_contract"
+        }
+        _ => false,
+    }
+}
+
 async fn read_evidence_metadata(
     state: &GatewayState,
     kind: &str,
+    target: Option<&str>,
     version_id: &str,
     expected_sha: Option<&str>,
     grant: Option<&Value>,
@@ -2226,33 +2304,7 @@ async fn read_evidence_metadata(
     {
         return Err(403);
     }
-    let grant_verified = if let Some(g) = grant.filter(|v| v.is_object()) {
-        let doc_ok = g
-            .get("document_id")
-            .and_then(Value::as_str)
-            .is_none_or(|d| d.eq_ignore_ascii_case(&document_id));
-        let sha_ok = g
-            .get("sha256")
-            .and_then(Value::as_str)
-            .is_none_or(|s| row.get("sha256").and_then(Value::as_str) == Some(s));
-        let ver_ok = g
-            .get("version_id")
-            .and_then(Value::as_str)
-            .is_none_or(|v| v.eq_ignore_ascii_case(version_id));
-        let kind_ok = match kind {
-            "avatar" => doc["kind"] == "avatar" && doc["scope"] == "personal",
-            "expense" => doc["kind"] == "expense_receipt",
-            _ => true,
-        };
-        doc_ok && sha_ok && ver_ok && kind_ok
-    } else {
-        match kind {
-            "avatar" => doc["kind"] == "avatar" && doc["scope"] == "personal",
-            "expense" => doc["kind"] == "expense_receipt",
-            _ => true,
-        }
-    };
-    if !grant_verified {
+    if !validate_evidence_grant(kind, target, version_id, &row, &doc, grant) {
         return Err(403);
     }
     row["document"] = doc;
@@ -2334,4 +2386,62 @@ async fn record_evidence_audit(
         row["details"] = json!({"version_id": ver});
     }
     state.service_rest_insert("audit_events", &row).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evidence_grant_validation_matches_production_rules() {
+        let sha = "a".repeat(64);
+        let row = json!({
+            "document_id": "doc-1",
+            "status": "clean",
+            "size_bytes": 128,
+            "sha256": sha,
+            "original_name": "cert.pdf",
+            "mime_type": "application/pdf",
+        });
+        let doc = json!({
+            "owner_id": "user-1",
+            "scope": "personal",
+            "kind": "certificate",
+            "deleted_at": null,
+        });
+        let good_grant = json!({
+            "id": "ev-1",
+            "document_id": "doc-1",
+            "version_id": "ver-1",
+            "sha256": sha,
+            "name": "cert.pdf",
+            "user_id": "user-1",
+        });
+        assert!(validate_evidence_grant(
+            "certificate",
+            Some("ev-1"),
+            "ver-1",
+            &row,
+            &doc,
+            Some(&good_grant)
+        ));
+        let mut missing_sha = good_grant.clone();
+        missing_sha.as_object_mut().unwrap().remove("sha256");
+        assert!(!validate_evidence_grant(
+            "certificate",
+            Some("ev-1"),
+            "ver-1",
+            &row,
+            &doc,
+            Some(&missing_sha)
+        ));
+        assert!(!validate_evidence_grant(
+            "unknown_kind",
+            Some("ev-1"),
+            "ver-1",
+            &row,
+            &doc,
+            None
+        ));
+    }
 }

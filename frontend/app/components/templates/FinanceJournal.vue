@@ -125,6 +125,7 @@ function close() {
   <UModal
     :open="open"
     title="Abrechnungsjournal"
+    description="Buchungseinträge, Status und Korrekturen der Abrechnung prüfen."
     :dismissible="!busy"
     :ui="{
       content: 'max-h-[min(92dvh,56rem)] w-[min(58rem,calc(100%-2rem))] max-w-none',
@@ -274,8 +275,8 @@ function close() {
               }}</UBadge>
             </div>
             <p class="font-medium tabular-nums">{{ money(row.amount, row.currency) }}</p>
-            <p class="text-muted-foreground">{{ row.reference }}</p>
-            <PortalDisclosure trigger-class="text-muted-foreground" label="Buchungsdetails">
+            <p class="text-muted">{{ row.reference }}</p>
+            <PortalDisclosure trigger-class="text-muted" label="Buchungsdetails">
               <p>Vorgang {{ row.subject_id }}</p>
               <p>Buchung {{ row.id }}</p>
               <p v-if="row.reverses_id">Storno zu {{ row.reverses_id }}</p>

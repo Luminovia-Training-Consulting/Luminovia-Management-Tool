@@ -10,7 +10,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 pub(crate) mod closeout;
 mod dao;
 pub(super) use dao::signatures;
-mod policy;
+pub(crate) mod policy;
 mod statistics;
 pub(crate) mod status;
 type Result<T> = std::result::Result<T, ReadError>;

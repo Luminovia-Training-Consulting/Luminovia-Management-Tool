@@ -3,11 +3,13 @@ import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch 
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import { useSelection } from '~/composables/useSelection'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { deletionAccess } from '~/lib/entity-removal'
 import { archivePage, restoreFile, type ArchivedFile } from '~/lib/files'
 import { formatDateTimeDe } from '~/lib/format-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import { selectItem, type PortalSelectItem } from '~/lib/select-items'
 import { portalCardClass } from '~/lib/tones'
@@ -35,8 +37,8 @@ const notice = ref('')
 const search = ref('')
 const sort = ref<ArchiveSort>('archived_desc')
 const selecting = ref(false)
-const selectedIds = shallowRef<string[]>([])
-const selectedSet = computed(() => new Set(selectedIds.value))
+const selection = useSelection()
+const shiftPressed = ref(false)
 const canDeleteDocs = ref(false)
 const deleteQueue = shallowRef<ArchivedFile[]>([])
 const deleteTotal = ref(0)
@@ -63,13 +65,15 @@ const filteredRows = computed(() => {
       return matched.sort((a, b) => b.archived_at.localeCompare(a.archived_at))
   }
 })
+const filteredIds = computed(() => filteredRows.value.map((item) => item.id))
 
-const selectedRows = computed(() => filteredRows.value.filter((item) => selectedSet.value.has(item.id)))
+const selectedRows = computed(() => filteredRows.value.filter((item) => selection.has(item.id)))
 const activeDeleteTarget = computed(() => deleteQueue.value[0])
 
 watch(rows, (next) => {
   const valid = new Set(next.map((item) => item.id))
-  selectedIds.value = selectedIds.value.filter((id) => valid.has(id))
+  const pruned = selection.selected.value.filter((id) => valid.has(id))
+  if (pruned.length !== selection.count.value) selection.setAll(pruned)
 })
 
 watch(
@@ -90,22 +94,21 @@ watch(
 
 function toggleSelectionMode() {
   selecting.value = !selecting.value
-  if (!selecting.value) selectedIds.value = []
+  if (!selecting.value) selection.clear()
 }
 
 function toggleRow(id: string, checked: boolean) {
-  const next = new Set(selectedIds.value)
-  if (checked) next.add(id)
-  else next.delete(id)
-  selectedIds.value = [...next]
+  const withShift = shiftPressed.value
+  shiftPressed.value = false
+  selection.toggle(id, { checked, shiftKey: withShift, orderedIds: filteredIds.value })
 }
 
 function selectAllFiltered() {
-  selectedIds.value = filteredRows.value.map((item) => item.id)
+  selection.setAll(filteredIds.value)
 }
 
 function clearSelection() {
-  selectedIds.value = []
+  selection.clear()
 }
 
 async function perform(item?: ArchivedFile) {
@@ -120,6 +123,7 @@ async function perform(item?: ArchivedFile) {
       if (ctx.signal.aborted) return
       rows.value = rows.value.filter((file) => file.id !== item.id)
       selected.value = ''
+      invalidateDomainQueries('files:')
       notice.value = 'Material wiederhergestellt.'
       emit('restored')
     } else {
@@ -162,7 +166,8 @@ async function restoreSelected() {
     if (ctx.signal.aborted) return
     if (restoredIds.size) {
       rows.value = rows.value.filter((item) => !restoredIds.has(item.id))
-      selectedIds.value = selectedIds.value.filter((id) => !restoredIds.has(id))
+      selection.setAll(selection.selected.value.filter((id) => !restoredIds.has(id)))
+      invalidateDomainQueries('files:')
       emit('restored')
     }
     if (ok) notice.value = `${ok} Material(ien) wiederhergestellt.`
@@ -191,20 +196,36 @@ function requestSinglePermanentDelete(row: ArchivedFile) {
   deleteQueue.value = [row]
 }
 
+function finishDeleteQueue() {
+  const finished = deleteDone.value
+  deleteQueue.value = []
+  deleteTotal.value = 0
+  deleteDone.value = 0
+  if (finished) notice.value = `${finished} Datei(en) endgültig gelöscht.`
+}
+
 function onItemDeleted() {
   const current = deleteQueue.value[0]
   if (!current) return
   advancingDelete = true
   deleteDone.value++
   rows.value = rows.value.filter((item) => item.id !== current.id)
-  selectedIds.value = selectedIds.value.filter((id) => id !== current.id)
+  selection.toggle(current.id, false)
+  invalidateDomainQueries('files:', 'deletion:access')
   emit('deleted')
   const rest = deleteQueue.value.slice(1)
   deleteQueue.value = rest
+  if (!rest.length) finishDeleteQueue()
+}
+
+function skipDeleteItem() {
+  if (!deleteQueue.value.length) return
+  advancingDelete = true
+  const rest = deleteQueue.value.slice(1)
   if (!rest.length) {
-    notice.value = `${deleteDone.value} Datei(en) endgültig gelöscht.`
-    deleteTotal.value = 0
-    deleteDone.value = 0
+    finishDeleteQueue()
+  } else {
+    deleteQueue.value = rest
   }
 }
 
@@ -214,11 +235,7 @@ function onDeleteDialogOpen(open: boolean) {
     advancingDelete = false
     return
   }
-  const finished = deleteDone.value
-  deleteQueue.value = []
-  deleteTotal.value = 0
-  deleteDone.value = 0
-  if (finished) notice.value = `${finished} Datei(en) endgültig gelöscht.`
+  finishDeleteQueue()
 }
 
 function exportArchiveCsv() {
@@ -358,7 +375,7 @@ void perform()
     <UAlert v-if="error" role="alert" color="error" variant="soft" :description="error" />
     <UAlert v-if="notice" role="status" color="success" variant="soft" :description="notice" />
     <p v-if="!rows.length && !busy && !more">Keine archivierten persönlichen Materialien.</p>
-    <p v-else-if="rows.length && !filteredRows.length" class="text-muted-foreground">
+    <p v-else-if="rows.length && !filteredRows.length" class="text-muted">
       Keine archivierten Dateien entsprechen der Suche.
     </p>
     <article
@@ -367,13 +384,14 @@ void perform()
       class="list-row-virtual flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-2"
     >
       <div class="flex min-w-0 items-center gap-2.5">
-        <UCheckbox
-          v-if="selecting"
-          :model-value="selectedSet.has(row.id)"
-          :disabled="busy"
-          :aria-label="'Archivdatei ' + row.original_name + ' auswählen'"
-          @update:model-value="toggleRow(row.id, $event === true)"
-        />
+        <div v-if="selecting" class="shrink-0" @pointerdown.capture="shiftPressed = $event.shiftKey">
+          <UCheckbox
+            :model-value="selection.has(row.id)"
+            :disabled="busy"
+            :aria-label="'Archivdatei ' + row.original_name + ' auswählen'"
+            @update:model-value="toggleRow(row.id, $event === true)"
+          />
+        </div>
         <span class="wrap-anywhere">{{ row.original_name }} · {{ formatDateTimeDe(row.archived_at) }}</span>
       </div>
       <div v-if="selected === row.id" class="flex flex-wrap gap-2">
@@ -419,7 +437,7 @@ void perform()
         </UButton>
       </div>
     </article>
-    <p v-if="busy" role="status" class="text-muted-foreground">Wird geladen …</p>
+    <p v-if="busy" role="status" class="text-muted">Wird geladen …</p>
     <InfiniteSentinel v-else-if="more && !error" @visible="perform()" />
     <UButton
       v-else-if="more && error"
@@ -442,7 +460,9 @@ void perform()
           ? `${deleteDone + 1} / ${deleteTotal}: ${activeDeleteTarget.original_name}`
           : activeDeleteTarget.original_name
       "
+      :can-skip="deleteQueue.length > 1"
       @update:open="onDeleteDialogOpen"
+      @skip="skipDeleteItem"
       @deleted="onItemDeleted"
     />
   </UCard>

@@ -125,7 +125,10 @@ pub(super) async fn archive_topic(
 fn expertise(actor: Option<&str>, topic: &str) -> sea_query::InsertStatement {
     let (view, user) = match actor {
         Some(id) => ("catalogue_edit_expertise", uuid(id)),
-        None => ("own_expertise_links", Func::cust("auth.uid").into()),
+        None => (
+            "own_expertise_links",
+            crate::invoice_repository::builder::auth_uid(),
+        ),
     };
     Query::insert()
         .into_table(("private", view))

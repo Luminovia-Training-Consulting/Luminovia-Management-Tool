@@ -116,7 +116,7 @@ function onPresetChange(raw: unknown) {
       v-if="groups.length"
       :default-open="hasActiveGroupFilter"
       label="Weitere Filter (Auftrag, Kunde, Lehrkraft, Kurs)"
-      trigger-class="text-xs font-medium text-muted-foreground"
+      trigger-class="text-xs font-medium text-muted"
     >
       <fieldset class="grid gap-2.5 pt-2 text-sm sm:grid-cols-2 lg:grid-cols-4" :disabled="busy">
         <label v-for="group in groups" :key="group.id" class="grid gap-1 font-medium">

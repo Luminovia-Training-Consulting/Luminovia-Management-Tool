@@ -233,7 +233,10 @@ pub(super) async fn actor(db: &mut PgConnection, key: &str) -> Result<()> {
         Query::select()
             .column(("p", "id"))
             .from_as(("public", "profiles"), "p")
-            .and_where(user.clone().eq(Func::cust("auth.uid")))
+            .and_where(
+                user.clone()
+                    .eq(crate::invoice_repository::builder::auth_uid()),
+            )
             .and_where(user.eq(uuid(key)))
             .and_where(Expr::col("active"))
             .and_where(Expr::exists(internal))
@@ -253,7 +256,7 @@ pub(super) async fn permit(db: &mut PgConnection, key: &str, operation: &str) ->
             .from(("private", "deletion_permits"))
             .and_where(Expr::col("id").eq(uuid(key)))
             .and_where(Expr::col("operation_id").eq(uuid(operation)))
-            .and_where(Expr::col("actor_id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("actor_id").eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col("expires_at").gt(Func::cust("pg_catalog.clock_timestamp")))
             .lock(LockType::Share),
     );

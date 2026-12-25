@@ -275,14 +275,14 @@ async function save() {
             </svg>
             <div class="min-w-0 flex-1">
               <p class="truncate font-display text-sm font-semibold">{{ previewLabel }}</p>
-              <p class="text-xs text-muted-foreground tabular-nums">
+              <p class="text-xs text-muted tabular-nums">
                 {{ packageName ? 'Paketstandard' : fields.short_name || 'Kurzname' }} ·
                 {{ previewAccent }}
               </p>
             </div>
           </div>
         </div>
-        <p class="text-sm text-muted-foreground tabular-nums">
+        <p class="text-sm text-muted tabular-nums">
           Diese Angaben gelten für die gesamte Installation. Version {{ current?.version ?? 0 }}
         </p>
         <UButton
@@ -332,7 +332,7 @@ async function save() {
           </div>
         </template>
         <template v-if="links">
-          <p class="text-sm text-muted-foreground tabular-nums">
+          <p class="text-sm text-muted tabular-nums">
             Öffentliche Links · Version {{ links.version }}. Leere Felder entfernen den Link.
           </p>
           <div v-for="[key, label] in academyPublicLinkFields" :key="key" class="grid gap-1.5">
@@ -419,14 +419,14 @@ async function save() {
           :alt="logoPreviewUrl ? 'Vorschau des neuen Logos' : 'Aktuelles Logo'"
           class="max-h-20 max-w-full object-contain"
         />
-        <p v-if="logoPreviewUrl" class="text-xs text-muted-foreground">Vorschau vor dem Speichern.</p>
+        <p v-if="logoPreviewUrl" class="text-xs text-muted">Vorschau vor dem Speichern.</p>
         <PortalFilePicker
           label="Logo auswählen"
           accept="image/png"
           :disabled="busy"
           @select="selected = $event"
         />
-        <p class="text-sm text-muted-foreground wrap-anywhere">{{ selected?.name }} PNG bis 256 KiB</p>
+        <p class="text-sm text-muted wrap-anywhere">{{ selected?.name }} PNG bis 256 KiB</p>
         <div class="flex flex-wrap gap-2">
           <UButton
             type="button"
@@ -457,8 +457,8 @@ async function save() {
           :alt="iconPreviewUrl ? 'Vorschau des neuen App-Symbols' : 'Aktuelles App-Symbol'"
           class="size-16 rounded-xl border border-hairline bg-surface-muted/40 object-contain"
         />
-        <p v-if="iconPreviewUrl" class="text-xs text-muted-foreground">Vorschau vor dem Veröffentlichen.</p>
-        <p class="text-sm text-muted-foreground">
+        <p v-if="iconPreviewUrl" class="text-xs text-muted">Vorschau vor dem Veröffentlichen.</p>
+        <p class="text-sm text-muted">
           {{ icon.custom ? 'Eigenes Symbol' : 'Paketsymbol' }} · PNG, 512 × 512 Pixel, bis 1 MB
         </p>
         <PortalFilePicker

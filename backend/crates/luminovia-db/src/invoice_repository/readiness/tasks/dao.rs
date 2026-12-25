@@ -217,7 +217,7 @@ pub(super) async fn record_request(
             .into_table(("private", "start_task_requests"))
             .columns(["actor_id", "request_id", "payload", "result"])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(request_id),
                 Expr::val(payload.to_string())
                     .cast_as("text")
@@ -241,7 +241,7 @@ pub(super) async fn record_event(
             .columns(["course_run_id", "actor_id", "action", "details"])
             .values_panic([
                 uuid(run),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(action.to_owned()),
                 Expr::val(details.to_string())
                     .cast_as("text")
@@ -436,7 +436,7 @@ pub(super) async fn insert_check_receipt(
             .into_table(("private", "training_check_receipts"))
             .columns(["actor_id", "run_id", "issue", "fingerprint"])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(run),
                 Expr::val(issue.to_owned()),
                 Expr::val(fingerprint.to_owned()),
@@ -646,7 +646,10 @@ fn completion_query(key: &str, next: i32, prior: i32, state: CompletionState) ->
         CompletionState::Prepared(now) => {
             write
                 .value("completed_at", timestamp(Some(now)))
-                .value("completed_by", Func::cust("auth.uid"))
+                .value(
+                    "completed_by",
+                    crate::invoice_repository::builder::auth_uid(),
+                )
                 .value("archived_at", Expr::null());
         }
         CompletionState::Open => {

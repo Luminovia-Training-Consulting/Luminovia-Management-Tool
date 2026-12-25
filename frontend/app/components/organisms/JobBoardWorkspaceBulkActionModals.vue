@@ -40,7 +40,7 @@ const emit = defineEmits<{
           {{ activeBulkTargets.length === 1 ? 'Auftrag wird' : 'Aufträge werden' }} auf
           <strong>„{{ jobStatus[bulkDialog] }}“</strong> gesetzt.
         </p>
-        <p v-if="bulkSkippedCount > 0" class="text-xs text-muted-foreground">
+        <p v-if="bulkSkippedCount > 0" class="text-xs text-muted">
           {{ bulkSkippedCount }}
           {{ bulkSkippedCount === 1 ? 'ausgewählter Auftrag wird' : 'ausgewählte Aufträge werden' }}
           übersprungen (nicht änderbar oder bereits im unpassenden Status).
@@ -51,7 +51,7 @@ const emit = defineEmits<{
           <li v-for="offer in activeBulkTargets.slice(0, 8)" :key="offer.id" class="truncate">
             {{ offer.title }}
           </li>
-          <li v-if="activeBulkTargets.length > 8" class="text-muted-foreground">
+          <li v-if="activeBulkTargets.length > 8" class="text-muted">
             + {{ activeBulkTargets.length - 8 }} weitere
           </li>
         </ul>
@@ -104,7 +104,7 @@ const emit = defineEmits<{
           <li v-for="offer in selectedOffers.slice(0, 8)" :key="offer.id" class="truncate">
             {{ offer.title }}
           </li>
-          <li v-if="selectedOffers.length > 8" class="text-muted-foreground">
+          <li v-if="selectedOffers.length > 8" class="text-muted">
             + {{ selectedOffers.length - 8 }} weitere
           </li>
         </ul>

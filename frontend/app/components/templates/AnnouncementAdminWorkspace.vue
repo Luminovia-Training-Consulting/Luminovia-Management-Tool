@@ -459,7 +459,7 @@ async function submit(change: NoticeChange) {
           v-if="page"
           color="primary"
           variant="solid"
-          class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+          class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
           :disabled="busy"
           @click="open('save')"
           >Neuer Entwurf</UButton
@@ -501,7 +501,7 @@ async function submit(change: NoticeChange) {
           >Alle auswählen</UButton
         >
         <template v-if="selectedIds.size">
-          <span class="text-sm text-muted-foreground tabular-nums">{{ selectedIds.size }} ausgewählt</span>
+          <span class="text-sm text-muted tabular-nums">{{ selectedIds.size }} ausgewählt</span>
           <UButton
             color="neutral"
             variant="outline"
@@ -591,18 +591,20 @@ async function submit(change: NoticeChange) {
         >
       </nav>
       <UModal
-        v-if="action"
-        :open="true"
+        :open="!!action"
         :dismissible="!busy"
         :title="
-          action === 'save'
-            ? source
-              ? 'Entwurf bearbeiten'
-              : duplicateDraft
-                ? 'Entwurf duplizieren'
-                : 'Neuer Entwurf'
-            : actions[action]
+          !action
+            ? 'Ankündigung'
+            : action === 'save'
+              ? source
+                ? 'Entwurf bearbeiten'
+                : duplicateDraft
+                  ? 'Entwurf duplizieren'
+                  : 'Neuer Entwurf'
+              : actions[action]
         "
+        description="Inhalt, Sichtbarkeit und Veröffentlichung der Ankündigung bearbeiten."
         :ui="{
           content:
             'max-h-[92dvh] w-[min(52rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
@@ -612,20 +614,22 @@ async function submit(change: NoticeChange) {
         @update:open="!$event && !busy && reset()"
       >
         <template #body>
-          <AnnouncementEditor
-            :source="duplicateDraft ?? source"
-            :busy="busy"
-            :action="action"
-            @submit="submit"
-          />
-          <UAlert
-            v-if="error"
-            color="error"
-            variant="subtle"
-            role="alert"
-            class="mt-4"
-            :description="error"
-          />
+          <template v-if="action">
+            <AnnouncementEditor
+              :source="duplicateDraft ?? source"
+              :busy="busy"
+              :action="action"
+              @submit="submit"
+            />
+            <UAlert
+              v-if="error"
+              color="error"
+              variant="subtle"
+              role="alert"
+              class="mt-4"
+              :description="error"
+            />
+          </template>
         </template>
       </UModal>
       <UModal

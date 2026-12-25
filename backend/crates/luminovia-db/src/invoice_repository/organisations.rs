@@ -5,7 +5,7 @@ use serde::Deserialize;
 use sqlx::PgConnection;
 
 mod assignments;
-mod contacts;
+pub(crate) mod contacts;
 pub(crate) mod create;
 mod dao;
 pub(super) use dao::signatures;

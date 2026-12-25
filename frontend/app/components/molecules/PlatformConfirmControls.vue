@@ -21,10 +21,13 @@ defineEmits<{
 
 <template>
   <div v-if="writable" class="grid gap-3 border-t border-hairline pt-4">
-    <label v-if="deleting" class="grid gap-2 text-sm text-danger"
-      >Vorlage endgültig löschen. Prüfe die Abhängigkeiten und gib DELETE ein.
-      <UInput v-model="confirmation" :disabled="busy || !canConfirm" autocomplete="off" class="w-full"
-    /></label>
+    <UFormField
+      v-if="deleting"
+      label="Vorlage endgültig löschen. Prüfe die Abhängigkeiten und gib DELETE ein."
+      :ui="{ label: 'text-sm text-danger' }"
+    >
+      <UInput v-model="confirmation" :disabled="busy || !canConfirm" autocomplete="off" class="w-full" />
+    </UFormField>
     <UButton
       :color="deleting ? 'error' : 'primary'"
       variant="solid"

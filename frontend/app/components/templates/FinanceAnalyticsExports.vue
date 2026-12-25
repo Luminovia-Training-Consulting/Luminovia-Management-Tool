@@ -104,7 +104,7 @@ watch(
           <h2 id="finance-analytics-export-title" class="font-display text-lg font-semibold tracking-tight">
             Finanzauswertung exportieren
           </h2>
-          <p class="text-sm text-muted-foreground">
+          <p class="text-sm text-muted">
             Exportiere Monatswerte und Auftragsübersichten als CSV oder JSON im selben Zeitraum wie die
             Auswertung.
           </p>

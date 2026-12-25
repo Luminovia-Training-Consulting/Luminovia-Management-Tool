@@ -5,7 +5,7 @@ use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid_set};
 use crate::invoice_repository::{MAX_PAYMENTS, ReadError, consent_effects::Approved};
 use sea_query::{
-    CommonTableExpression, Expr, ExprTrait, Func, JoinType, OnConflict, Query, UnionType, WithQuery,
+    CommonTableExpression, Expr, ExprTrait, JoinType, OnConflict, Query, UnionType, WithQuery,
 };
 use std::collections::BTreeSet;
 
@@ -17,7 +17,7 @@ pub(super) async fn correction(db: &mut PgConnection) -> Result<Vec<String>> {
         .from(("private", "correct_claims"))
         .take();
     let actor = Query::select()
-        .expr(Expr::from(Func::cust("auth.uid")).cast_as("text"))
+        .expr(crate::invoice_repository::builder::auth_uid().cast_as("text"))
         .take();
     let (sql, args) = statement(
         Query::select()

@@ -15,7 +15,7 @@ Environment=LUMINOVIA_PUSH_VAPID_PRIVATE_KEY_FILE=/etc/luminovia/push/vapid-priv
 ExecStart=/opt/luminovia-portal/finance/luminovia-worker --push --run --watch
 Restart=on-failure
 RestartSec=5
-TimeoutStopSec=65
+TimeoutStopSec=270
 UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=

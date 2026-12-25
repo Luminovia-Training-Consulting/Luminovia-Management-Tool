@@ -332,7 +332,10 @@ mod facts {
             sql.contains(r#"FROM "public"."document_versions" AS "v""#),
             "{sql}"
         );
-        assert!(sql.contains(r#""v"."uploaded_by" = auth.uid()"#), "{sql}");
+        assert!(
+            sql.contains(r#""v"."uploaded_by" = (SELECT auth.uid())"#),
+            "{sql}"
+        );
         assert!(sql.contains(r#"AND "v"."client_id" = CAST(NULLIF(pg_catalog.current_setting('luminovia.resv_client', TRUE), '') AS uuid)"#), "{sql}");
         assert!(
             !sql.contains("JOIN") && !sql.contains("resv_owner"),

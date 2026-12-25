@@ -42,12 +42,12 @@
   {
     "name": "area:frontend",
     "color": "1d76db",
-    "description": "React, interaction, presentation and accessibility."
+    "description": "Nuxt, Vue, interaction, presentation and accessibility."
   },
   {
     "name": "area:backend",
     "color": "0e8a16",
-    "description": "Edge Functions and server-side APIs."
+    "description": "Rust crates, workers and server-side APIs."
   },
   {
     "name": "area:database",
@@ -62,7 +62,7 @@
   {
     "name": "area:files",
     "color": "c2e0c6",
-    "description": "Storage, scanning, versions and profile pictures."
+    "description": "Storage, validation, scanning, versions and profile pictures."
   },
   {
     "name": "area:finance",

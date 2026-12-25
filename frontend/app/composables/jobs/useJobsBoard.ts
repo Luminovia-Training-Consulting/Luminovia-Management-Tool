@@ -13,6 +13,7 @@ import { downloadDocument } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
 import { deletionAccess } from '~/lib/entity-removal'
 import type { LibraryFile } from '~/lib/files'
+import { readJobWaitlist, setJobWaitlist, type WaitlistEntry } from '~/lib/job-insights'
 import {
   cancelReplacement,
   claimReplacement,
@@ -122,19 +123,21 @@ export function useJobsBoard() {
   } = useJobsBoardState()
 
   const personalHubOpen = ref(false)
-  const replacementsOpen = ref(route.query.view === 'replacements')
+  const highlightedSubstitutionId = computed(() =>
+    typeof route.query.substitution === 'string' ? route.query.substitution.trim() : '',
+  )
+  const replacementsOpen = ref(
+    route.query.view === 'replacements' || Boolean(highlightedSubstitutionId.value),
+  )
   const replacementNotice = ref('')
   const replacementAlert = ref('')
   const replacementCandidates = shallowRef<ReplacementCandidate[]>([])
   const candidatesBusy = ref(false)
   const candidatesSearched = ref(false)
 
-  watch(
-    () => route.query.view,
-    (value) => {
-      if (value === 'replacements') replacementsOpen.value = true
-    },
-  )
+  watch([() => route.query.view, highlightedSubstitutionId], ([value, subId]) => {
+    if (value === 'replacements' || subId) replacementsOpen.value = true
+  })
 
   const {
     data: replacementData,
@@ -147,6 +150,21 @@ export function useJobsBoard() {
     () => (replacementsOpen.value ? 'replacements' : undefined),
     (rpc) => loadReplacementBoard(rpc),
   )
+
+  const highlightedOffer = computed(() =>
+    highlightedSubstitutionId.value
+      ? (replacementData.value?.offers ?? []).find(
+          (offer) =>
+            offer.id === highlightedSubstitutionId.value || offer.job_id === highlightedSubstitutionId.value,
+        )
+      : undefined,
+  )
+
+  function clearHighlightedSubstitution() {
+    if (route.query.substitution !== undefined) {
+      void router.replace({ query: { ...route.query, substitution: undefined } })
+    }
+  }
 
   function toggleReplacements(open: boolean) {
     replacementsOpen.value = open
@@ -749,6 +767,98 @@ export function useJobsBoard() {
     void nextTick(() => window.scrollTo({ top }))
   })
 
+  const waitlist = shallowRef<WaitlistEntry | null>(null)
+  const waitlistBusy = ref(false)
+  const waitlistNotice = ref('')
+  let waitlistAbort: AbortController | undefined
+
+  watch(
+    [
+      () => detail.value?.id,
+      () => Boolean(detail.value?.dispatch_only),
+      () => review.value?.state,
+      () => capabilities.value?.edition === 'internal',
+      () => authSession.value?.user.id,
+      () => refresh.value,
+      showAcceptanceAside,
+    ],
+    async ([jobId, dispatchOnly, reviewState, isInternal, , , showAside]) => {
+      waitlistAbort?.abort()
+      waitlistAbort = undefined
+      waitlistNotice.value = ''
+      if (
+        !jobId ||
+        dispatchOnly ||
+        !isInternal ||
+        !showAside ||
+        !reviewState ||
+        reviewState === 'accepted' ||
+        !portal ||
+        !authSession.value
+      ) {
+        waitlist.value = null
+        return
+      }
+      const controller = new AbortController()
+      waitlistAbort = controller
+      try {
+        const entry = await readJobWaitlist(
+          { client: portal, session: authSession.value, signal: controller.signal },
+          jobId,
+          true,
+        )
+        if (!controller.signal.aborted) waitlist.value = entry
+      } catch {
+        if (!controller.signal.aborted) waitlist.value = null
+      } finally {
+        if (waitlistAbort === controller) waitlistAbort = undefined
+      }
+    },
+    { immediate: true },
+  )
+
+  async function updateWaitlist(join: boolean) {
+    const job = detail.value
+    const currentSession = authSession.value
+    if (!portal || !currentSession || !job || waitlistBusy.value) return
+    waitlistAbort?.abort()
+    const controller = new AbortController()
+    waitlistAbort = controller
+    waitlistBusy.value = true
+    waitlistNotice.value = ''
+    try {
+      const updated = await setJobWaitlist(
+        { client: portal, session: currentSession, signal: controller.signal },
+        job.id,
+        join,
+      )
+      if (controller.signal.aborted) return
+      waitlist.value = updated
+      waitlistNotice.value = updated.joined
+        ? 'Sie stehen jetzt auf der Warteliste für diesen Auftrag.'
+        : 'Sie haben die Warteliste verlassen.'
+    } catch {
+      if (!controller.signal.aborted) {
+        waitlistNotice.value = 'Warteliste konnte nicht aktualisiert werden.'
+      }
+    } finally {
+      if (waitlistAbort === controller) waitlistAbort = undefined
+      if (!controller.signal.aborted) waitlistBusy.value = false
+    }
+  }
+
+  function joinWaitlist() {
+    void updateWaitlist(true)
+  }
+
+  function leaveWaitlist() {
+    void updateWaitlist(false)
+  }
+
+  onScopeDispose(() => {
+    waitlistAbort?.abort()
+  })
+
   return {
     permissions,
     capabilities,
@@ -783,6 +893,9 @@ export function useJobsBoard() {
     accept,
     personalHubOpen,
     openFromHub,
+    highlightedSubstitutionId,
+    highlightedOffer,
+    clearHighlightedSubstitution,
     replacementsOpen,
     replacementData,
     replacementState,
@@ -799,6 +912,11 @@ export function useJobsBoard() {
     submitReplacementRequest,
     acceptReplacement,
     withdrawReplacement,
+    waitlist,
+    waitlistBusy,
+    waitlistNotice,
+    joinWaitlist,
+    leaveWaitlist,
     bookmarkedIds,
     onlyBookmarked,
     toggleBookmark,

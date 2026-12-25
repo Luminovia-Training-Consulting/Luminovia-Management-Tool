@@ -55,8 +55,8 @@ commit_parsers = [
   { message = '^revert(\(.+\))?!?:', group = "<!-- 8 -->Reverts" },
 ]
 
-# Match CalVer release tags (YYYY.MM.patch, with optional leading "v").
-tag_pattern = '^v?[0-9]{4}\.(0[1-9]|1[0-2])\.[0-9]+$'
+# Match CalVer release tags (YYYY.MM.patch, with optional leading "v") and immutable cms-dev-<sha> tags.
+tag_pattern = '^(?:v?[0-9]{4}\.(0[1-9]|1[0-2])\.[0-9]+|cms-dev-[0-9a-f]{40})$'
 skip_tags = ""
 ignore_tags = ""
 topo_order = false

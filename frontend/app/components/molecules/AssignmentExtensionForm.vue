@@ -5,7 +5,6 @@ import { localDatetimeInput, type Task } from '~/lib/course-assignments'
 import type { CourseWorkspace } from '~/lib/course-workspace'
 import { courseTime } from '~/lib/course-library'
 import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
-import FieldLabel from '~/components/atoms/FieldLabel.vue'
 
 const props = defineProps<{
   task: Task
@@ -72,13 +71,13 @@ function submit() {
 <template>
   <section class="grid gap-3 border-t pt-3">
     <h4 class="font-semibold">Fristverlängerungen</h4>
-    <ul v-if="task.extensions.length" class="grid gap-1 text-xs text-muted-foreground">
+    <ul v-if="task.extensions.length" class="grid gap-1 text-xs text-muted">
       <li v-for="item in task.extensions" :key="item.user_id">
         {{ personName(item.user_id) }} · {{ courseTime(item.due_at, zone) }}
       </li>
     </ul>
-    <form class="grid gap-3" @submit.prevent="submit">
-      <FieldLabel label="Teilnehmende Person">
+    <UForm :state="{ target, extension }" :loading-auto="false" class="grid gap-3" @submit="submit">
+      <UFormField label="Teilnehmende Person" required>
         <USelect
           :model-value="toSelectValue(target)"
           :items="targetItems"
@@ -89,13 +88,13 @@ function submit() {
           class="w-full"
           @update:model-value="target = fromSelectValue($event)"
         />
-      </FieldLabel>
-      <p v-if="selectedExtension" class="text-xs text-muted-foreground">
+      </UFormField>
+      <p v-if="selectedExtension" class="text-xs text-muted">
         Aktuelle Verlängerung: {{ courseTime(selectedExtension.due_at, zone) }}
       </p>
-      <FieldLabel :label="`Neue Frist (${zone})`">
+      <UFormField :label="`Neue Frist (${zone})`" required>
         <UInput v-model="extension" type="datetime-local" :disabled="disabled" required class="w-full" />
-      </FieldLabel>
+      </UFormField>
       <UButton
         type="submit"
         color="primary"
@@ -104,6 +103,6 @@ function submit() {
         :disabled="disabled || !target"
         >Frist verlängern</UButton
       >
-    </form>
+    </UForm>
   </section>
 </template>

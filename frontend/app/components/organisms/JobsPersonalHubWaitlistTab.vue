@@ -53,7 +53,7 @@ function onSortChange(next: unknown) {
 <template>
   <div class="grid min-w-0 gap-3 pt-1">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <p class="text-sm text-muted-foreground">
+      <p class="text-sm text-muted">
         Deine bestehenden Wartelisteneinträge. Du kannst den jeweiligen Auftrag öffnen oder dich abmelden.
       </p>
       <div class="flex flex-wrap items-center gap-2">
@@ -190,7 +190,7 @@ function onSortChange(next: unknown) {
                 </h3>
                 <span
                   v-if="entry.joined_at"
-                  class="inline-flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
+                  class="inline-flex flex-wrap items-center gap-1.5 text-xs text-muted tabular-nums"
                 >
                   <UIcon name="i-lucide-clock" class="size-3.5 shrink-0" aria-hidden="true" />
                   Beigetreten: {{ formatStart(entry.joined_at) }}

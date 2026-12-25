@@ -1,6 +1,6 @@
 //! Bound statements for material publication locks and restoration.
 use crate::invoice_repository::builder::{statement, text};
-use sea_query::{Expr, ExprTrait, Func, LockType, Query};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 
 pub(super) async fn withdraw(db: &mut PgConnection) -> Result<Option<PgRow>, sqlx::Error> {
@@ -20,7 +20,10 @@ pub(super) async fn previous(db: &mut PgConnection) -> Result<Option<PgRow>, sql
         Query::select()
             .expr(text("id"))
             .columns(["category", "ownership_kind"])
-            .expr_as(Expr::col("created_by").eq(Func::cust("auth.uid")), "mine")
+            .expr_as(
+                Expr::col("created_by").eq(crate::invoice_repository::builder::auth_uid()),
+                "mine",
+            )
             .expr_as(Expr::col("removed_at").is_null(), "live")
             .from(("private", "material_publish_shares"))
             .lock(LockType::Update),

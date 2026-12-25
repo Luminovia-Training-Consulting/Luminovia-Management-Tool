@@ -342,7 +342,7 @@ function resultSummary(entry: ExplorerExecutionResult) {
       </UButton>
     </div>
 
-    <p class="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+    <p class="text-xs text-muted tabular-nums" aria-live="polite">
       <template v-if="visibleOperations.length === filtered.length">
         {{ filtered.length }} von {{ operations.length }} Operationen
       </template>
@@ -481,7 +481,7 @@ function resultSummary(entry: ExplorerExecutionResult) {
                 v-if="responseHeaderEntries(result[operation.id]!).length"
                 class="rounded-md border border-hairline bg-surface-muted/30 p-2.5 text-xs"
               >
-                <p class="mb-1 font-medium text-muted-foreground">Antwort-Header (bereinigt)</p>
+                <p class="mb-1 font-medium text-muted">Antwort-Header (bereinigt)</p>
                 <dl class="grid gap-1 font-mono sm:grid-cols-2">
                   <div
                     v-for="[headerKey, headerVal] in responseHeaderEntries(result[operation.id]!)"
@@ -489,7 +489,7 @@ function resultSummary(entry: ExplorerExecutionResult) {
                     class="flex flex-wrap gap-1 break-all"
                   >
                     <dt class="font-semibold">{{ headerKey }}:</dt>
-                    <dd class="text-muted-foreground">{{ headerVal }}</dd>
+                    <dd class="text-muted">{{ headerVal }}</dd>
                   </div>
                 </dl>
               </div>

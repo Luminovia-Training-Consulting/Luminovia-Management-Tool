@@ -96,10 +96,7 @@ function toggle(value: boolean) {
     <AsyncState v-if="!data || !draft" :state="state" @retry="retry++" />
     <form v-else @submit.prevent="submit">
       <fieldset class="grid min-w-0 gap-3" :disabled="busy || !canEdit">
-        <p
-          v-if="!data.record.can_edit && data.record.can_admin_override"
-          class="text-xs text-muted-foreground"
-        >
+        <p v-if="!data.record.can_edit && data.record.can_admin_override" class="text-xs text-muted">
           Admin-Bearbeitung für veröffentlichten oder besetzten Auftrag aktiv.
         </p>
         <div class="grid gap-2">

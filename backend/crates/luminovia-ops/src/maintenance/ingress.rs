@@ -125,6 +125,7 @@ const LIMIT: u64 = 512 * 1024;
 const BOOTSTRAP: &[&str] = &[
     "/rest/v1/rpc/installation_capabilities",
     "/rest/v1/rpc/portal_access",
+    "/rest/v1/rpc/portal_bootstrap",
     "/rest/v1/rpc/get_my_permissions",
     "/rest/v1/rpc/academy_public_branding",
     "/rest/v1/rpc/academy_public_logo",
@@ -478,6 +479,8 @@ mod tests {
             ("header_up -Cookie", "header_up Cookie"),
             ("header_up -Referer", "header_up Referer"),
             ("header_up -sb-api-key", "header_up sb-api-key"),
+            ("header_up X-Real-IP {remote_host}", "header_up -X-Real-IP"),
+            ("header_up -CF-Connecting-IP", "header_up CF-Connecting-IP"),
             ("header_down -X-Request-Id", "header_down X-Request-Id"),
         ] {
             let altered_recovery = recovery.replacen(from, to, 1);
@@ -488,5 +491,50 @@ mod tests {
 
         let duplicate = format!("{TEMPLATE}\n@recoveryIngress {{\n}}\n");
         assert_eq!(validate(&duplicate), Err(BAD));
+    }
+
+    #[test]
+    fn finance_sockets_set_real_ip_and_strip_cf_header_and_api_specs_return_404() {
+        assert_eq!(validate(TEMPLATE), Ok(()));
+        let mut finance_blocks = 0usize;
+        let mut lines = TEMPLATE.lines().peekable();
+        while let Some(line) = lines.next() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("reverse_proxy ")
+                && trimmed.ends_with("unix//srv/.platform-finance.sock {")
+            {
+                finance_blocks += 1;
+                let indent = &line[..line.len() - line.trim_start().len()];
+                let closing = format!("{indent}}}");
+                let mut saw_real_ip = false;
+                let mut saw_strip_cf = false;
+                for inner in lines.by_ref() {
+                    if inner == closing {
+                        break;
+                    }
+                    let t = inner.trim();
+                    if t == "header_up X-Real-IP {remote_host}" {
+                        saw_real_ip = true;
+                    } else if t == "header_up -CF-Connecting-IP" {
+                        saw_strip_cf = true;
+                    }
+                }
+                assert!(saw_real_ip, "missing X-Real-IP override in {trimmed}");
+                assert!(saw_strip_cf, "missing CF-Connecting-IP strip in {trimmed}");
+            }
+        }
+        assert_eq!(finance_blocks, 21);
+
+        let api_specs_marker = "@apiSpecs path /api/openapi.json /api/explorer.json";
+        let (_, tail) = TEMPLATE.split_once(api_specs_marker).unwrap();
+        let (block, _) = tail.split_once("# Preserve SPA deep links").unwrap();
+        assert!(block.contains(r#"header Cache-Control "no-store""#));
+        assert!(block.contains(r#"header X-Content-Type-Options "nosniff""#));
+        assert!(block.contains("try_files {path} =404"));
+        assert!(block.contains("file_server"));
+        assert!(
+            block.find("try_files {path} =404").unwrap()
+                > block.find(r#"header Cache-Control "no-store""#).unwrap()
+        );
     }
 }

@@ -30,7 +30,7 @@ describe('Wave O1-C shared primitives', () => {
     document.body.innerHTML = ''
   })
 
-  it('renders geometry-matched skeleton variants in AsyncState when loading', () => {
+  it('renders geometry-matched skeleton variants in AsyncState and defaults loading to rows', () => {
     for (const variant of ['rows', 'cards', 'table', 'grid', 'kanban', 'detail', 'inline'] as const) {
       const wrapper = mount(AsyncState, { props: { state: 'loading', variant, count: 2 } })
       expect(wrapper.attributes('role')).toBe('status')
@@ -38,12 +38,43 @@ describe('Wave O1-C shared primitives', () => {
       expect(wrapper.get('.sr-only').text()).toBe('Wird geladen')
       wrapper.unmount()
     }
-    const spinner = mount(AsyncState, { props: { state: 'loading' } })
+    const defaultLoading = mount(AsyncState, { props: { state: 'loading' } })
+    expect(defaultLoading.attributes('role')).toBe('status')
+    expect(defaultLoading.attributes('aria-busy')).toBe('true')
+    expect(defaultLoading.get('.sr-only').text()).toBe('Wird geladen')
+    expect(defaultLoading.findComponent(UIcon).exists()).toBe(false)
+    defaultLoading.unmount()
+
+    const spinner = mount(AsyncState, { props: { state: 'loading', variant: 'spinner' } })
     expect(spinner.attributes('role')).toBe('status')
     expect(spinner.attributes('aria-busy')).toBe('true')
     expect(spinner.text()).toContain('Wird geladen')
     expect(spinner.getComponent(UIcon).props('name')).toBe('i-lucide-loader-circle')
     spinner.unmount()
+
+    const empty = mount(AsyncState, {
+      props: {
+        state: 'empty',
+        icon: 'i-lucide-calendar-days',
+        title: 'Keine Termine',
+        message: 'Heute ist nichts geplant.',
+      },
+      slots: {
+        actions: () => h('button', { type: 'button' }, 'Kalender öffnen'),
+      },
+    })
+    expect(empty.attributes('role')).toBe('status')
+    expect(empty.text()).toContain('Keine Termine')
+    expect(empty.text()).toContain('Heute ist nichts geplant.')
+    expect(empty.text()).toContain('Kalender öffnen')
+    empty.unmount()
+
+    const unavailable = mount(AsyncState, {
+      props: { state: 'unavailable', message: 'Server nicht erreichbar.' },
+    })
+    expect(unavailable.attributes('role')).toBe('alert')
+    expect(unavailable.text()).toContain('Server nicht erreichbar.')
+    unavailable.unmount()
   })
 
   it('supports UCard portalCardClass, UBadge wrapping, UToast close, and PageHeader compact', async () => {

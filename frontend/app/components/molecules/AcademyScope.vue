@@ -31,9 +31,9 @@ const organisationItems = computed(() => {
 })
 </script>
 <template>
-  <label class="grid gap-1"
-    >{{ label }}<USelect v-model="role" :items="roleItems" value-key="value" label-key="label" class="w-full"
-  /></label>
+  <UFormField :label="label">
+    <USelect v-model="role" :items="roleItems" value-key="value" label-key="label" class="w-full" />
+  </UFormField>
   <div v-if="scopedRole(scope.role)" class="grid gap-2">
     <SearchField
       v-if="directory.organisations.length > 8"
@@ -41,8 +41,12 @@ const organisationItems = computed(() => {
       label="Organisationen filtern"
       placeholder="Organisationsname suchen"
     />
-    <label class="grid gap-1"
-      >Organisation<USelect
+    <UFormField
+      label="Organisation"
+      :help="!directory.organisations.length ? 'Bitte zuerst eine Organisation anlegen.' : undefined"
+      required
+    >
+      <USelect
         v-model="organisation"
         :items="organisationItems"
         value-key="value"
@@ -51,9 +55,6 @@ const organisationItems = computed(() => {
         required
         class="w-full"
       />
-      <span v-if="!directory.organisations.length" class="text-muted-foreground"
-        >Bitte zuerst eine Organisation anlegen.</span
-      ></label
-    >
+    </UFormField>
   </div>
 </template>

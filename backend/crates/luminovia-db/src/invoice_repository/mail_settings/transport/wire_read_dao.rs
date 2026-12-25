@@ -1,7 +1,7 @@
 //! Bound update for the mail transport configuration.
 use super::Transport;
 use crate::invoice_repository::builder::statement;
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::{Error, PgConnection};
 
 pub(super) async fn update(
@@ -26,7 +26,7 @@ pub(super) async fn update(
                 ("imap_host", Expr::val(imap.host.clone())),
                 ("imap_port", Expr::val(imap.port)),
                 ("imap_security", Expr::val(imap.security.clone())),
-                ("updated_by", Func::cust("auth.uid").into()),
+                ("updated_by", crate::invoice_repository::builder::auth_uid()),
                 (
                     "updated_at",
                     Expr::val(jiff::Timestamp::now().to_string())

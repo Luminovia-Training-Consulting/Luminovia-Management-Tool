@@ -61,7 +61,7 @@ function confirmRemove(file: ContractFile) {
         :reset-key="uploadResetKey"
         @upload="(file, request) => emit('upload', file, request)"
       />
-      <p v-if="!files.length" class="text-muted-foreground">Noch keine Vertragsdateien hochgeladen.</p>
+      <p v-if="!files.length" class="text-muted">Noch keine Vertragsdateien hochgeladen.</p>
       <div v-for="file in files" :key="file.id" class="flex flex-wrap items-center gap-2">
         <UButton
           class="min-w-0 flex-1 justify-start rounded-full whitespace-normal wrap-anywhere"

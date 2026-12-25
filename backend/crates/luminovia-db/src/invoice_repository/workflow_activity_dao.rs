@@ -4,7 +4,7 @@ use super::{
     activity_dao::{business, business_write, state_write_for, wire},
     builder::{statement, text, uuid},
 };
-use sea_query::{Expr, ExprTrait, Func, JoinType, Query, WithQuery};
+use sea_query::{Expr, ExprTrait, JoinType, Query, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -80,7 +80,7 @@ fn followup(task: Followup<'_>, client: &str) -> WithQuery {
             "request_payload",
         ])
         .values_panic([
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             uuid(task.target),
             Expr::Constant("operations".into()),
             Expr::val(task.title),
@@ -120,7 +120,7 @@ fn review_query(run: &str, token: String, items: String, tasks: String) -> WithQ
         ])
         .values_panic([
             uuid(run),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::val(token),
             json(items),
             json(tasks),
@@ -189,7 +189,7 @@ fn template_query(
         let mut write = Query::insert();
         let mut columns = vec!["creator_id", "title", "shared", "archived", "items"];
         let mut values = vec![
-            Expr::from(Func::cust("auth.uid")),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::val(t.title),
             Expr::val(t.shared),
             Expr::val(t.archived),

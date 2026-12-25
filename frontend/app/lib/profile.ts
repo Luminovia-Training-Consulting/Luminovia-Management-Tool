@@ -115,6 +115,29 @@ export async function updateProfile(
   return saved
 }
 
+/** Saves only display_name via save_profile_display_name for guest and participant-only accounts. */
+export async function updateProfileDisplayName(
+  client: SupabaseClient,
+  session: Session,
+  displayName: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const trimmed = displayName.trim()
+  if (!trimmed || trimmed.length > 120 || trimmed.includes('\0')) throw new Error('profile_invalid')
+  await assertCurrent(client, session)
+  signal.throwIfAborted()
+  const { data, error } = await client
+    .rpc('save_profile_display_name', { p_display_name: trimmed })
+    .setHeader('Authorization', 'Bearer ' + session.access_token)
+    .abortSignal(signal)
+  signal.throwIfAborted()
+  if (error) throw error
+  const saved = z.string().parse(data)
+  if (saved !== trimmed) throw new Error('profile_unconfirmed')
+  await assertCurrent(client, session)
+  return saved
+}
+
 const topic = z.object({
   id: identity,
   label_de: z.string(),

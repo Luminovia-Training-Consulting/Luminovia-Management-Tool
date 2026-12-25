@@ -1,7 +1,10 @@
 //! Private, single-operation client for the authenticated entry worker stream.
 use std::{
+    collections::HashMap,
     io::{self, Write},
-    time::Duration,
+    num::NonZeroU32,
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
 };
 
 use hmac::{Hmac, KeyInit, Mac};
@@ -24,6 +27,124 @@ const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 const TAG_LEN: usize = 32;
 const DEADLINE: Duration = Duration::from_secs(13);
 const CONFLICT: &str = "Website enquiry retry conflict";
+const DEFAULT_ENQUIRY_PER_MIN: u32 = 60;
+const MAX_RATE_LIMIT_BUCKETS: usize = 1024;
+const WINDOW_NS: u128 = 60_000_000_000;
+
+struct TokenBucket {
+    tokens_scaled: u128,
+    last_refill: Instant,
+}
+
+struct SenderRateLimiter {
+    enabled: bool,
+    rate_per_min: u128,
+    capacity_scaled: u128,
+    full_refill: Duration,
+    buckets: Mutex<HashMap<String, TokenBucket>>,
+}
+
+fn env_flag(name: &str, default: bool) -> bool {
+    match std::env::var(name) {
+        Ok(val) => match val.trim().to_ascii_lowercase().as_str() {
+            "1" | "true" | "yes" | "on" => true,
+            "0" | "false" | "no" | "off" => false,
+            _ => default,
+        },
+        Err(_) => default,
+    }
+}
+
+fn parse_rate_limit_env(name: &str, default: u32) -> NonZeroU32 {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .and_then(NonZeroU32::new)
+        .or_else(|| NonZeroU32::new(default))
+        .unwrap_or(NonZeroU32::MIN)
+}
+
+fn parse_optional_burst_env(name: &str) -> Option<NonZeroU32> {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .and_then(NonZeroU32::new)
+}
+
+impl SenderRateLimiter {
+    fn from_env() -> Self {
+        let per_min =
+            parse_rate_limit_env("PORTAL_RATE_LIMIT_ENQUIRY_PER_MIN", DEFAULT_ENQUIRY_PER_MIN);
+        let burst = parse_optional_burst_env("PORTAL_RATE_LIMIT_ENQUIRY_BURST").unwrap_or(per_min);
+        Self::new(env_flag("PORTAL_RATE_LIMIT_ENABLED", true), per_min, burst)
+    }
+
+    fn new(enabled: bool, per_min: NonZeroU32, burst: NonZeroU32) -> Self {
+        let rate_per_min = u128::from(per_min.get());
+        let capacity = u128::from(burst.get());
+        let full_ns = capacity
+            .saturating_mul(WINDOW_NS)
+            .div_ceil(rate_per_min)
+            .min(u128::from(u64::MAX));
+        Self {
+            enabled,
+            rate_per_min,
+            capacity_scaled: capacity.saturating_mul(WINDOW_NS),
+            full_refill: Duration::from_nanos(full_ns as u64),
+            buckets: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn check(&self, key: &str, now: Instant) -> Result<(), u64> {
+        if !self.enabled {
+            return Ok(());
+        }
+        let mut map = match self.buckets.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if !map.contains_key(key) && map.len() >= MAX_RATE_LIMIT_BUCKETS {
+            map.retain(|_, bucket| {
+                now.saturating_duration_since(bucket.last_refill) < self.full_refill
+            });
+            if map.len() >= MAX_RATE_LIMIT_BUCKETS
+                && let Some(oldest) = map
+                    .iter()
+                    .min_by_key(|(_, bucket)| bucket.last_refill)
+                    .map(|(sender, _)| sender.clone())
+            {
+                map.remove(&oldest);
+            }
+        }
+        let bucket = map.entry(key.to_owned()).or_insert(TokenBucket {
+            tokens_scaled: self.capacity_scaled,
+            last_refill: now,
+        });
+        let elapsed_ns = now.saturating_duration_since(bucket.last_refill).as_nanos();
+        if elapsed_ns > 0 {
+            let added = elapsed_ns.saturating_mul(self.rate_per_min);
+            bucket.tokens_scaled = bucket
+                .tokens_scaled
+                .saturating_add(added)
+                .min(self.capacity_scaled);
+            bucket.last_refill = now;
+        }
+        if bucket.tokens_scaled >= WINDOW_NS {
+            bucket.tokens_scaled -= WINDOW_NS;
+            return Ok(());
+        }
+        let deficit = WINDOW_NS - bucket.tokens_scaled;
+        let wait_ns = deficit.div_ceil(self.rate_per_min);
+        let retry_after = wait_ns.div_ceil(1_000_000_000).max(1);
+        Err(u64::try_from(retry_after).unwrap_or(u64::MAX))
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn global_sender_limiter() -> &'static SenderRateLimiter {
+    static LIMITER: OnceLock<SenderRateLimiter> = OnceLock::new();
+    LIMITER.get_or_init(SenderRateLimiter::from_env)
+}
 
 #[derive(Serialize)]
 struct EnquiryArgs<'a> {
@@ -124,6 +245,12 @@ pub async fn receive_website_enquiry_unix(
 
     if expected_uid == 0 || !socket_path.is_absolute() || !is_hex_key64(key) {
         return unavailable();
+    }
+    if global_sender_limiter()
+        .check(sender_hash, Instant::now())
+        .is_err()
+    {
+        return coded("54000");
     }
     let connected = timeout(Duration::from_secs(2), UnixStream::connect(socket_path)).await;
     let mut stream = match connected {
@@ -565,5 +692,31 @@ mod tests {
         let payload = json!({"large":"x".repeat(MAX_REQUEST + 1)});
         let got = receive_website_enquiry(&mut client, &[b'3'; 64], "x", "y", &payload).await;
         assert_eq!(got.error.unwrap().code.as_deref(), Some("54000"));
+    }
+
+    #[test]
+    fn sender_rate_limiter_enforces_quota_refill_disabled_and_bucket_cap() {
+        let one = NonZeroU32::MIN;
+        let limiter = SenderRateLimiter::new(true, NonZeroU32::new(60).unwrap(), one);
+        let start = Instant::now();
+        assert_eq!(limiter.check("sender-a", start), Ok(()));
+        assert_eq!(limiter.check("sender-a", start), Err(1));
+        assert_eq!(limiter.check("sender-b", start), Ok(()));
+        assert_eq!(
+            limiter.check("sender-a", start + Duration::from_secs(1)),
+            Ok(())
+        );
+
+        for idx in 0..(MAX_RATE_LIMIT_BUCKETS + 32) {
+            let _ = limiter.check(
+                &format!("s-{idx}"),
+                start + Duration::from_millis(idx as u64),
+            );
+        }
+        assert!(limiter.buckets.lock().unwrap().len() <= MAX_RATE_LIMIT_BUCKETS);
+
+        let disabled = SenderRateLimiter::new(false, one, one);
+        assert_eq!(disabled.check("sender-a", start), Ok(()));
+        assert_eq!(disabled.check("sender-a", start), Ok(()));
     }
 }

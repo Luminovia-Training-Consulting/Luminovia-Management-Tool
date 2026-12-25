@@ -207,7 +207,7 @@ pub(super) async fn subscribe(db: &mut PgConnection, thread: &str) -> Result<(),
         Query::insert()
             .into_table(("private", "forum_self_subscription"))
             .columns(["thread_id", "user_id"])
-            .values_panic([uuid(thread), Func::cust("auth.uid").into()])
+            .values_panic([uuid(thread), crate::invoice_repository::builder::auth_uid()])
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );
     sqlx::query_with(sql, args).execute(db).await?;

@@ -97,6 +97,65 @@ describe('staffing', () => {
     await expect(
       changeStaffing(request, occupied, { action: 'cancel', claim, why: 'Nicht da' }, retries()),
     ).resolves.toBe(id)
+
+    const reopenable: Staffing = {
+      job: { id, status: 'archived' },
+      actor,
+      options: undefined,
+      info: {
+        ...info,
+        claims: [{ ...booking, status: 'cancelled' }],
+      },
+    }
+    const reopenRequest = vi.fn().mockResolvedValueOnce(id)
+    await expect(
+      changeStaffing(reopenRequest, reopenable, { action: 'reopen', why: 'abc' }, retries()),
+    ).rejects.toThrow()
+    expect(reopenRequest).not.toHaveBeenCalled()
+    await expect(
+      changeStaffing(reopenRequest, reopenable, { action: 'reopen', why: '  Neuer Bedarf  ' }, retries()),
+    ).resolves.toBe(id)
+    expect(reopenRequest).toHaveBeenCalledWith('manage_job_offer', {
+      p_job_id: id,
+      p_expected_version: 3,
+      p_action: 'reopen',
+      p_payload: { reason: 'Neuer Bedarf' },
+      p_request_id: expect.any(String),
+    })
+
+    const deadline = '2027-01-15T10:00:00Z'
+    reopenRequest.mockResolvedValueOnce(id).mockResolvedValueOnce(id)
+    await expect(
+      changeStaffing(
+        reopenRequest,
+        reopenable,
+        { action: 'reopen', why: 'Neue Frist gesetzt', claimDeadline: deadline },
+        retries(),
+      ),
+    ).resolves.toBe(id)
+    expect(reopenRequest).toHaveBeenLastCalledWith('manage_job_offer', {
+      p_job_id: id,
+      p_expected_version: 3,
+      p_action: 'reopen',
+      p_payload: { reason: 'Neue Frist gesetzt', claim_deadline: deadline },
+      p_request_id: expect.any(String),
+    })
+
+    await expect(
+      changeStaffing(
+        reopenRequest,
+        reopenable,
+        { action: 'reopen', why: 'Frist entfernen', claimDeadline: null },
+        retries(),
+      ),
+    ).resolves.toBe(id)
+    expect(reopenRequest).toHaveBeenLastCalledWith('manage_job_offer', {
+      p_job_id: id,
+      p_expected_version: 3,
+      p_action: 'reopen',
+      p_payload: { reason: 'Frist entfernen', claim_deadline: null },
+      p_request_id: expect.any(String),
+    })
   })
   it('allows manager cancellation of started confirmed claims and blocks without sending p_reason', async () => {
     const { blockLecturerForCompany } = await import('../app/lib/company-roster')

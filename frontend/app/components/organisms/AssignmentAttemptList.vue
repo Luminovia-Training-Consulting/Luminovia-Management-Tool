@@ -23,7 +23,7 @@ defineEmits<{
 <template>
   <section class="grid min-w-0 gap-3 border-t pt-3">
     <h4 class="font-semibold">Abgaben</h4>
-    <p v-if="!attempts.length" class="text-muted-foreground">Für diese Aufgabe liegen keine Abgaben vor.</p>
+    <p v-if="!attempts.length" class="text-muted">Für diese Aufgabe liegen keine Abgaben vor.</p>
     <div v-else class="grid gap-3">
       <AssignmentAttempt
         v-for="attempt in attempts"

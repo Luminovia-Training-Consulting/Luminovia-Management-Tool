@@ -12,8 +12,11 @@ const props = defineProps<{
   version?: number
   notice: string
   courseRunId?: string | null
+  waitlist?: { joined: boolean; can_join: boolean; available: boolean } | null
+  waitlistBusy?: boolean
+  waitlistNotice?: string
 }>()
-defineEmits<{ accept: []; retry: [] }>()
+defineEmits<{ accept: []; retry: []; 'join-waitlist': []; 'leave-waitlist': [] }>()
 const agreed = defineModel<boolean>({ required: true })
 const accent = featureAccent('blue')
 const dateFormat = getDateTimeFormatter('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
@@ -34,6 +37,10 @@ const confirmedAtLabel = computed(() => {
 const confirmedSessionCount = computed(() =>
   props.review.state === 'accepted' ? (props.review.allocation?.assignment_sessions.length ?? 0) : 0,
 )
+const showWaitlistActions = computed(() => {
+  if (props.review.state === 'accepted' || !props.waitlist) return false
+  return Boolean(props.waitlist.joined || (props.waitlist.available && props.waitlist.can_join))
+})
 </script>
 <template>
   <UCard :class="[portalCardClass({ accent: 'blue' }), 'rounded-2xl text-sm']" :ui="{ body: 'grid gap-4' }">
@@ -60,10 +67,20 @@ const confirmedSessionCount = computed(() =>
       <UBadge v-if="review.state === 'accepted'" color="success" variant="soft" class="justify-self-start">
         Bestätigt · Von Ihnen übernommen
       </UBadge>
+      <UBadge
+        v-else-if="waitlist?.joined"
+        color="info"
+        variant="soft"
+        icon="i-lucide-clock"
+        class="justify-self-start"
+      >
+        Auf der Warteliste
+      </UBadge>
     </div>
     <UAlert v-if="notice" color="info" variant="subtle" role="status" :description="notice" />
+    <UAlert v-if="waitlistNotice" color="info" variant="subtle" role="status" :description="waitlistNotice" />
     <template v-if="review.state === 'accepted'">
-      <p class="text-sm text-muted-foreground">
+      <p class="text-sm text-muted">
         Dieser Auftrag ist verbindlich für Sie bestätigt.
         <template v-if="confirmedAtLabel"> Bestätigt am {{ confirmedAtLabel }}.</template>
         <template v-if="confirmedSessionCount > 0">
@@ -114,19 +131,47 @@ const confirmedSessionCount = computed(() =>
       <UCheckbox
         v-model="agreed"
         :disabled="busy"
-        class="min-h-11 w-full rounded-xl border border-input bg-card px-3 py-2.5 text-left transition-colors hover:border-foreground/30"
+        class="min-h-11 w-full rounded-xl border border-accented bg-default px-3 py-2.5 text-left transition-colors hover:border-inverted/30"
       >
         <template #label> Ich akzeptiere die Termine und Konditionen (Version {{ version }}). </template>
       </UCheckbox>
       <UButton
         color="primary"
         variant="solid"
-        class="h-11 w-full justify-center rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+        class="h-11 w-full justify-center rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
         :disabled="busy || !agreed"
         @click="$emit('accept')"
         >{{ busy ? 'Wird geprüft …' : 'Auftrag verbindlich annehmen' }}</UButton
       >
     </template>
+    <div v-if="showWaitlistActions && waitlist" class="flex flex-wrap gap-2">
+      <UButton
+        v-if="waitlist.joined"
+        type="button"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-bell-off"
+        class="w-full justify-center rounded-full"
+        :disabled="busy || waitlistBusy"
+        :loading="waitlistBusy"
+        @click="$emit('leave-waitlist')"
+      >
+        Warteliste verlassen
+      </UButton>
+      <UButton
+        v-else
+        type="button"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-clock"
+        class="w-full justify-center rounded-full"
+        :disabled="busy || waitlistBusy"
+        :loading="waitlistBusy"
+        @click="$emit('join-waitlist')"
+      >
+        Warteliste beitreten
+      </UButton>
+    </div>
     <UButton
       v-if="notice && review.state !== 'accepted'"
       color="primary"

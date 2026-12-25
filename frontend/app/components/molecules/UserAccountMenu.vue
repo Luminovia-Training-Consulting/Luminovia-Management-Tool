@@ -15,10 +15,20 @@ const props = withDefaults(
     roleLabel?: string
     theme: Theme
     portal: boolean
+    canViewFiles?: boolean
+    canViewContracts?: boolean
     busy?: boolean
     locale?: AppLocale
   }>(),
-  { avatarUrl: null, displayName: '', email: '', roleLabel: '', locale: 'de' },
+  {
+    avatarUrl: null,
+    displayName: '',
+    email: '',
+    roleLabel: '',
+    canViewFiles: false,
+    canViewContracts: false,
+    locale: 'de',
+  },
 )
 
 const emit = defineEmits<{
@@ -35,7 +45,7 @@ const localeChoices = [
 const labels = computed(() => shellMessages[props.locale])
 const open = ref(false)
 const linkClass =
-  'flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+  'flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:min-h-10'
 
 const cleanName = computed(() => props.displayName.trim())
 const cleanEmail = computed(() => props.email.trim())
@@ -117,7 +127,7 @@ function handleSignOut() {
           </UAvatar>
           <div class="min-w-0 flex-1 space-y-0.5">
             <p class="truncate font-display text-sm font-semibold text-foreground">{{ primaryIdentity }}</p>
-            <p v-if="secondaryEmail" class="truncate text-xs text-muted-foreground">{{ secondaryEmail }}</p>
+            <p v-if="secondaryEmail" class="truncate text-xs text-muted">{{ secondaryEmail }}</p>
             <UBadge
               v-if="roleLabel"
               color="neutral"
@@ -141,6 +151,7 @@ function handleSignOut() {
               {{ labels.myProfile }}
             </RouterLink>
             <RouterLink
+              v-if="canViewFiles"
               to="/files"
               :class="linkClass"
               active-class="bg-primary/10 text-primary"
@@ -150,6 +161,7 @@ function handleSignOut() {
               {{ labels.myFiles }}
             </RouterLink>
             <RouterLink
+              v-if="canViewContracts"
               to="/profile/contracts"
               :class="linkClass"
               active-class="bg-primary/10 text-primary"
@@ -185,7 +197,7 @@ function handleSignOut() {
         </nav>
         <USeparator class="my-2" />
         <div class="grid gap-2 px-1">
-          <p class="px-2 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+          <p class="px-2 text-xs font-semibold tracking-[0.12em] text-muted uppercase">
             {{ labels.themeLabel }}
           </p>
           <ThemePicker
@@ -194,7 +206,7 @@ function handleSignOut() {
             @update:model-value="emit('update:theme', $event)"
           />
           <div class="flex items-center justify-between gap-2 px-1 pt-1">
-            <p class="px-1 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+            <p class="px-1 text-xs font-semibold tracking-[0.12em] text-muted uppercase">
               {{ labels.languageLabel }}
             </p>
             <PortalToggleGroup
@@ -203,7 +215,7 @@ function handleSignOut() {
               :items="localeChoices"
               :label="labels.languageLabel"
               class="shrink-0"
-              item-class="min-h-8 min-w-10 px-2"
+              item-class="min-h-11 min-w-11 px-2 lg:min-h-8 lg:min-w-10"
               @update:model-value="selectLocale"
             />
           </div>
@@ -213,7 +225,7 @@ function handleSignOut() {
           color="error"
           variant="ghost"
           icon="i-lucide-log-out"
-          class="min-h-10 w-full justify-start gap-2.5 rounded-xl px-3"
+          class="min-h-11 w-full justify-start gap-2.5 rounded-xl px-3 lg:min-h-10"
           :disabled="busy"
           @click="handleSignOut"
         >

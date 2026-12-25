@@ -25,10 +25,53 @@ const seenScores = new Map<string, Map<string, number>>()
 const selected = ref('')
 const pages = shallowRef<string[]>([])
 const reviews = shallowRef<string[]>([])
+const sortBy = ref<'name_asc' | 'name_desc' | 'rating_desc'>('name_asc')
+const topicFilter = ref('all')
+const lecturerTopics = shallowRef<Record<string, { id: string; label: string }[]>>({})
 const failure = ref<'unavailable' | 'denied'>()
 const unavailable = ref<'unavailable' | 'denied'>()
 const reload = ref(0)
 const refresh = ref(0)
+
+const sortItems: Array<{ label: string; value: 'name_asc' | 'name_desc' | 'rating_desc' }> = [
+  { label: 'Name (A–Z)', value: 'name_asc' },
+  { label: 'Name (Z–A)', value: 'name_desc' },
+  { label: 'Beste Bewertung', value: 'rating_desc' },
+]
+
+const topicItems = computed(() => {
+  const seen = new Map<string, string>()
+  for (const entries of Object.values(lecturerTopics.value)) {
+    for (const topic of entries) {
+      if (!seen.has(topic.id)) seen.set(topic.id, topic.label)
+    }
+  }
+  const sorted = [...seen.entries()]
+    .map(([value, label]) => ({ label, value }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'de'))
+  return [{ label: 'Alle Themen', value: 'all' }, ...sorted]
+})
+
+const ratingValues = new Map<string, number>()
+
+const displayedLecturers = computed(() => {
+  const items = list.value?.lecturers ?? []
+  const filtered =
+    topicFilter.value === 'all'
+      ? items
+      : items.filter((row) => lecturerTopics.value[row.id]?.some((topic) => topic.id === topicFilter.value))
+  return [...filtered].sort((a, b) => {
+    const nameA = a.display_name || 'Lehrkraft'
+    const nameB = b.display_name || 'Lehrkraft'
+    if (sortBy.value === 'name_desc') return nameB.localeCompare(nameA, 'de')
+    if (sortBy.value === 'rating_desc') {
+      const scoreA = ratingValues.get(a.id) ?? -1
+      const scoreB = ratingValues.get(b.id) ?? -1
+      if (scoreA !== scoreB) return scoreB - scoreA
+    }
+    return nameA.localeCompare(nameB, 'de')
+  })
+})
 
 const isModerator = computed(() =>
   props.ctx.roles.some((role) => role === 'admin' || role === 'owner' || role === 'management'),
@@ -47,6 +90,13 @@ const avgFormatter = getNumberFormatter('de-DE', {
 })
 
 function updateSummary(lecturerId: string, data: CompanyFeedback) {
+  lecturerTopics.value = {
+    ...lecturerTopics.value,
+    [lecturerId]: data.qualifications.map((topic) => ({
+      id: topic.id,
+      label: topic.label_de || topic.label_en || 'Thema',
+    })),
+  }
   let bucket = seenScores.get(lecturerId)
   if (!bucket) {
     bucket = new Map()
@@ -56,6 +106,7 @@ function updateSummary(lecturerId: string, data: CompanyFeedback) {
     bucket.set(item.id, item.score)
   }
   if (!bucket.size) {
+    ratingValues.delete(lecturerId)
     const next = { ...ratings.value }
     delete next[lecturerId]
     ratings.value = next
@@ -63,6 +114,7 @@ function updateSummary(lecturerId: string, data: CompanyFeedback) {
   }
   let total = 0
   for (const score of bucket.values()) total += score
+  ratingValues.set(lecturerId, total / bucket.size)
   ratings.value = {
     ...ratings.value,
     [lecturerId]: {
@@ -76,6 +128,7 @@ function removeScoreEntry(lecturerId: string, reviewId: string) {
   const bucket = seenScores.get(lecturerId)
   if (!bucket || !bucket.delete(reviewId)) return
   if (!bucket.size) {
+    ratingValues.delete(lecturerId)
     const next = { ...ratings.value }
     delete next[lecturerId]
     ratings.value = next
@@ -83,6 +136,7 @@ function removeScoreEntry(lecturerId: string, reviewId: string) {
   }
   let total = 0
   for (const score of bucket.values()) total += score
+  ratingValues.set(lecturerId, total / bucket.size)
   ratings.value = {
     ...ratings.value,
     [lecturerId]: {
@@ -223,7 +277,7 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
   <div v-else class="flex min-w-0 items-start gap-4 p-4">
     <div class="grid min-w-0 flex-1 gap-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="text-sm text-muted-foreground">
+        <p class="text-sm text-muted">
           Aktive Lehrkräfte mit bestätigten Qualifikationen und anonymen Bewertungen
         </p>
         <UButton
@@ -232,14 +286,48 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
           color="primary"
           variant="soft"
           icon="i-lucide-star"
-          class="min-h-9 rounded-full"
+          class="min-h-11 lg:min-h-9 rounded-full"
         >
           Meine Bewertungen
         </UButton>
       </div>
-      <AsyncState v-if="!list.lecturers.length" state="empty" />
-      <ul class="divide-y divide-hairline/80">
-        <li v-for="row in list.lecturers" :key="row.id" class="flex items-center justify-between gap-2 py-1">
+      <div v-if="list.lecturers.length" class="flex flex-wrap items-center gap-2">
+        <USelect
+          v-model="sortBy"
+          :items="sortItems"
+          value-key="value"
+          label-key="label"
+          aria-label="Lehrkräfte sortieren"
+          class="min-w-44"
+        />
+        <USelect
+          v-if="topicItems.length > 1"
+          v-model="topicFilter"
+          :items="topicItems"
+          value-key="value"
+          label-key="label"
+          aria-label="Nach Thema filtern"
+          class="min-w-48"
+        />
+        <UButton
+          v-if="topicFilter !== 'all'"
+          type="button"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          class="rounded-full"
+          @click="topicFilter = 'all'"
+        >
+          Filter zurücksetzen
+        </UButton>
+      </div>
+      <AsyncState v-if="!list.lecturers.length || !displayedLecturers.length" state="empty" />
+      <ul v-else class="divide-y divide-hairline/80">
+        <li
+          v-for="row in displayedLecturers"
+          :key="row.id"
+          class="flex items-center justify-between gap-2 py-1"
+        >
           <UButton
             class="min-w-0 flex-1 justify-start rounded-full whitespace-normal text-left wrap-anywhere"
             color="neutral"
@@ -282,14 +370,14 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
       </div>
     </div>
     <UModal
-      v-if="selected"
       :open="!!selected"
       :title="list.lecturers.find((row) => row.id === selected)?.display_name || 'Lehrkraft'"
+      description="Bewertungen, Unterrichtszeit und Detailinformationen der ausgewählten Lehrkraft."
       :ui="{ content: 'max-h-[92dvh] w-[min(46rem,calc(100%-2rem))] sm:max-w-none' }"
       @update:open="!$event && (selected = '')"
     >
       <template #body>
-        <div class="grid gap-4">
+        <div v-if="selected" class="grid gap-4">
           <div class="flex flex-wrap gap-2 border-b border-hairline/80 pb-3">
             <UBadge
               v-if="ratings[selected]"
@@ -327,9 +415,7 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
               </UBadge>
             </div>
             <h3 class="font-display font-semibold">Bewertungen</h3>
-            <p v-if="!details.reviews.length" class="text-sm text-muted-foreground">
-              Keine Bewertungen vorhanden.
-            </p>
+            <p v-if="!details.reviews.length" class="text-sm text-muted">Keine Bewertungen vorhanden.</p>
             <ul v-else class="divide-y divide-hairline/80">
               <li v-for="item in details.reviews" :key="item.id" class="grid gap-2 py-2 text-sm">
                 <div class="flex items-center justify-between gap-2">
@@ -343,7 +429,7 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
                     color="neutral"
                     variant="outline"
                     icon="i-lucide-eye-off"
-                    class="min-h-9 rounded-full"
+                    class="min-h-11 lg:min-h-9 rounded-full"
                     @click="openModeration(item, true)"
                   >
                     Ausblenden
@@ -354,7 +440,7 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
                     color="neutral"
                     variant="outline"
                     icon="i-lucide-shield-check"
-                    class="min-h-9 rounded-full"
+                    class="min-h-11 lg:min-h-9 rounded-full"
                     @click="openModeration(item, false)"
                   >
                     Wiederherstellen / Freigeben
@@ -365,7 +451,7 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
                     color="error"
                     variant="ghost"
                     icon="i-lucide-trash-2"
-                    class="min-h-9 rounded-full"
+                    class="min-h-11 lg:min-h-9 rounded-full"
                     @click="
                       deletingReview = {
                         id: item.id,
@@ -403,13 +489,14 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
       </template>
     </UModal>
     <UModal
-      v-if="moderatingReview"
       :open="!!moderatingReview"
       :title="moderationHidden ? 'Bewertung ausblenden' : 'Bewertung wiederherstellen / freigeben'"
       :description="
-        moderationHidden
-          ? `Bewertung (${moderatingReview.score} / 5) wird mit Begründung ausgeblendet.`
-          : `Bewertung (${moderatingReview.score} / 5) wird mit Begründung freigegeben.`
+        moderatingReview
+          ? moderationHidden
+            ? `Bewertung (${moderatingReview.score} / 5) wird mit Begründung ausgeblendet.`
+            : `Bewertung (${moderatingReview.score} / 5) wird mit Begründung freigegeben.`
+          : 'Bewertungsstatus mit Begründung aktualisieren.'
       "
       :dismissible="!moderationBusy"
       @update:open="!$event && closeModeration()"

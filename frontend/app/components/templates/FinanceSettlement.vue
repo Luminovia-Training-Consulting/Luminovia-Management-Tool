@@ -179,6 +179,7 @@ onMounted(() => load())
   <UModal
     :open="true"
     :title="invoice ? 'Abrechnung · ' + invoice.number : 'Neue Kundenrechnung'"
+    description="Positionen, Beträge und Abrechnungsstatus bearbeiten."
     :dismissible="!busy"
     :ui="{
       content: 'max-h-[min(92dvh,56rem)] w-[min(56rem,calc(100%-2rem))] max-w-none',

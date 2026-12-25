@@ -165,16 +165,6 @@ const budgetText = computed(() => {
     >
       Vorlage bearbeiten
     </UButton>
-    <UButton
-      v-else-if="!selected.archived_at"
-      color="neutral"
-      variant="outline"
-      class="rounded-full"
-      icon="i-lucide-calendar-plus"
-      :to="{ path: '/courses', query: { template: selected.id } }"
-    >
-      Durchführung / Termine planen
-    </UButton>
     <UDropdownMenu
       v-if="secondaryItems.length"
       :items="secondaryItems"
@@ -193,33 +183,34 @@ const budgetText = computed(() => {
       </UButton>
     </UDropdownMenu>
   </div>
+  <UAlert
+    v-if="!canPlan && !showActions"
+    color="info"
+    variant="subtle"
+    icon="i-lucide-info"
+    :description="
+      selected.archived_at
+        ? 'Diese Vorlage ist archiviert und steht nur zur Ansicht bereit.'
+        : 'Durchführungen und Termine können nur durch die Kursplanung angelegt werden. Diese Vorlage steht hier zur Ansicht bereit.'
+    "
+  />
   <dl
     v-if="selected.owner_organisation_id || budgetText"
     class="grid gap-3 rounded-xl border border-hairline/80 bg-surface-muted/40 p-4 text-sm sm:grid-cols-2"
   >
     <div class="flex items-start gap-2">
-      <UIcon
-        name="i-lucide-building-2"
-        class="mt-0.5 size-4 shrink-0 text-muted-foreground"
-        aria-hidden="true"
-      />
+      <UIcon name="i-lucide-building-2" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
       <div>
-        <dt class="font-display text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-          Eigentümer
-        </dt>
+        <dt class="font-display text-xs font-semibold tracking-[0.12em] text-muted uppercase">Eigentümer</dt>
         <dd class="font-medium wrap-anywhere">
           {{ selected.owner_organisation_id ? ownerName || 'Unternehmen' : 'Plattform' }}
         </dd>
       </div>
     </div>
     <div v-if="budgetText" class="flex items-start gap-2">
-      <UIcon
-        name="i-lucide-receipt-text"
-        class="mt-0.5 size-4 shrink-0 text-muted-foreground"
-        aria-hidden="true"
-      />
+      <UIcon name="i-lucide-receipt-text" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
       <div>
-        <dt class="font-display text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+        <dt class="font-display text-xs font-semibold tracking-[0.12em] text-muted uppercase">
           Planungsbudget
         </dt>
         <dd class="font-medium tabular-nums">{{ budgetText }}</dd>
@@ -248,7 +239,7 @@ const budgetText = computed(() => {
       :key="label"
       class="rounded-xl border border-hairline/80 bg-surface-muted/40 p-4"
     >
-      <dt class="mb-1.5 font-display text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+      <dt class="mb-1.5 font-display text-xs font-semibold tracking-[0.12em] text-muted uppercase">
         {{ label }}
       </dt>
       <dd class="leading-relaxed whitespace-pre-line wrap-anywhere">{{ value || 'Keine Angabe' }}</dd>

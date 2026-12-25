@@ -1,6 +1,6 @@
 use super::{CONFLICT, DENIED, PgConnection, Result};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Asterisk, Expr, ExprTrait, Func, LockType, Order, Query, UnionType};
+use sea_query::{Asterisk, Expr, ExprTrait, LockType, Order, Query, UnionType};
 use sqlx::postgres::PgRow;
 pub(super) enum Gate {
     Editor,
@@ -148,7 +148,7 @@ pub(super) enum Batch<'a> {
 }
 pub(super) async fn insert(db: &mut PgConnection, keys: &[String], batch: Batch<'_>) -> Result<()> {
     let mut q = Query::insert();
-    let actor = || Expr::from(Func::cust("auth.uid"));
+    let actor = || crate::invoice_repository::builder::auth_uid();
     let json = |s: String| Expr::val(s).cast_as("text").cast_as("jsonb");
     match batch {
         Batch::Heads { org } => {

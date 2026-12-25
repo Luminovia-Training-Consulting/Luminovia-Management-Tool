@@ -2,8 +2,10 @@ mod wire_read_dao;
 use super::*;
 pub(in crate::invoice_repository) use wire_read_dao::start_signatures;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "LearningProgramsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Query {
+pub(crate) struct Query {
     p_program_id: Option<String>,
     p_organisation_id: Option<String>,
     p_search: Option<String>,

@@ -66,13 +66,47 @@ impl Queue for MailNoticeQueue<'_> {
     }
 }
 
-async fn batch(queue: &mut MailNoticeQueue<'_>, vapid: &Vapid) -> Result<Counts, ()> {
+const PUSH_BATCH: usize = 20;
+const MAX_DRAIN_ROUNDS: usize = 3;
+
+impl Counts {
+    fn processed(&self) -> usize {
+        self.accepted
+            .saturating_add(self.gone)
+            .saturating_add(self.uncertain)
+            .saturating_add(self.retry)
+            .saturating_add(self.failed)
+            .saturating_add(self.suppressed) as usize
+    }
+}
+
+pub(super) async fn drain_rounds(
+    mut stopped: impl FnMut() -> bool,
+    mut round: impl AsyncFnMut() -> Result<Counts, ()>,
+) -> Result<(), ()> {
+    for _ in 0..MAX_DRAIN_ROUNDS {
+        if stopped() {
+            break;
+        }
+        let counts = round().await?;
+        if counts.rpc_errors > 0 || counts.processed() < PUSH_BATCH {
+            break;
+        }
+    }
+    Ok(())
+}
+
+async fn batch(
+    queue: &mut MailNoticeQueue<'_>,
+    vapid: &Vapid,
+    clients: &mut network::ClientPool,
+) -> Result<Counts, ()> {
     let deadline = Instant::now() + Duration::from_secs(240);
     queue.refresh_push().await.map_err(|_| ())?;
     let leases = queue.lease_push().await.map_err(|_| ())?;
     Ok(deliver(queue, leases, deadline, async |row: &Value| {
         match prepare(row, vapid) {
-            Ok((url, auth, body)) => network::transmit(url, auth, body).await,
+            Ok((url, auth, body)) => clients.transmit(url, auth, body).await,
             Err(()) => ("failed", Some("endpoint_or_keys_invalid"), None),
         }
     })
@@ -181,9 +215,10 @@ async fn execute(check: bool, watch: bool) -> Result<i32, ()> {
     use tokio::signal::unix::{SignalKind, signal};
     let mut terminate = signal(SignalKind::terminate()).map_err(|_| ())?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|_| ())?;
+    let mut clients = network::ClientPool::default();
     if !watch {
         // Finite oneshot: drain already leased rows before exiting.
-        let counts = batch(&mut queue, &vapid).await?;
+        let counts = batch(&mut queue, &vapid, &mut clients).await?;
         let mut summary = serde_json::to_value(&counts).map_err(|_| ())?;
         summary["status"] = json!("batch_complete");
         println!("{summary}");
@@ -191,32 +226,46 @@ async fn execute(check: bool, watch: bool) -> Result<i32, ()> {
             counts.failed + counts.uncertain + counts.retry + counts.rpc_errors > 0,
         ));
     }
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let signal_stop = stop.clone();
     let shutdown = async {
         tokio::select! {
             _ = terminate.recv() => {},
             _ = interrupt.recv() => {},
         }
+        signal_stop.store(true, std::sync::atomic::Ordering::Release);
     };
     tokio::pin!(shutdown);
     let mut push_seq = 0u64;
     loop {
-        if tokio::select! {
-            biased;
-            _ = &mut shutdown => true,
-            _ = std::future::ready(()) => false,
-        } {
+        if stop.load(std::sync::atomic::Ordering::Acquire)
+            || tokio::select! {
+                biased;
+                _ = &mut shutdown => true,
+                _ = std::future::ready(()) => false,
+            }
+        {
             println!("{}", json!({"status":"shutdown"}));
             return Ok(0);
         }
-        match batch(&mut queue, &vapid).await {
-            Ok(counts) => {
-                let mut summary = serde_json::to_value(&counts).map_err(|_| ())?;
+        let stopped = || stop.load(std::sync::atomic::Ordering::Acquire);
+        if drain_rounds(stopped, async || {
+            let result = batch(&mut queue, &vapid, &mut clients).await;
+            if let Ok(counts) = &result {
+                let mut summary = serde_json::to_value(counts).map_err(|_| ())?;
                 summary["status"] = json!("batch_complete");
                 println!("{summary}");
             }
-            Err(()) => {
-                eprintln!("{}", json!({"status":"rpc_unavailable"}));
-            }
+            result
+        })
+        .await
+        .is_err()
+        {
+            eprintln!("{}", json!({"status":"rpc_unavailable"}));
+        }
+        if stop.load(std::sync::atomic::Ordering::Acquire) {
+            println!("{}", json!({"status":"shutdown"}));
+            return Ok(0);
         }
         tokio::select! {
             _ = &mut shutdown => {

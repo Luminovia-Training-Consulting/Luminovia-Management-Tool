@@ -13,7 +13,7 @@ use hyper::{
     service::service_fn,
 };
 use hyper_util::rt::TokioIo;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{io, sync::Arc};
 use tokio::net::UnixStream;
 
@@ -78,7 +78,7 @@ async fn route(worker: &Worker, service: &Service, request: Request<Incoming>) -
         || uri.query().is_some_and(|q| q.len() > 8192)
         || super::http_common::invalid_transport_headers(request.headers())
     {
-        return json(400, json!({"error":"invalid_request"}));
+        return problem(400, "invalid_request");
     }
     if let Some(browser) = &service.browser {
         match uri.path() {
@@ -112,7 +112,7 @@ async fn route(worker: &Worker, service: &Service, request: Request<Incoming>) -
         }
     }
     let Some(path) = uri.path().strip_prefix(ROOT) else {
-        return json(404, json!({"error":"not_found"}));
+        return problem(404, "not_found");
     };
     match (request.method().as_str(), path) {
         ("POST", "token") => lti_token::handle(worker, base, request).await,
@@ -122,7 +122,7 @@ async fn route(worker: &Worker, service: &Service, request: Request<Incoming>) -
         ("GET" | "POST" | "PUT" | "DELETE", p) if p.starts_with("ags/") => {
             lti_ags::handle(worker, base, request).await
         }
-        _ => json(405, json!({"error":"lti_method"})),
+        _ => problem(405, "lti_method"),
     }
 }
 
@@ -132,6 +132,14 @@ pub(super) fn json(status: u16, body: Value) -> Response {
         Json(body),
     )
         .into_response()
+}
+
+pub(super) fn problem(status: u16, code: &str) -> Response {
+    luminovia_domain::problem::ApiError::from_slug(
+        StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+        code,
+    )
+    .into_response()
 }
 
 pub(super) fn token(headers: &hyper::HeaderMap) -> Option<&str> {

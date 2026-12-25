@@ -66,7 +66,7 @@ function recover() {
       <legend class="pb-2 font-semibold">
         {{ task ? `Aufgabe bearbeiten · Entwurf ${loadedVersion}` : 'Neue Aufgabe' }}
       </legend>
-      <p v-if="task?.published_version" class="text-xs text-muted-foreground">
+      <p v-if="task?.published_version" class="text-xs text-muted">
         Version {{ task.published_version }} veröffentlicht
       </p>
       <label class="grid min-w-0 gap-1"
@@ -110,14 +110,11 @@ function recover() {
           >Abbrechen</UButton
         >
       </div>
-      <p
-        v-if="task && task.published_version !== task.version && dirty"
-        class="text-xs text-muted-foreground"
-      >
+      <p v-if="task && task.published_version !== task.version && dirty" class="text-xs text-muted">
         Speichere zuerst deine Änderungen, bevor du diese Version veröffentlichst.
       </p>
     </fieldset>
-    <div v-if="stale" role="alert" class="grid gap-2 rounded-lg border border-destructive/40 p-3 text-sm">
+    <div v-if="stale" role="alert" class="grid gap-2 rounded-lg border border-error/40 p-3 text-sm">
       <p class="text-danger">
         Die Aufgabe wurde zwischenzeitlich geändert (Versionskonflikt). Bitte lade den aktuellen Stand und
         prüfe deine Eingaben.

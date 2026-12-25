@@ -23,6 +23,26 @@ export {
   commissionTreatments,
 } from '../../shared/courses/training-commercial-types'
 export { allowsSessionRates, usesManualQuantity, usesAgreedRate, physicalBases }
+export const kindNames: Record<TrainingComponent['kind'], string> = {
+  on_site: 'Vor-Ort-Pauschale',
+  travel: 'Reisepauschale',
+  mileage: 'Kilometererstattung',
+  accommodation: 'Übernachtungspauschale',
+  preparation: 'Vorbereitung',
+  examination: 'Prüfungsaufsicht',
+  assessment: 'Bewertung und Korrektur',
+  materials: 'Materialpauschale',
+  administration: 'Verwaltungsaufwand',
+  paid_travel_time: 'Bezahlte Reisezeit',
+  cancellation: 'Ausfallhonorar',
+  other: 'Anderer Vergütungsbaustein',
+}
+export const rateUnitNames: Record<Offer['rate_unit'], string> = {
+  fixed_total: 'Pauschal',
+  per_day: 'Pro Tag',
+  per_hour: 'Pro Stunde',
+  per_teaching_unit: 'Pro Unterrichtseinheit',
+}
 export const basisNames: Record<TrainingComponent['basis'], string> = {
   course: 'Kurs',
   assignment: 'Auftrag',
@@ -200,6 +220,35 @@ export function applyPreset(offer: Offer, current: TrainingPlan, preset: Commerc
     unpaid_breaks: current.unpaid_breaks,
   })
 }
+export async function readOfferCompensation(rpc: ScopedRpc, jobId: string): Promise<Offer | null> {
+  const id = z.uuid().parse(jobId)
+  const data = await rpc('training_offer_compensation', {
+    p_job_id: id,
+    p_action: 'read',
+    p_expected_version: null,
+    p_payload: null,
+  })
+  if (data === null) return null
+  return verified(data, id)
+}
+const presetListEntrySchema = trainingCommercialPresetSchema.extend({
+  updated_at: z.string().optional(),
+  archived_at: z.string().nullable().optional(),
+})
+export async function listPresets(rpc: ScopedRpc, organisationId: string): Promise<CommercialPreset[]> {
+  const orgId = z.uuid().parse(organisationId)
+  const raw = await rpc('training_commercial_presets', {
+    p_action: 'list',
+    p_organisation_id: orgId,
+    p_preset_id: null,
+    p_expected_revision: null,
+    p_payload: null,
+  })
+  const entries = z.array(presetListEntrySchema).parse(raw)
+  return entries
+    .filter((entry) => !entry.archived_at)
+    .map((entry) => trainingCommercialPresetSchema.parse(entry))
+}
 export async function savePreset(
   rpc: ScopedRpc,
   offer: Offer,
@@ -209,15 +258,22 @@ export async function savePreset(
   existing?: CommercialPreset,
 ) {
   const { configuration } = reviewed(offer, draft, review)
-  if (!name.trim() || !configuration.components.length || (existing && existing.currency !== offer.currency))
+  const trimmedName = name.trim()
+  if (
+    !trimmedName ||
+    trimmedName.length > 120 ||
+    !configuration.components.length ||
+    (existing && existing.currency !== offer.currency)
+  )
     throw new Error('preset_invalid')
-  for (const line of configuration.components) delete line.session_rates
+  const presetComponents = configuration.components.map(({ session_rates: _ignored, ...line }) => line)
+  const hasPositiveBase = Number(offer.base_rate) > 0
   const payload = {
-    configuration,
+    configuration: { unit_minutes: configuration.unit_minutes, components: presetComponents },
     currency: offer.currency,
-    name: name.trim(),
-    base_rate: offer.base_rate,
-    rate_unit: offer.rate_unit,
+    name: trimmedName,
+    base_rate: hasPositiveBase ? offer.base_rate : null,
+    rate_unit: hasPositiveBase ? offer.rate_unit : null,
   }
   const result = trainingCommercialPresetSchema.parse(
     await rpc('training_commercial_presets', {
@@ -235,4 +291,64 @@ export async function savePreset(
   )
     throw new Error('preset_receipt')
   return result
+}
+export async function archivePreset(
+  rpc: ScopedRpc,
+  organisationId: string,
+  preset: CommercialPreset,
+): Promise<CommercialPreset> {
+  const orgId = z.uuid().parse(organisationId)
+  const presetId = z.uuid().parse(preset.id)
+  const result = trainingCommercialPresetSchema.parse(
+    await rpc('training_commercial_presets', {
+      p_action: 'archive',
+      p_organisation_id: orgId,
+      p_preset_id: presetId,
+      p_expected_revision: preset.revision,
+      p_payload: null,
+    }),
+  )
+  if (result.id !== presetId || result.revision <= preset.revision) throw new Error('preset_receipt')
+  return result
+}
+export type TrainingBreakdownRow = {
+  key: string
+  label: string
+  units: string
+  customer: number
+  lecturer: number
+  platform: number
+  emphasis?: boolean
+}
+export function buildBreakdownRows(
+  projection: NonNullable<Offer['preview']>,
+  numberFormat: Intl.NumberFormat,
+): TrainingBreakdownRow[] {
+  return [
+    {
+      key: 'base',
+      label: 'Grundhonorar',
+      units: '—',
+      customer: projection.base_customer,
+      lecturer: projection.base_lecturer,
+      platform: projection.base_customer - projection.base_lecturer,
+    },
+    ...projection.components.map((line, index) => ({
+      key: `line-${index}`,
+      label: line.label || kindNames[line.kind],
+      units: `${numberFormat.format(line.units)} · ${basisNames[line.basis]}`,
+      customer: line.customer_amount,
+      lecturer: line.lecturer_amount,
+      platform: line.platform_amount,
+    })),
+    {
+      key: 'total',
+      label: 'Gesamt',
+      units: '',
+      customer: projection.customer_total,
+      lecturer: projection.lecturer_total,
+      platform: projection.platform_total,
+      emphasis: true,
+    },
+  ]
 }

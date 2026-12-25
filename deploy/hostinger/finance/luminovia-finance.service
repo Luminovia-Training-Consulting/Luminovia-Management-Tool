@@ -11,6 +11,7 @@ Type=exec
 DynamicUser=yes
 EnvironmentFile=/etc/luminovia/finance.env
 Environment=LUMINOVIA_API_BIND=127.0.0.1:18765
+Environment=PORTAL_RATE_LIMIT_TRUST_PROXY=1
 ExecStart=/opt/luminovia-portal/finance/luminovia-api
 Restart=on-failure
 RestartSec=5
@@ -31,3 +32,6 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 MemoryMax=512M
 TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

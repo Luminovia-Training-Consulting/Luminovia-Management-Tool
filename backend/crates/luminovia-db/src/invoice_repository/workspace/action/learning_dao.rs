@@ -1,7 +1,7 @@
 use super::{Change, PgConnection, Result};
 use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Order, Query};
+use sea_query::{Expr, ExprTrait, LockType, Order, Query};
 use sqlx::postgres::PgRow;
 
 pub(super) async fn acknowledge(db: &mut PgConnection, resource: &str) -> Result<()> {
@@ -13,7 +13,7 @@ pub(super) async fn acknowledge(db: &mut PgConnection, resource: &str) -> Result
         .take();
     let source = Query::select()
         .expr(uuid(resource))
-        .expr(Func::cust("auth.uid"))
+        .expr(crate::invoice_repository::builder::auth_uid())
         .and_where(Expr::exists(existing).not())
         .take();
     let (sql, args) = statement(
@@ -77,7 +77,7 @@ pub(super) async fn submit(
             .values_panic([
                 uuid(c.run),
                 Expr::val(c.expected),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(request),
                 Expr::val(answers).cast_as("text").cast_as("jsonb"),
                 Expr::val(score),
@@ -101,7 +101,7 @@ pub(super) async fn lock_resource(
         Query::select()
             .expr(text("id"))
             .expr(text("ownership_kind"))
-            .expr(Expr::col("created_by").eq(Func::cust("auth.uid")))
+            .expr(Expr::col("created_by").eq(crate::invoice_repository::builder::auth_uid()))
             .expr(Expr::col("removed_at").is_not_null())
             .from(("private", "ws_lock_resource"))
             .and_where(Expr::col("audience").eq(audience))
@@ -179,7 +179,7 @@ pub(super) async fn record_grade(
                 Expr::val(grade.percent),
                 Expr::val(grade.label.map(str::to_owned)),
                 Expr::val(grade.reason.map(str::to_owned)),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;

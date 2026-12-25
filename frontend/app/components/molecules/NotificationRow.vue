@@ -20,14 +20,14 @@ const labels = {
       :name="item.read_at ? 'i-lucide-mail-open' : 'i-lucide-mail'"
       aria-hidden="true"
       class="mt-1 size-4 shrink-0"
-      :class="item.read_at ? 'text-muted-foreground' : 'text-primary'"
+      :class="item.read_at ? 'text-muted' : 'text-primary'"
     />
     <div class="min-w-0 flex-1 space-y-2 wrap-anywhere">
       <p class="text-sm" :class="{ 'font-semibold': !item.read_at }">
         {{ item.title || 'Benachrichtigung' }}
       </p>
       <p v-if="item.removal_reason" class="text-sm">{{ item.removal_reason }}</p>
-      <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
         <time :datetime="item.created_at" class="tabular-nums">{{ time }}</time>
         <span v-if="item.read_at">Gelesen</span>
         <UBadge v-else color="primary" variant="soft">Ungelesen</UBadge>
@@ -45,19 +45,23 @@ const labels = {
             @click="appeal = true"
             >Einspruch einlegen</UButton
           >
-          <form
+          <UForm
             v-else
+            :state="{ reason }"
+            :loading-auto="false"
             class="grid gap-2 text-sm"
-            @submit.prevent="$emit('action', { action: 'appeal', id: item.id, reason })"
+            @submit="$emit('action', { action: 'appeal', id: item.id, reason })"
           >
-            <label class="grid gap-1 text-sm font-medium"
-              >Einspruch begründen<UTextarea
+            <UFormField label="Einspruch begründen" required>
+              <UTextarea
                 v-model="reason"
                 minlength="5"
                 maxlength="1000"
                 required
                 :disabled="busy"
-            /></label>
+                class="w-full"
+              />
+            </UFormField>
             <div class="flex flex-wrap gap-2">
               <UButton
                 type="submit"
@@ -79,7 +83,7 @@ const labels = {
                 >Abbrechen</UButton
               >
             </div>
-          </form>
+          </UForm>
         </template></template
       >
       <div class="flex flex-wrap gap-2">

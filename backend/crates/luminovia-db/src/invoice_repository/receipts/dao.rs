@@ -2,7 +2,7 @@ use crate::invoice_repository::{
     MAX_PAYMENTS,
     builder::{statement, text, uuid},
 };
-use sea_query::{Expr, ExprTrait, Func, Order, Query};
+use sea_query::{Expr, ExprTrait, Order, Query};
 use sqlx::PgConnection;
 pub(super) async fn managers(
     db: &mut PgConnection,
@@ -13,7 +13,7 @@ pub(super) async fn managers(
         .from(("private", "receipt_managers"))
         .take();
     if !self_allowed {
-        q.and_where(Expr::col("id").ne(Func::cust("auth.uid")));
+        q.and_where(Expr::col("id").ne(crate::invoice_repository::builder::auth_uid()));
     }
     let (sql, args) = statement(q.order_by("id", Order::Asc).limit(MAX_PAYMENTS as u64 + 1));
     sqlx::query_scalar_with(sql, args).fetch_all(db).await

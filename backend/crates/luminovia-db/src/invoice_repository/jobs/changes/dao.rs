@@ -339,7 +339,7 @@ pub(super) async fn saved(
             ])
             .values_panic([
                 uuid(key),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::Constant("saved".into()),
                 Expr::val(version),
                 Expr::val(snapshot).cast_as("text").cast_as("jsonb"),

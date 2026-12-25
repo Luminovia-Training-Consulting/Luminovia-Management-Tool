@@ -41,7 +41,7 @@ const place = computed(() =>
         >
       </span>
       <span class="grid min-w-0 gap-1.5">
-        <span v-if="jobCustomer(job)" class="text-xs font-semibold text-muted-foreground wrap-anywhere">{{
+        <span v-if="jobCustomer(job)" class="text-xs font-semibold text-muted wrap-anywhere">{{
           jobCustomer(job)
         }}</span>
         <span class="flex items-start gap-3">
@@ -51,17 +51,17 @@ const place = computed(() =>
           >
           <UIcon
             name="i-lucide-arrow-up-right"
-            class="mt-1 size-5 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
+            class="mt-1 size-5 shrink-0 text-muted transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
             aria-hidden="true"
           />
         </span>
         <span
           v-if="job.description && !job.dispatch_only"
-          class="line-clamp-2 text-sm text-muted-foreground wrap-anywhere"
+          class="line-clamp-2 text-sm text-muted wrap-anywhere"
           >{{ job.description }}</span
         >
       </span>
-      <span class="grid gap-1.5 text-sm text-muted-foreground">
+      <span class="grid gap-1.5 text-sm text-muted">
         <span class="inline-flex items-center gap-2">
           <UIcon
             name="i-lucide-calendar-days"
@@ -86,7 +86,7 @@ const place = computed(() =>
             class="font-display text-2xl font-bold tracking-tight text-foreground tabular-nums"
             >{{ fee }}</span
           >
-          <span class="text-xs text-muted-foreground">
+          <span class="text-xs text-muted">
             <template v-if="fee">Dozierendenhonorar · </template>{{ job.session_count }}
             {{ job.session_count === 1 ? 'Termin' : 'Termine' }}
           </span>

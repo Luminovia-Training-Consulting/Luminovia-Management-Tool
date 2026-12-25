@@ -23,8 +23,13 @@ const DOWNLOAD: &str = "/rest/v1/rpc/organisation_contract_download";
 const MONTHLY: &str = "/rest/v1/rpc/company_monthly_accepted_spending";
 pub const HANDOVER_ROUTES: &[&str] = &[REASSIGN, DOWNLOAD, MONTHLY];
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ReassignOrganisationContactInput")
+)]
 #[serde(deny_unknown_fields)]
-struct Transfer {
+pub(crate) struct Transfer {
     p_plan_id: String,
     #[serde(deserialize_with = "Option::deserialize")]
     p_replacement_id: Option<String>,

@@ -436,7 +436,7 @@ mod fence {
                 "deletion_review_plan",
                 r#""d"."kind" = 'account'"#,
                 r#""d"."target_id" = "p"."id""#,
-                r#""d"."actor_id" = auth.uid()"#,
+                r#""d"."actor_id" = (SELECT auth.uid())"#,
                 "'blockers'",
                 r#"FROM "private"."deletion_operations" AS "o""#,
                 r#"NOT "p"."active""#,

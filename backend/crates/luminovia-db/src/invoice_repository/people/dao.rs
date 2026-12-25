@@ -56,7 +56,7 @@ pub(super) async fn rate(
                     Expr::val(stars),
                     Expr::val(comment),
                     uuid(person),
-                    Func::cust("auth.uid").into(),
+                    crate::invoice_repository::builder::auth_uid(),
                 ]),
         )
     };

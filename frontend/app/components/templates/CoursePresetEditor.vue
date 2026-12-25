@@ -94,7 +94,6 @@ async function submit() {
 <template>
   <UButton color="neutral" variant="outline" @click="open = true">Firmenvorgaben für Kurse</UButton>
   <UModal
-    v-if="open"
     :open="open"
     title="Firmenvorgaben"
     description="Vorgaben lassen sich bei der Kursplanung übernehmen. Bereits geplante Kurse behalten ihre Einstellungen."
@@ -105,7 +104,7 @@ async function submit() {
     @update:open="open = $event"
   >
     <template #body>
-      <div class="grid gap-3 text-sm">
+      <div v-if="open" class="grid gap-3 text-sm">
         <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
         <AsyncState v-if="!value" :state="status" @retry="reload" />
         <template v-else-if="edit === undefined">

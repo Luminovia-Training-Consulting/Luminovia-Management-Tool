@@ -49,7 +49,7 @@ pub(super) async fn withdrawal(
             .values_panic([
                 uuid(key),
                 uuid(topic),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val("deselect"),
                 Expr::val(version),
                 Expr::val(proof).cast_as("text").cast_as("uuid"),

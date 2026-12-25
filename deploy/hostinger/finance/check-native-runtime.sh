@@ -4,7 +4,6 @@ set -uo pipefail
 export LC_ALL=C
 failures=0
 warnings=0
-coordinated=no
 
 record() {
     local state=$1
@@ -23,7 +22,7 @@ unit_data() {
 # oneshots may be idle. Static units can be pulled in by other units.
 unit() {
     local name=$1 scope=$2 kind=$3 data key value load=- enabled=- active=- sub=- result=- condition=-
-    local state=OK boot=
+    local state=OK
     included=required
     if ! data=$(unit_data "$name") && [[ $data != *LoadState=not-found* ]]; then
         record FAIL "$name systemd-query"
@@ -53,14 +52,7 @@ unit() {
             [[ $active =~ ^(inactive|activating|active|deactivating)$ && $condition != no ]] || state=FAIL
         else
             [[ $active == active && $condition != no ]] || state=FAIL
-            if [[ $kind == coordinator ]]; then
-                [[ $enabled == enabled && ( $sub == running || $sub == exited ) && $result == success ]] || state=FAIL
-                [[ $state != OK ]] || coordinated=yes
-            elif [[ $enabled == disabled && $coordinated == yes && $name == luminovia-* && $kind != timer ]]; then
-                boot=' boot=runtime-start'
-            else
-                [[ $enabled =~ ^(enabled|static|generated|indirect)$ ]] || state=FAIL
-            fi
+            [[ $enabled =~ ^(enabled|static|generated|indirect)$ ]] || state=FAIL
             case $kind in
                 timer) [[ $sub == waiting || $sub == running ]] || state=FAIL ;;
                 socket) [[ $sub == listening || $sub == running ]] || state=FAIL ;;
@@ -68,7 +60,7 @@ unit() {
             esac
         fi
     fi
-    record "$state" "$name scope=$scope load=$load unit-file=$enabled active=$active/$sub result=$result$boot"
+    record "$state" "$name scope=$scope load=$load unit-file=$enabled active=$active/$sub result=$result"
 }
 
 # Do not connect to a systemd socket. A connect could start its service.
@@ -139,7 +131,6 @@ scanner() {
 
 inventory() {
     local worker dir name
-    unit luminovia-runtime-start.service optional coordinator
     unit luminovia-finance.service required service
     for worker in entry files identity integration launch mail platform webhook removal; do
         unit "luminovia-worker@$worker.service" required service
@@ -161,15 +152,11 @@ inventory() {
     proxy lti learning-lti edge/launch required
     proxy integration company-integration edge/integration required
     proxy website website-enquiry website-enquiry optional
-    unit luminovia-db-proxy.socket optional socket
-    if [[ $included == required ]]; then
-        socket_check /run/luminovia-postgres/socket/.s.PGSQL.5432
-    elif [[ -S /run/luminovia-postgres/socket/.s.PGSQL.5432 ]]; then
+    if [[ -S /run/luminovia-postgres/socket/.s.PGSQL.5432 ]]; then
         record OK 'PostgreSQL direct socket present'
     else
         record FAIL 'PostgreSQL socket missing'
     fi
-    unit luminovia-db-proxy.service "$included" socket-target
     for name in notices push; do unit "luminovia-$name.service" optional service; done
     for name in maintenance alerts publication auth-events deployment-monitor update; do
         timer "$name" optional
@@ -230,13 +217,11 @@ self_test() {
     fixture=$'LoadState=loaded\nUnitFileState=disabled\nActiveState=active\nSubState=listening'
     unit luminovia-login-proxy.socket required socket
     [[ $failures == 7 ]] || return 1
-    fixture=$'LoadState=loaded\nUnitFileState=enabled\nActiveState=active\nSubState=exited\nResult=success'
-    unit luminovia-runtime-start.service optional coordinator
-    fixture=$'LoadState=loaded\nUnitFileState=disabled\nActiveState=active\nSubState=listening'
+    fixture=$'LoadState=loaded\nUnitFileState=enabled\nActiveState=active\nSubState=listening'
     unit luminovia-login-proxy.socket required socket
     fixture=$'LoadState=loaded\nUnitFileState=static\nActiveState=inactive\nSubState=dead\nResult=success\nConditionResult=no'
     unit luminovia-login-proxy.service required socket-target
-    fixture=$'LoadState=loaded\nUnitFileState=disabled\nActiveState=active\nSubState=running'
+    fixture=$'LoadState=loaded\nUnitFileState=enabled\nActiveState=active\nSubState=running'
     unit luminovia-worker@entry.service required service
     [[ $failures == 7 ]] || return 1
     fixture=$'LoadState=loaded\nUnitFileState=disabled\nActiveState=inactive\nSubState=dead'

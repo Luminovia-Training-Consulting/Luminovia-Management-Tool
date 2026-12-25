@@ -4,7 +4,7 @@ use super::{
     activity_dao::{business, business_write, wire},
     builder::{statement, text, uuid, uuid_set},
 };
-use sea_query::{Expr, ExprTrait, Func, LockType, Order, Query, UnionType, WithQuery};
+use sea_query::{Expr, ExprTrait, LockType, Order, Query, UnionType, WithQuery};
 use sqlx::{PgConnection, postgres::PgRow};
 use std::sync::LazyLock;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -161,7 +161,7 @@ pub(super) async fn record(
             .into_table(("private", "swap_write_receipts"))
             .columns(["actor_id", "request_id", "payload", "result"])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(key),
                 json(payload),
                 json(result),
@@ -281,7 +281,7 @@ fn create_query(
         ])
         .values_panic([
             uuid(claim),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::val(reason.to_owned()),
             Expr::val(mode.to_owned()),
             Expr::val(invited).cast_as("text[]").cast_as("uuid[]"),

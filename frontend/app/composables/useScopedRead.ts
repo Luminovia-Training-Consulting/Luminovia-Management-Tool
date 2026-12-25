@@ -1,8 +1,9 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
 import { usePortalAuth } from './usePortalAuth'
+import { usePortalQuery } from './usePortalQuery'
 import {
   DEFAULT_QUERY_GC_MS,
+  DEFAULT_QUERY_STALE_MS,
   SWR_STALE_WINDOW_MS,
   peekPortalQuery,
   portalQueryClient,
@@ -48,7 +49,7 @@ export function useScopedRead<T>(
   const refreshError = ref(false)
   const revision = ref(0)
   const readerId = resolveReaderId(read, options?.cacheKey)
-  const ttlMs = options?.ttlMs ?? (refreshMs > 0 ? Math.min(refreshMs, 30_000) : 30_000)
+  const ttlMs = options?.ttlMs ?? (refreshMs > 0 ? refreshMs : DEFAULT_QUERY_STALE_MS)
   const gcTime = Math.max(ttlMs + SWR_STALE_WINDOW_MS, DEFAULT_QUERY_GC_MS)
 
   const userId = computed(() => session.value?.user.id ?? '')
@@ -59,25 +60,25 @@ export function useScopedRead<T>(
   )
   const enabled = computed(() => Boolean(request.value && userId.value && targetKey.value))
 
-  // Mount-time observer wired to the explicit singleton QueryClient so Vitest tests work without VueQueryPlugin.
-  const query = useQuery<T>(
-    {
-      queryKey,
-      enabled: false,
-      staleTime: ttlMs,
-      gcTime,
-      retry: false,
-      queryFn: ({ signal }) => {
-        const rpc = request.value
-        const target = targetKey.value
-        if (!rpc || !target) {
-          return Promise.reject(new DOMException('Unavailable', 'AbortError'))
-        }
-        return withReadRetry(() => read(rpc, target, signal), { signal })
-      },
+  // Consolidate onto usePortalQuery so invalidations refetch active observers in place
+  // and standalone Vitest tests work without VueQueryPlugin.
+  const query = usePortalQuery<T>({
+    key: () => [`sr:${readerId}`, targetKey.value],
+    enabled,
+    staleTime: ttlMs,
+    gcTime,
+    retry: false,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+    queryFn: (signal) => {
+      const rpc = request.value
+      const target = targetKey.value
+      if (!rpc || !target) {
+        return Promise.reject(new DOMException('Unavailable', 'AbortError'))
+      }
+      return withReadRetry(() => read(rpc, target, signal), { signal })
     },
-    portalQueryClient,
-  )
+  })
 
   const value = computed<T | undefined>({
     get: () => internalValue.value,
@@ -95,6 +96,8 @@ export function useScopedRead<T>(
   let previousKeyText = ''
   let previousRevision = 0
   let previousRpc: ScopedRpc | undefined
+  let activeSchedule: (() => void) | undefined
+  let activeHandleError: ((error: unknown, forceFresh: boolean) => void) | undefined
 
   watch(
     [request, targetKey, userId, permKey, revision],
@@ -110,6 +113,8 @@ export function useScopedRead<T>(
 
       const isOffline = typeof navigator !== 'undefined' && !navigator.onLine
       if (!rpc || !uid || !target) {
+        activeSchedule = undefined
+        activeHandleError = undefined
         if (!rpc && isOffline && uid && target) {
           if (previousUserId && previousUserId !== uid) {
             internalValue.value = undefined
@@ -147,75 +152,94 @@ export function useScopedRead<T>(
       } else if (!sameEntry || !explicitReload) {
         internalValue.value = undefined
         state.value = 'loading'
+      } else if (internalValue.value === undefined) {
+        state.value = 'loading'
       }
 
       let active = true
       let pending = false
+      let denied = false
       let timer: ReturnType<typeof setTimeout> | undefined
-      const controller = new AbortController()
 
       function scheduleNext() {
-        if (!refreshMs || document.hidden || (typeof navigator !== 'undefined' && !navigator.onLine)) return
+        if (
+          !active ||
+          !refreshMs ||
+          denied ||
+          document.hidden ||
+          (typeof navigator !== 'undefined' && !navigator.onLine)
+        )
+          return
+        if (timer) clearTimeout(timer)
         const base = ttlMs > 0 && refreshMs <= ttlMs ? ttlMs + 1_000 : refreshMs
         const jitter = Math.floor(Math.random() * Math.min(5_000, Math.max(250, base * 0.1)))
         timer = setTimeout(() => void load(false), base + jitter)
       }
 
+      function handleError(error: unknown, forceFresh: boolean) {
+        if (!active) return
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          refreshError.value = internalValue.value !== undefined
+          state.value = internalValue.value === undefined ? 'unavailable' : 'loading'
+        } else if (accessDenied(error)) {
+          denied = true
+          if (timer) clearTimeout(timer)
+          removePortalQuery(currentKey)
+          internalValue.value = undefined
+          refreshError.value = false
+          state.value = 'denied'
+        } else if (internalValue.value === undefined) {
+          state.value = 'unavailable'
+        } else {
+          refreshError.value = forceFresh
+          scheduleNext()
+        }
+      }
+
       async function load(forceFresh = false) {
         if (!active || !rpc || pending) return
         if (timer) clearTimeout(timer)
+        const existingState = portalQueryClient.getQueryState<T>(currentKey)
+        const age =
+          existingState && existingState.dataUpdatedAt > 0
+            ? Date.now() - existingState.dataUpdatedAt
+            : Infinity
+        if (!forceFresh && existingState?.data !== undefined && !existingState.isInvalidated && age < ttlMs) {
+          internalValue.value = existingState.data
+          state.value = 'loading'
+          refreshError.value = false
+          scheduleNext()
+          return
+        }
+        if (!forceFresh && existingState?.fetchStatus === 'fetching') return
         pending = true
+        denied = false
         try {
           if (forceFresh) {
             removePortalQuery(currentKey)
           }
-          const existingState = portalQueryClient.getQueryState<T>(currentKey)
-          const age =
-            existingState && existingState.dataUpdatedAt > 0
-              ? Date.now() - existingState.dataUpdatedAt
-              : Infinity
-          if (!forceFresh && existingState?.data !== undefined && age < ttlMs) {
-            internalValue.value = existingState.data
-            state.value = 'loading'
-            refreshError.value = false
-            scheduleNext()
+          const result = await query.refetch()
+          if (!active) return
+          if (result.isError) {
+            handleError(result.error, forceFresh)
             return
           }
-          const record = await portalQueryClient.fetchQuery<T>({
-            queryKey: currentKey,
-            staleTime: forceFresh ? 0 : ttlMs,
-            gcTime,
-            retry: false,
-            queryFn: async ({ signal }) => {
-              const combined = AbortSignal.any([signal, controller.signal])
-              return withReadRetry(() => read(rpc, target, combined), { signal: combined })
-            },
-          })
-          if (!active || controller.signal.aborted) return
-          internalValue.value = record
-          state.value = 'loading'
-          refreshError.value = false
+          if (result.data !== undefined) {
+            internalValue.value = result.data
+            state.value = 'loading'
+            refreshError.value = false
+          }
           scheduleNext()
         } catch (error) {
-          if (!active || controller.signal.aborted) return
-          if (typeof navigator !== 'undefined' && !navigator.onLine) {
-            refreshError.value = internalValue.value !== undefined
-            state.value = internalValue.value === undefined ? 'unavailable' : 'loading'
-          } else if (accessDenied(error)) {
-            removePortalQuery(currentKey)
-            internalValue.value = undefined
-            refreshError.value = false
-            state.value = 'denied'
-          } else if (internalValue.value === undefined) {
-            state.value = 'unavailable'
-          } else {
-            refreshError.value = forceFresh
-            scheduleNext()
-          }
+          if (!active) return
+          handleError(error, forceFresh)
         } finally {
           pending = false
         }
       }
+
+      activeSchedule = scheduleNext
+      activeHandleError = handleError
 
       function visibility() {
         if (timer) clearTimeout(timer)
@@ -236,22 +260,49 @@ export function useScopedRead<T>(
       if (typeof window !== 'undefined') window.addEventListener('online', online)
       cleanup(() => {
         active = false
-        controller.abort()
+        if (activeSchedule === scheduleNext) activeSchedule = undefined
+        if (activeHandleError === handleError) activeHandleError = undefined
         if (timer) clearTimeout(timer)
         if (refreshMs) document.removeEventListener('visibilitychange', visibility)
         if (typeof window !== 'undefined') window.removeEventListener('online', online)
       })
-      void load(explicitReload)
+
+      if (explicitReload) {
+        void load(true)
+      } else {
+        const existingState = portalQueryClient.getQueryState<T>(currentKey)
+        const age =
+          existingState && existingState.dataUpdatedAt > 0
+            ? Date.now() - existingState.dataUpdatedAt
+            : Infinity
+        if (existingState?.data !== undefined && !existingState.isInvalidated && age < ttlMs) {
+          internalValue.value = existingState.data
+          state.value = 'loading'
+          refreshError.value = false
+          scheduleNext()
+        }
+      }
     },
     { immediate: true, flush: 'sync' },
   )
 
-  // Keep reactive cache invalidations mirrored back when active observers refresh this entry.
+  // Mirror reactive cache updates, invalidation refetches, and errors back into writable refs.
   watch(
-    query.data,
-    (next) => {
-      if (enabled.value && next !== undefined && next !== internalValue.value) {
-        internalValue.value = next
+    [query.data, query.isError, query.error, query.fetchStatus, query.dataUpdatedAt],
+    ([nextData, isError, err, fetchStatus]) => {
+      if (!enabled.value) return
+      if (fetchStatus === 'fetching') return
+      if (isError) {
+        activeHandleError?.(err, false)
+        return
+      }
+      if (nextData !== undefined) {
+        if (nextData !== internalValue.value) {
+          internalValue.value = nextData
+        }
+        state.value = 'loading'
+        refreshError.value = false
+        activeSchedule?.()
       }
     },
     { flush: 'sync' },

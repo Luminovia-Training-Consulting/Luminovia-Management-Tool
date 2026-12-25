@@ -18,7 +18,7 @@ function pick(file: File) {
       :disabled="disabled"
       @select="pick"
     />
-    <p class="text-xs text-muted-foreground">PDF, Bild, Text oder Office-Datei bis 100 MiB</p>
+    <p class="text-xs text-muted">PDF, Bild, Text oder Office-Datei bis 100 MiB</p>
     <div v-if="selection && !notice" class="flex flex-wrap items-center gap-2">
       <span class="min-w-0 flex-1 wrap-anywhere">{{ selection.file.name }}</span>
       <UButton

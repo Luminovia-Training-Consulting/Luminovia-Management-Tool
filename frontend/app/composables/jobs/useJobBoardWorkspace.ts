@@ -418,8 +418,11 @@ export function useJobBoardWorkspace() {
         previousValues[6] === targeted.value
       const keepStaleRows = sameScope && rows.value.length > 0
       scope = undefined
-      requests.value = decision = undefined
+      decision = undefined
       decisionFailed.value = false
+      if (!sameScope) {
+        requests.value = undefined
+      }
       if (!keepStaleRows) {
         rows.value = []
         lecturersByJob.value = new Map()
@@ -622,6 +625,15 @@ export function useJobBoardWorkspace() {
       if (ctx.signal.aborted) return
       invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
       feedback.value = approve ? 'Rückgabe genehmigt.' : 'Rückgabe abgelehnt.'
+      decision = undefined
+      if (requests.value) {
+        try {
+          const refreshed = await pendingWithdrawals(ctx)
+          if (!ctx.signal.aborted && requests.value) requests.value = refreshed
+        } catch {
+          // Keep existing modal visible; user can hit reload inside JobWithdrawals.
+        }
+      }
       reload.value++
     } catch {
       if (!ctx.signal.aborted) decisionFailed.value = true

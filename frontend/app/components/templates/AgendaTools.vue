@@ -89,9 +89,7 @@ const zoneItems = zones.map((name) => ({ label: name, value: name }))
             label-key="label"
             class="w-full"
         /></label>
-        <p class="text-xs text-muted-foreground">
-          Ändert nur diese Ansicht. Gespeicherte Zeiten bleiben unverändert.
-        </p>
+        <p class="text-xs text-muted">Ändert nur diese Ansicht. Gespeicherte Zeiten bleiben unverändert.</p>
         <template v-for="(label, key) in labels" :key="key">
           <UButton
             v-if="key !== 'events' || permissions.includes('courses.manage')"

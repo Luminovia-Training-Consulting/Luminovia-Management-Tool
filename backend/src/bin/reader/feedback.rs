@@ -526,7 +526,7 @@ fn feedback_keeps_topics_visible_by_default_and_masks_review_identity() {
         let (_, gate) = prefix
             .rsplit_once("CASE WHEN ")
             .expect("conditional disclosure");
-        assert!(gate.starts_with(r#"("v"."reviewer_id" = auth.uid() OR EXISTS("#));
+        assert!(gate.starts_with(r#"("v"."reviewer_id" = (SELECT auth.uid()) OR EXISTS("#));
         assert!(gate.ends_with(
             r#"FROM "private"."reader_grants" WHERE "permission" = 'reviews.manage'))"#
         ));

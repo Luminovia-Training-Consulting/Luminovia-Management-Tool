@@ -1,8 +1,13 @@
 use super::edit::*;
 use super::*;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SetLearningProgramPrerequisiteInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Rule {
+pub(crate) struct Rule {
     p_program_id: String,
     p_position: i32,
     p_mode: String,
@@ -10,15 +15,25 @@ pub(super) struct Rule {
     p_expected_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ConfigureLearningProgramCurriculumInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Curriculum {
+pub(crate) struct Curriculum {
     p_program_id: String,
     p_curriculum: Value,
     p_expected_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SetLearningProgramPathExceptionInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Exception {
+pub(crate) struct Exception {
     p_program_id: String,
     p_participant_id: String,
     p_position: i32,

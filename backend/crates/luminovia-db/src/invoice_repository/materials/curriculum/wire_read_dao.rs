@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::{PgConnection, Row};
 
 fn json(value: &str) -> Expr {
@@ -19,7 +19,7 @@ fn optional_uuid(value: Option<&str>) -> Expr {
 }
 
 fn actor() -> Expr {
-    Func::cust("auth.uid").into()
+    crate::invoice_repository::builder::auth_uid()
 }
 
 pub(super) async fn published(db: &mut PgConnection) -> Result<Option<i32>, sqlx::Error> {

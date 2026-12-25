@@ -4,7 +4,7 @@ use crate::invoice_repository::{
     builder::{statement, uuid},
     period::write_time,
 };
-use sea_query::{Expr, ExprTrait, Func, Query, WithQuery};
+use sea_query::{Expr, ExprTrait, Query, WithQuery};
 use sqlx::{Error, PgConnection};
 use std::sync::LazyLock;
 
@@ -14,7 +14,7 @@ fn create_statement(key: &str) -> WithQuery {
         .columns(["id", "owner_id", "current_version"])
         .values_panic([
             uuid(key),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::Constant(1.into()),
         ])
         .returning(Query::returning().expr(Expr::Constant(1.into())))
@@ -61,7 +61,7 @@ impl Revision<'_> {
                 uuid(self.category),
                 Expr::val(self.content).cast_as("text").cast_as("jsonb"),
                 Expr::val(self.plain),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(self.published),
             ])
             .returning(Query::returning().columns(["id"]))

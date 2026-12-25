@@ -38,8 +38,7 @@ const variantStyles: Record<ButtonVariant, NuxtButtonStyle> = {
   brand: {
     color: 'primary',
     variant: 'solid',
-    class:
-      'bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110',
+    class: 'btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110',
   },
 }
 

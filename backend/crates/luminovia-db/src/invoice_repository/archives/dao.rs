@@ -65,7 +65,7 @@ pub(super) async fn save(
                 "source_exported_at",
             ])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(room),
                 uuid(request),
                 Expr::val(hash),

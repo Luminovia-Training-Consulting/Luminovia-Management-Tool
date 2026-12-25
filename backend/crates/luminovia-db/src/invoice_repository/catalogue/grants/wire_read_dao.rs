@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder;
-use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, Query, SelectStatement};
 use sqlx::{Error, PgConnection};
 
 fn permission_query() -> SelectStatement {
@@ -92,7 +92,7 @@ pub(super) async fn create_link(
         ])
         .values_panic([
             builder::uuid(org),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             builder::uuid(&request),
             Expr::val(code.to_owned()),
             builder::uuid(user),

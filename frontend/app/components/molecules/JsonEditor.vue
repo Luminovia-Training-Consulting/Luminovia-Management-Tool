@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, useId } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 
-const id = useId()
 defineProps<{ label: string; hint: string; disabled?: boolean; busy?: boolean }>()
 const value = defineModel<string>({ required: true })
 defineEmits<{ select: [file: File]; check: []; save: [] }>()
@@ -39,27 +38,25 @@ async function copyJson() {
 </script>
 <template>
   <div class="grid min-w-0 gap-3">
-    <div class="grid gap-1">
-      <label class="text-sm font-semibold" :for="id">{{ label }}</label>
-      <p :id="id + '-hint'" class="text-sm text-muted-foreground">{{ hint }}</p>
-    </div>
-    <PortalFilePicker
-      label="JSON-Datei auswählen"
-      accept=".json,application/json"
-      :disabled="disabled"
-      @select="$emit('select', $event)"
-    />
-    <UTextarea
-      :id="id"
-      v-model="value"
-      :aria-describedby="id + '-hint'"
-      class="w-full"
-      :ui="{ base: 'min-h-72 font-mono text-sm leading-relaxed' }"
-      :spellcheck="false"
-      autocapitalize="off"
-      autocomplete="off"
-      :disabled="disabled"
-    />
+    <UFormField :label="label" :description="hint" class="min-w-0" :ui="{ label: 'text-sm font-semibold' }">
+      <div class="grid min-w-0 gap-3 pt-1">
+        <PortalFilePicker
+          label="JSON-Datei auswählen"
+          accept=".json,application/json"
+          :disabled="disabled"
+          @select="$emit('select', $event)"
+        />
+        <UTextarea
+          v-model="value"
+          class="w-full"
+          :ui="{ base: 'min-h-72 font-mono text-sm leading-relaxed' }"
+          :spellcheck="false"
+          autocapitalize="off"
+          autocomplete="off"
+          :disabled="disabled"
+        />
+      </div>
+    </UFormField>
     <UAlert v-if="formatError" color="error" variant="soft" role="alert" :title="formatError" />
     <div class="flex flex-wrap gap-2">
       <UButton

@@ -241,7 +241,7 @@ function onLocaleChange(value: unknown) {
 
       <div v-else class="min-h-48 rounded-xl border border-hairline bg-surface-muted/30 p-4 text-sm">
         <ForumDocument v-if="previewDoc?.content?.length" :node="previewDoc" />
-        <p v-else class="text-muted-foreground">Noch kein Inhalt für die Vorschau vorhanden.</p>
+        <p v-else class="text-muted">Noch kein Inhalt für die Vorschau vorhanden.</p>
       </div>
 
       <div class="flex flex-wrap items-center justify-end gap-2 border-t border-hairline/80 pt-3">
@@ -332,7 +332,7 @@ function onLocaleChange(value: unknown) {
             :disabled="busy || uploading"
             @select="emit('upload-attachment', $event)"
           />
-          <p v-if="uploading" role="status" class="text-xs text-muted-foreground">
+          <p v-if="uploading" role="status" class="text-xs text-muted">
             Datei wird hochgeladen und geprüft …
           </p>
         </div>
@@ -342,21 +342,25 @@ function onLocaleChange(value: unknown) {
         <div class="space-y-2">
           <p class="text-sm font-medium">Verknüpfte Kursvorlagen ({{ templates.length }})</p>
           <ul v-if="templates.length" class="flex flex-wrap gap-2">
-            <li
-              v-for="tpl in templates"
-              :key="tpl.template_id"
-              class="inline-flex items-center gap-1 rounded-full border border-hairline px-2.5 py-1 text-xs"
-            >
-              <span>{{ tpl.title }}</span>
-              <UButton
+            <li v-for="tpl in templates" :key="tpl.template_id" class="inline-flex">
+              <UBadge
                 color="neutral"
-                variant="ghost"
-                size="xs"
-                icon="i-lucide-x"
-                aria-label="Verknüpfung entfernen"
-                :disabled="busy"
-                @click="emit('unlink-template', tpl.template_id)"
-              />
+                variant="outline"
+                size="md"
+                class="gap-1 rounded-full py-0.5 pr-1 pl-2.5"
+              >
+                <span>{{ tpl.title }}</span>
+                <UButton
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-x"
+                  aria-label="Verknüpfung entfernen"
+                  class="rounded-full"
+                  :disabled="busy"
+                  @click="emit('unlink-template', tpl.template_id)"
+                />
+              </UBadge>
             </li>
           </ul>
           <div class="flex flex-wrap items-center gap-2">
@@ -365,6 +369,7 @@ function onLocaleChange(value: unknown) {
               :items="availableTemplateItems"
               value-key="value"
               label-key="label"
+              aria-label="Kursvorlage zum Verknüpfen auswählen"
               placeholder="Kursvorlage auswählen …"
               class="min-w-56 flex-1"
               :disabled="!availableTemplateItems.length || busy"
@@ -381,7 +386,7 @@ function onLocaleChange(value: unknown) {
               Verknüpfen
             </UButton>
           </div>
-          <p v-if="!availableTemplateItems.length" class="text-xs text-muted-foreground">
+          <p v-if="!availableTemplateItems.length" class="text-xs text-muted">
             Keine weiteren verfügbaren Kursvorlagen zum Verknüpfen.
           </p>
         </div>

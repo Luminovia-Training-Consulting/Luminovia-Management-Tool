@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 
 pub(super) async fn approval(
@@ -47,7 +47,7 @@ pub(super) async fn remove_approval(
             .and_where(Expr::col("job_id").eq(uuid(key)))
             .and_where(Expr::col("lecturer_id").eq(uuid(person)))
             .and_where(Expr::col("request_id").eq(uuid(token)))
-            .and_where(Expr::col("approved_by").eq(Func::cust("auth.uid"))),
+            .and_where(Expr::col("approved_by").eq(crate::invoice_repository::builder::auth_uid())),
     );
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
@@ -71,7 +71,11 @@ pub(super) async fn respond(
         Query::insert()
             .into_table(("private", table))
             .columns(["job_id", "lecturer_id", "response"])
-            .values_panic([uuid(job), Func::cust("auth.uid").into(), Expr::val(desired)])
+            .values_panic([
+                uuid(job),
+                crate::invoice_repository::builder::auth_uid(),
+                Expr::val(desired),
+            ])
             .on_conflict(
                 OnConflict::columns(["job_id", "lecturer_id"])
                     .update_column("response")

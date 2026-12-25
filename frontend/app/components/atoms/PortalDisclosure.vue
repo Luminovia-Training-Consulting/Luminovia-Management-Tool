@@ -42,7 +42,7 @@ function onUpdateOpen(value: boolean) {
     :disabled="props.disabled"
     :class="
       cn(
-        'min-w-0 rounded-xl border border-hairline bg-card shadow-2xs transition-colors hover:border-input/80',
+        'min-w-0 rounded-xl border border-hairline bg-default shadow-2xs transition-colors hover:border-input/80',
         props.class,
       )
     "
@@ -51,13 +51,15 @@ function onUpdateOpen(value: boolean) {
     <UButton
       color="neutral"
       variant="ghost"
-      :class="cn('h-auto w-full justify-start gap-3 rounded-xl px-4 py-3.5 text-left', props.triggerClass)"
+      :class="
+        cn('h-auto min-h-11 w-full justify-start gap-3 rounded-xl px-4 py-3.5 text-left', props.triggerClass)
+      "
     >
       <slot name="icon" />
       <span class="min-w-0 flex-1 wrap-anywhere"><slot name="summary">{{ props.label }}</slot></span>
       <UIcon
         name="i-lucide-chevron-down"
-        class="size-4 shrink-0 text-muted-foreground duration-200 motion-safe:transition-transform"
+        class="size-4 shrink-0 text-muted duration-200 motion-safe:transition-transform"
         :class="{ 'rotate-180': localOpen }"
         aria-hidden="true"
       />

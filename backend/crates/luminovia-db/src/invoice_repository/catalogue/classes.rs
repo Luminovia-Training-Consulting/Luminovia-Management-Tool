@@ -17,8 +17,10 @@ pub(crate) struct Save {
     p_meeting_url: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AddCompanyClassNoteInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Note {
+pub(crate) struct Note {
     p_class_id: String,
     p_comment: String,
     p_request_id: String,

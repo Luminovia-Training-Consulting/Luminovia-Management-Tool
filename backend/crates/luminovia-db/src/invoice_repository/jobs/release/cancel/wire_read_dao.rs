@@ -1,5 +1,5 @@
 //! Unlocked cancellation projections on the caller's authorized connection.
-use crate::invoice_repository::builder::{statement, uuid};
+use crate::invoice_repository::builder::{statement, uuid, uuid_set};
 use sea_query::{Expr, ExprTrait, Query};
 use sqlx::PgConnection;
 
@@ -42,6 +42,28 @@ pub(super) async fn remove(
                 Expr::val(at).cast_as("text").cast_as("timestamptz"),
             )
             .and_where(Expr::col("room_id").eq(uuid(room)))
+            .and_where(Expr::col("removed_at").is_null()),
+    );
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+
+pub(super) async fn remove_many(
+    db: &mut PgConnection,
+    rooms: &[String],
+    at: String,
+) -> Result<(), sqlx::Error> {
+    if rooms.is_empty() {
+        return Ok(());
+    }
+    let (sql, args) = statement(
+        Query::update()
+            .table(("private", "release_write_members"))
+            .value(
+                "removed_at",
+                Expr::val(at).cast_as("text").cast_as("timestamptz"),
+            )
+            .and_where(uuid_set("room_id", rooms))
             .and_where(Expr::col("removed_at").is_null()),
     );
     sqlx::query_with(sql, args).execute(db).await?;

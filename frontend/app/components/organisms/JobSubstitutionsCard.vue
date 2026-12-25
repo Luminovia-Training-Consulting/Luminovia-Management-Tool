@@ -46,14 +46,26 @@ function confirmPending() {
   if (current.kind === 'decline') emit('decline', current.item)
   else emit('withdraw', current.item)
 }
+
+function substitutionLink(item: JobSubstitution) {
+  if (item.status === 'accepted' || item.can_withdraw) {
+    return { path: '/orders', query: { job: item.job_id } }
+  }
+  return { path: '/jobs', query: { job: item.job_id } }
+}
 </script>
 
 <template>
   <div class="grid gap-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <p class="text-sm text-muted-foreground">
-        Direkte Vertretungsanfragen für deine Einsätze und bestätigten Aufträge.
-      </p>
+      <div class="grid gap-0.5">
+        <p class="text-sm text-muted">
+          Direkte Vertretungsanfragen für deine Einsätze und bestätigten Aufträge.
+        </p>
+        <p v-if="!canPropose" class="text-xs text-muted">
+          Öffne einen bestätigten Auftrag, um eine direkte Vertretung vorzuschlagen.
+        </p>
+      </div>
       <div class="flex flex-wrap items-center gap-2">
         <UButton
           v-if="canPropose"
@@ -100,7 +112,7 @@ function confirmPending() {
               <h3 class="font-display text-sm font-semibold wrap-anywhere">
                 {{ item.quote.title || 'Vertretungsanfrage' }}
               </h3>
-              <p v-if="item.quote.customer_name" class="text-xs text-muted-foreground wrap-anywhere">
+              <p v-if="item.quote.customer_name" class="text-xs text-muted wrap-anywhere">
                 {{ item.quote.customer_name }}
                 <span v-if="item.quote.location"> · {{ item.quote.location }}</span>
               </p>
@@ -116,11 +128,11 @@ function confirmPending() {
 
           <dl class="grid gap-1.5 text-xs sm:grid-cols-2">
             <div>
-              <dt class="text-muted-foreground">Angefragt von</dt>
+              <dt class="text-muted">Angefragt von</dt>
               <dd class="font-medium wrap-anywhere">{{ item.proposer_name || '—' }}</dd>
             </div>
             <div>
-              <dt class="text-muted-foreground">Gültig bis</dt>
+              <dt class="text-muted">Gültig bis</dt>
               <dd class="font-medium tabular-nums">
                 {{ formatSubstitutionTime(item.quote.time_zone, item.expires_at) }}
               </dd>
@@ -128,24 +140,24 @@ function confirmPending() {
             <div
               v-if="formatSubstitutionAmount(item.quote.amount, item.quote.currency, item.quote.rate_unit)"
             >
-              <dt class="text-muted-foreground">Honorarsatz</dt>
+              <dt class="text-muted">Honorarsatz</dt>
               <dd class="font-medium tabular-nums">
                 {{ formatSubstitutionAmount(item.quote.amount, item.quote.currency, item.quote.rate_unit) }}
               </dd>
             </div>
             <div v-if="formatSubstitutionAmount(item.quote.total_amount, item.quote.currency, null)">
-              <dt class="text-muted-foreground">Gesamtbetrag</dt>
+              <dt class="text-muted">Gesamtbetrag</dt>
               <dd class="font-medium tabular-nums">
                 {{ formatSubstitutionAmount(item.quote.total_amount, item.quote.currency, null) }}
               </dd>
             </div>
           </dl>
 
-          <p v-if="item.reason" class="text-xs text-muted-foreground wrap-anywhere">
-            <span class="font-medium text-foreground">Begründung:</span> {{ item.reason }}
+          <p v-if="item.reason" class="text-xs text-muted wrap-anywhere">
+            <span class="font-medium text-default">Begründung:</span> {{ item.reason }}
           </p>
 
-          <ul v-if="item.quote.sessions.length" class="grid gap-1 text-xs text-muted-foreground">
+          <ul v-if="item.quote.sessions.length" class="grid gap-1 text-xs text-muted">
             <li v-for="(slot, idx) in item.quote.sessions.slice(0, 3)" :key="idx" class="tabular-nums">
               {{ formatSubstitutionTime(item.quote.time_zone, slot.starts_at, slot.ends_at) }}
             </li>
@@ -194,9 +206,9 @@ function confirmPending() {
               size="sm"
               trailing-icon="i-lucide-arrow-up-right"
               class="rounded-full"
-              :to="{ path: '/orders', query: { job: item.job_id } }"
+              :to="substitutionLink(item)"
             >
-              Auftrag öffnen
+              {{ item.status === 'accepted' || item.can_withdraw ? 'Auftrag öffnen' : 'Angebot ansehen' }}
             </UButton>
           </div>
         </UCard>
@@ -204,16 +216,15 @@ function confirmPending() {
     </ul>
 
     <UModal
-      v-if="pendingAction"
       :open="!!pendingAction"
       :title="
-        pendingAction.kind === 'decline' ? 'Vertretungsanfrage ablehnen' : 'Vertretungsanfrage zurückziehen'
+        pendingAction?.kind === 'decline' ? 'Vertretungsanfrage ablehnen' : 'Vertretungsanfrage zurückziehen'
       "
-      :description="pendingAction.item.quote.title || 'Vertretungsanfrage'"
+      :description="pendingAction?.item.quote.title || 'Vertretungsanfrage'"
       @update:open="!$event && (pendingAction = undefined)"
     >
       <template #body>
-        <p class="text-sm text-muted-foreground">
+        <p v-if="pendingAction" class="text-sm text-muted">
           {{
             pendingAction.kind === 'decline'
               ? 'Möchtest du diese Vertretungsanfrage wirklich ablehnen?'
@@ -222,7 +233,7 @@ function confirmPending() {
         </p>
       </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
+        <div v-if="pendingAction" class="flex flex-wrap justify-end gap-2">
           <UButton
             color="neutral"
             variant="outline"

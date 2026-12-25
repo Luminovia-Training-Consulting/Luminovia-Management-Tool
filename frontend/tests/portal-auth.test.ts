@@ -453,3 +453,47 @@ describe('recovery and initial setup', () => {
     })
   })
 })
+
+describe('expired token (401) vs denied access (403)', () => {
+  it('refreshes once on 401 and recovers when a fresh session is returned', async () => {
+    const refreshed = { ...account, access_token: 'refreshed-access' } as Session
+    const { auth, initialize, api, rpc } = fixture(account)
+    const refreshSession = vi.fn(async () => ok({ session: refreshed }))
+    Object.assign(api, { refreshSession })
+    rpc
+      .mockResolvedValueOnce({ data: null, error: { code: 'PGRST301' }, status: 401 })
+      .mockResolvedValueOnce(ok(true))
+      .mockResolvedValueOnce(ok(['courses.read']))
+    await initialize()
+    expect(refreshSession).toHaveBeenCalledOnce()
+    expect(auth.authenticated.value).toBe(true)
+    expect(auth.session.value?.access_token).toBe('refreshed-access')
+    expect(auth.error.value).toBe('')
+  })
+
+  it('signs out locally and clears connected when 401 cannot be refreshed', async () => {
+    const { auth, initialize, api, rpc } = fixture(account)
+    const refreshSession = vi.fn(async () => ({ data: { session: null }, error: new Error('expired') }))
+    Object.assign(api, { refreshSession })
+    rpc.mockResolvedValueOnce({ data: null, error: { code: 'PT401' }, status: 401 })
+    await initialize()
+    expect(refreshSession).toHaveBeenCalledOnce()
+    expect(api.signOut).toHaveBeenCalledWith({ scope: 'local' })
+    expect(auth.connected.value).toBe(false)
+    expect(auth.authenticated.value).toBe(false)
+    expect(auth.error.value).toMatch(/abgelaufen/)
+  })
+
+  it('keeps genuine 403 as noAccess without attempting token refresh', async () => {
+    const { auth, initialize, api, rpc } = fixture(account)
+    const refreshSession = vi.fn(async () => ok({ session: account }))
+    Object.assign(api, { refreshSession })
+    rpc.mockResolvedValueOnce({ data: null, error: { code: '42501' }, status: 403 })
+    await initialize()
+    expect(refreshSession).not.toHaveBeenCalled()
+    expect(api.signOut).not.toHaveBeenCalled()
+    expect(auth.connected.value).toBe(true)
+    expect(auth.authenticated.value).toBe(false)
+    expect(auth.error.value).toMatch(/kein Portalzugriff/)
+  })
+})

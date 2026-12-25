@@ -24,7 +24,7 @@ const emit = defineEmits<{
 <template>
   <AsyncState v-if="!groups.length" state="empty" :message="emptyMessage" />
   <section v-for="group in groups" :key="group.label">
-    <h3 class="font-display text-sm font-semibold text-muted-foreground">{{ group.label }}</h3>
+    <h3 class="font-display text-sm font-semibold text-muted">{{ group.label }}</h3>
     <ul class="divide-y divide-hairline/80">
       <li v-for="row in group.rows" :key="row.item.id" class="list-row-virtual flex items-start gap-2">
         <UCheckbox

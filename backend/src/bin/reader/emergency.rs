@@ -152,7 +152,7 @@ fn illness_origin_requires_own_claim_and_tracks_billing_separately() {
     let sql = origin().to_string(sea_query::PostgresQueryBuilder);
     for marker in [
         "'/rpc/report_assignment_sick_day'",
-        r#""c"."lecturer_id" = auth.uid()"#,
+        r#""c"."lecturer_id" = (SELECT auth.uid())"#,
         "invoice_items",
         "accounting_customer_items",
         "invoice_series_approvals",

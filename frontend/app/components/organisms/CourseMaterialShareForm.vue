@@ -63,14 +63,12 @@ const formattedSize = computed(() => {
         <UIcon name="i-lucide-file-up" class="size-4 text-tone" aria-hidden="true" />
         Material dem Kurs zuordnen
       </h3>
-      <p class="text-xs text-muted-foreground">
-        Hochgeladene Dateien werden geprüft und direkt diesem Kurs zugeordnet.
-      </p>
+      <p class="text-xs text-muted">Hochgeladene Dateien werden geprüft und direkt diesem Kurs zugeordnet.</p>
     </div>
 
     <div class="grid gap-3 rounded-xl border border-hairline/80 bg-surface-muted/40 p-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-xs font-medium text-muted-foreground">1. Datei oder geprüfte Version wählen</span>
+        <span class="text-xs font-medium text-muted">1. Datei oder geprüfte Version wählen</span>
         <UButton
           v-if="!workspace.academy && workspace.access.manager && !upload?.version"
           type="button"
@@ -95,7 +93,7 @@ const formattedSize = computed(() => {
             @update:model-value="chosen = fromSelectValue($event)"
           />
         </FieldLabel>
-        <p v-else class="text-muted-foreground">Keine geprüften Dateien verfügbar.</p>
+        <p v-else class="text-muted">Keine geprüften Dateien verfügbar.</p>
       </template>
       <PortalFilePicker
         v-else
@@ -106,16 +104,12 @@ const formattedSize = computed(() => {
       />
       <div
         v-if="upload && !reviewed"
-        class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-card px-3 py-2 text-xs"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-default px-3 py-2 text-xs"
       >
         <span class="flex min-w-0 items-center gap-2 wrap-anywhere">
-          <UIcon
-            name="i-lucide-paperclip"
-            class="size-3.5 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
+          <UIcon name="i-lucide-paperclip" class="size-3.5 shrink-0 text-muted" aria-hidden="true" />
           <span class="font-medium">{{ upload.file.name }}</span>
-          <span v-if="formattedSize" class="text-muted-foreground tabular-nums">{{ formattedSize }}</span>
+          <span v-if="formattedSize" class="text-muted tabular-nums">{{ formattedSize }}</span>
         </span>
         <UBadge :color="upload.version ? 'success' : 'neutral'" variant="subtle">
           {{ upload.version ? 'Hochgeladen' : 'Bereit' }}
@@ -124,7 +118,7 @@ const formattedSize = computed(() => {
     </div>
 
     <div class="grid gap-3 rounded-xl border border-hairline/80 bg-surface-muted/40 p-4">
-      <span class="text-xs font-medium text-muted-foreground">2. Freigabe &amp; Kategorie</span>
+      <span class="text-xs font-medium text-muted">2. Freigabe &amp; Kategorie</span>
       <div class="grid gap-3 sm:grid-cols-2">
         <FieldLabel label="Sichtbar für">
           <USelect

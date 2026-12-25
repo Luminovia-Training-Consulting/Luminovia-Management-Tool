@@ -24,7 +24,7 @@ pub(super) async fn insert(
                 Expr::val(content.to_owned())
                     .cast_as("text")
                     .cast_as("jsonb"),
-                Expr::from(sea_query::Func::cust("auth.uid")),
+                crate::invoice_repository::builder::auth_uid(),
             ])
             .map_err(|_| sqlx::Error::Protocol("invalid draft column count".into()))?,
     );
@@ -50,7 +50,7 @@ pub(super) async fn update(
                     .cast_as("text")
                     .cast_as("jsonb"),
             )
-            .value("updated_by", Expr::from(sea_query::Func::cust("auth.uid")))
+            .value("updated_by", crate::invoice_repository::builder::auth_uid())
             .value(
                 "updated_at",
                 Expr::val(at.to_owned())

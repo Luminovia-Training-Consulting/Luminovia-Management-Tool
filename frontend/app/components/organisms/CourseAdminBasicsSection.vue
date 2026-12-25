@@ -124,7 +124,7 @@ function topicTitle(id: string): string {
               square
               icon="i-lucide-x"
               :ui="{ leadingIcon: 'size-3' }"
-              class="min-h-0 size-5 rounded-full p-0 text-muted hover:text-default"
+              class="size-11 min-h-11 shrink-0 rounded-full p-0 text-muted hover:text-default lg:size-5 lg:min-h-0"
               :disabled="props.saving"
               :aria-label="'Thema entfernen: ' + topicTitle(id)"
               @click="emit('removeTopic', id)"
@@ -197,7 +197,7 @@ function topicTitle(id: string): string {
               square
               icon="i-lucide-x"
               :ui="{ leadingIcon: 'size-3' }"
-              class="min-h-0 size-5 rounded-full p-0 text-muted hover:text-default"
+              class="size-11 min-h-11 shrink-0 rounded-full p-0 text-muted hover:text-default lg:size-5 lg:min-h-0"
               :disabled="props.saving || !props.canEditMatching"
               :aria-label="'Qualifikationsthema entfernen: ' + topicTitle(id)"
               @click="emit('removeMatchingTopic', id)"

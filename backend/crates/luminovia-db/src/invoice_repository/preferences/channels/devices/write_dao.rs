@@ -1,6 +1,6 @@
 //! Per-endpoint lock, registration and renewal in the caller's consent transaction.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Query};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 pub(super) struct Device<'a> {
     pub endpoint: &'a str,
@@ -68,7 +68,7 @@ impl Device<'_> {
                     "expires_at",
                 ])
                 .values_panic([
-                    Func::cust("auth.uid").into(),
+                    crate::invoice_repository::builder::auth_uid(),
                     Expr::val(self.endpoint.to_owned()),
                     Expr::val(self.key.to_owned()),
                     Expr::val(self.secret.to_owned()),

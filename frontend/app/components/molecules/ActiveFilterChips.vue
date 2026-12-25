@@ -29,41 +29,48 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div
-    v-if="props.chips.length"
-    role="group"
-    :aria-label="props.ariaLabel"
-    :class="cn('flex flex-wrap items-center gap-1.5', props.class)"
-  >
-    <span
-      v-for="chip in props.chips"
-      :key="chip.key"
-      class="inline-flex max-w-full items-center gap-1 rounded-full bg-secondary py-0.5 pr-1 pl-3 text-xs font-medium text-secondary-foreground ring-1 ring-inset ring-hairline/80"
+  <Transition name="portal-fade">
+    <div
+      v-if="props.chips.length"
+      role="group"
+      :aria-label="props.ariaLabel"
+      :class="cn('flex flex-wrap items-center gap-1.5', props.class)"
     >
-      <span class="min-w-0 wrap-anywhere">{{ chip.label }}</span>
+      <TransitionGroup name="portal-chip">
+        <UBadge
+          v-for="chip in props.chips"
+          :key="chip.key"
+          as="span"
+          color="neutral"
+          variant="soft"
+          class="inline-flex max-w-full items-center gap-1 rounded-full py-0 pr-0.5 pl-3 text-xs font-medium text-default ring-1 ring-inset ring-hairline/80 lg:py-0.5 lg:pr-1"
+        >
+          <span class="min-w-0 wrap-anywhere">{{ chip.label }}</span>
+          <UButton
+            type="button"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            square
+            icon="i-lucide-x"
+            :disabled="props.disabled"
+            :aria-label="`Filter entfernen: ${chip.label}`"
+            class="size-11 min-h-11 shrink-0 rounded-full p-0 text-muted hover:text-foreground lg:size-6 lg:min-h-0"
+            @click="emit('remove', chip.key)"
+          />
+        </UBadge>
+      </TransitionGroup>
       <UButton
         type="button"
         color="neutral"
         variant="ghost"
         size="sm"
-        square
-        icon="i-lucide-x"
         :disabled="props.disabled"
-        :aria-label="`Filter entfernen: ${chip.label}`"
-        class="min-h-0 size-6 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground"
-        @click="emit('remove', chip.key)"
-      />
-    </span>
-    <UButton
-      type="button"
-      color="neutral"
-      variant="ghost"
-      size="sm"
-      :disabled="props.disabled"
-      class="rounded-full text-muted-foreground hover:text-foreground"
-      @click="emit('reset')"
-    >
-      {{ props.resetLabel }}
-    </UButton>
-  </div>
+        class="min-h-11 rounded-full text-muted hover:text-foreground lg:min-h-8"
+        @click="emit('reset')"
+      >
+        {{ props.resetLabel }}
+      </UButton>
+    </div>
+  </Transition>
 </template>

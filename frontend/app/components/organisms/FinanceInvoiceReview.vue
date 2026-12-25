@@ -73,7 +73,7 @@ function statusColor(status: FinanceInvoice['status']): 'success' | 'error' | 'i
           financeStatuses[record.status]
         }}</UBadge>
       </div>
-      <p class="text-muted-foreground">
+      <p class="text-muted">
         Rechnungsdatum {{ invoiceDate(record.issued_on) }} · Fällig {{ invoiceDate(record.due_on) }}
       </p>
       <p class="font-display text-base font-semibold tabular-nums">

@@ -138,7 +138,7 @@ function reviewColor(status: Earning['invoice_review_status']): 'success' | 'war
             </UButton>
           </div>
           <div v-if="row.invoice_review_required" class="flex flex-wrap items-center gap-2">
-            <span class="text-muted-foreground">Abrechnungsprüfung</span>
+            <span class="text-muted">Abrechnungsprüfung</span>
             <UBadge :color="reviewColor(row.invoice_review_status)" variant="subtle">
               {{
                 row.invoice_review_status === 'resolved'
@@ -152,7 +152,7 @@ function reviewColor(status: Earning['invoice_review_status']): 'success' | 'war
           <p v-else-if="row.invoice_eligible_at && (row.stage === 'expected' || row.stage === 'completed')">
             Abrechenbar ab {{ financeTime(row.invoice_eligible_at) }}
           </p>
-          <p v-if="row.invoice_review_note" class="text-muted-foreground">{{ row.invoice_review_note }}</p>
+          <p v-if="row.invoice_review_note" class="text-muted">{{ row.invoice_review_note }}</p>
         </li>
       </ul>
       <InfiniteSentinel v-if="rows.length > limit" @visible="limit += 25" />

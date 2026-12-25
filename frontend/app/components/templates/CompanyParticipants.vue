@@ -567,9 +567,7 @@ onMounted(() => {
             @update:model-value="onSortChange"
           />
         </div>
-        <p role="status" class="text-xs text-muted-foreground">
-          {{ visible.length }} von {{ rows.length }} Personen
-        </p>
+        <p role="status" class="text-xs text-muted">{{ visible.length }} von {{ rows.length }} Personen</p>
 
         <div
           v-if="visible.length"
@@ -690,7 +688,6 @@ onMounted(() => {
     </template>
 
     <UModal
-      v-if="bulkCoursesOpen"
       :open="bulkCoursesOpen"
       title="Kurse für Auswahl zuweisen"
       :description="`${selectedIds.length} ausgewählte Teilnehmende.`"
@@ -724,9 +721,7 @@ onMounted(() => {
             </UButton>
           </form>
           <AsyncState v-if="bulkCoursesLoading && !bulkCourses.length" state="loading" />
-          <p v-else-if="!bulkCourses.length" class="text-xs text-muted-foreground">
-            Keine verfügbaren Kurse gefunden.
-          </p>
+          <p v-else-if="!bulkCourses.length" class="text-xs text-muted">Keine verfügbaren Kurse gefunden.</p>
           <ul v-else class="divide-y rounded-lg border border-hairline px-3">
             <li v-for="course in bulkCourses" :key="course.run_id" class="py-2">
               <UCheckbox
@@ -768,16 +763,14 @@ onMounted(() => {
         </div>
       </template>
     </UModal>
-
     <UModal
-      v-if="confirmBulkRemove"
       :open="confirmBulkRemove"
       title="Ausgewählte Teilnehmende entfernen"
       :description="`${selectedIds.length} ausgewählte Personen.`"
       @update:open="!$event && (confirmBulkRemove = false)"
     >
       <template #body>
-        <p class="text-sm text-muted-foreground">
+        <p class="text-sm text-muted">
           Die Verknüpfung dieser Personen mit {{ company.name }} wird aufgehoben.
         </p>
       </template>

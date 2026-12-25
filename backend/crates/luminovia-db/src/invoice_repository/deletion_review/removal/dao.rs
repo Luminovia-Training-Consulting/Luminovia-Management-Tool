@@ -140,7 +140,7 @@ use sqlx::postgres::{PgQueryResult, PgRow};
 
 const OVERFLOW: u64 = LIMIT as u64 + 1;
 fn actor() -> Expr {
-    Func::cust("auth.uid").into()
+    crate::invoice_repository::builder::auth_uid()
 }
 fn literal(s: &'static str) -> Expr {
     Expr::Constant(s.into())

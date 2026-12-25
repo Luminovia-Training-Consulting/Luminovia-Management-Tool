@@ -1,7 +1,7 @@
 //! Shared-schedule reads, gates and consent events. The activity writes
 //! must retain the exact statement signatures installed by the reader.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Order, Query};
+use sea_query::{Expr, ExprTrait, LockType, Order, Query};
 use sqlx::{PgConnection, Result, postgres::PgRow};
 
 pub(super) async fn roots(db: &mut PgConnection, run: &str) -> Result<Vec<PgRow>> {
@@ -52,7 +52,7 @@ pub(super) async fn submitted(db: &mut PgConnection, key: &str, snapshot: String
             ])
             .values_panic([
                 uuid(key),
-                Expr::from(Func::cust("auth.uid")),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::Constant("submit".into()),
                 Expr::val(0i32),
                 Expr::val(snapshot).cast_as("text").cast_as("jsonb"),

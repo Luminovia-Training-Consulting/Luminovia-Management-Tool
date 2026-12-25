@@ -61,13 +61,13 @@ const emit = defineEmits<{
           :src="previewUrl"
           :title="item.original_name"
           referrerpolicy="no-referrer"
-          class="h-[72dvh] w-full rounded-xl border border-hairline bg-card"
+          class="h-[72dvh] w-full rounded-xl border border-hairline bg-default"
         />
         <pre
           v-else-if="text !== undefined"
           class="max-h-[70dvh] overflow-auto rounded-xl border border-hairline bg-surface-muted/40 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere"
           >{{ text }}</pre>
-        <p v-else-if="busy" role="status" class="py-12 text-center text-sm text-muted-foreground">
+        <p v-else-if="busy" role="status" class="py-12 text-center text-sm text-muted">
           Vorschau wird geladen …
         </p>
       </div>

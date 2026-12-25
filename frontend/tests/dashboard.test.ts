@@ -12,7 +12,9 @@ import {
   readDashboard,
   readScope,
   readNextStep,
+  upcomingOverviewCourses,
 } from '../app/lib/dashboard'
+import type { CourseSummary } from '../app/lib/course-library'
 afterEach(() => {
   clearPortalQueries()
 })
@@ -151,5 +153,85 @@ describe('dashboard projections', () => {
     expect(await readFinancialSummary(readSummary, actor)).toHaveLength(1)
     expect(await readFinancialSummary(readSummary, actor)).toHaveLength(1)
     expect(readSummary).toHaveBeenCalledTimes(1)
+  })
+  it('projects active, upcoming, and unscheduled non-archived courses sorted by urgency', () => {
+    const now = Date.parse('2027-01-18T10:00:00.000Z')
+    const makeCourse = (id: string, overrides: Partial<CourseSummary>): CourseSummary => ({
+      id,
+      template_id: null,
+      organisation_id: null,
+      created_at: '2027-01-01T08:00:00.000Z',
+      archived_at: null,
+      published: true,
+      time_zone: 'Europe/Berlin',
+      venue: null,
+      delivery_type: 'online',
+      teaching_language: 'de',
+      organisations: { name: 'Acme GmbH' },
+      course_sessions: [],
+      jobs: [],
+      course_template_summary: {
+        title: `Kurs ${id}`,
+        description: null,
+        exam_required: false,
+      },
+      ...overrides,
+    })
+    const rows: CourseSummary[] = [
+      makeCourse('archived', {
+        archived_at: '2027-01-10T08:00:00.000Z',
+        course_sessions: [
+          { id: 's-arch', starts_at: '2027-01-20T09:00:00.000Z', ends_at: '2027-01-20T12:00:00.000Z' },
+        ],
+      }),
+      makeCourse('past', {
+        course_sessions: [
+          { id: 's-past', starts_at: '2027-01-10T09:00:00.000Z', ends_at: '2027-01-10T12:00:00.000Z' },
+        ],
+      }),
+      makeCourse('upcoming-later', {
+        course_sessions: [
+          { id: 's-u2', starts_at: '2027-01-25T09:00:00.000Z', ends_at: '2027-01-25T12:00:00.000Z' },
+        ],
+      }),
+      makeCourse('unscheduled', { course_sessions: [] }),
+      makeCourse('running', {
+        course_sessions: [
+          { id: 's-r0', starts_at: '2027-01-17T09:00:00.000Z', ends_at: '2027-01-17T12:00:00.000Z' },
+          { id: 's-r1', starts_at: '2027-01-18T09:00:00.000Z', ends_at: '2027-01-18T12:00:00.000Z' },
+        ],
+      }),
+      makeCourse('upcoming-soon', {
+        course_sessions: [
+          { id: 's-u1', starts_at: '2027-01-19T09:00:00.000Z', ends_at: '2027-01-19T12:00:00.000Z' },
+        ],
+      }),
+    ]
+    const result = upcomingOverviewCourses(rows, now, 3)
+    expect(result.map((c) => [c.id, c.phase, c.nextSessionAt])).toEqual([
+      ['running', 'running', '2027-01-18T09:00:00.000Z'],
+      ['upcoming-soon', 'upcoming', '2027-01-19T09:00:00.000Z'],
+      ['upcoming-later', 'upcoming', '2027-01-25T09:00:00.000Z'],
+    ])
+    const allActive = upcomingOverviewCourses(rows, now, 6)
+    expect(allActive.map((c) => c.id)).toEqual(['running', 'upcoming-soon', 'upcoming-later', 'unscheduled'])
+    expect(allActive.at(-1)).toMatchObject({ phase: 'unscheduled', nextSessionAt: null })
+  })
+  it('invalidates sr:dashboard:* keys without trailing colons', async () => {
+    const { invalidateDashboardCache } = await import('../app/lib/dashboard')
+    const { peekPortalQuery, portalQueryKey, setPortalQueryData } = await import('../app/lib/query-client')
+    const targets = [
+      ['summary', 'sr:dashboard:summary', 'row-1'],
+      ['fees', 'sr:dashboard:fees', 'row-2'],
+      ['next', 'sr:dashboard:next', 'row-3'],
+      ['teaching-day', 'sr:dashboard:teaching-day', 'day'],
+    ] as const
+    for (const [target, srKey, key] of targets) {
+      const qk = portalQueryKey(actor, 'jobs.read', srKey, key)
+      setPortalQueryData(qk, { ok: target })
+      expect(peekPortalQuery(qk)).toEqual({ ok: target })
+      invalidateDashboardCache(actor, target)
+      expect(peekPortalQuery(qk)).toBeUndefined()
+    }
   })
 })

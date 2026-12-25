@@ -1,7 +1,9 @@
 # Apply after compose.override.yml on a dedicated, provisioned Academy host.
-# Replace both mail service mounts and environment maps with the Rust
-# luminovia-worker --mail-relay and luminovia-worker --notices executables (no service
-# key). Never point a tenant at another installation's authenticated IPC.
+# Provisions both mail services using the Rust luminovia-worker --mail-relay and
+# luminovia-worker --notices executables (no service key). mail-relay shares
+# Auth's network namespace (service:auth) while notification-mail stays on the
+# private backend network behind the notification-mail profile. Never point a
+# tenant at another installation's authenticated IPC.
 x-mail-image: &mail-image gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 x-mail-socket: &mail-socket
   type: bind
@@ -18,11 +20,17 @@ x-mail-key: &mail-key
 services:
   mail-relay:
     image: *mail-image
+    restart: unless-stopped
     # Credential files are provisioned for this container identity.
     user: "10001:10001"
+    working_dir: /app
     entrypoint: ["/app/luminovia-worker"]
     command: ["--mail-relay"]
     group_add: ["${ACADEMY_MAIL_WORKER_GID:?Set the dedicated mail worker group}"]
+    network_mode: service:auth
+    depends_on: !override
+      auth:
+        condition: service_started
     environment: !override
       PORTAL_RUST_MAIL_WORKER: "1"
       PORTAL_MAIL_RELAY_ACADEMY_NOTIFICATIONS: "true"
@@ -40,10 +48,27 @@ services:
         target: /app/luminovia-worker
         read_only: true
         bind: {create_host_path: false}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=8m
+    cap_drop: ["ALL"]
+    mem_limit: 96m
+    pids_limit: 64
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "2"}
     healthcheck:
       test: ["CMD", "/app/luminovia-worker", "--mail-relay-health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 5s
   notification-mail:
     image: *mail-image
+    profiles: ["notification-mail"]
+    restart: on-failure
     # The key and SMTP password are private files owned by UID 10001.
     user: "10001:10001"
     entrypoint: ["/app/luminovia-worker"]
@@ -52,6 +77,7 @@ services:
     depends_on: !override
       mail-relay:
         condition: service_healthy
+    networks: [backend]
     stop_grace_period: 270s
     environment: !override
       PORTAL_RUST_MAIL_WORKER: "1"
@@ -75,3 +101,11 @@ services:
         target: /app/luminovia-worker
         read_only: true
         bind: {create_host_path: false}
+    read_only: true
+    cap_drop: ["ALL"]
+    mem_limit: 64m
+    pids_limit: 32
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "2"}

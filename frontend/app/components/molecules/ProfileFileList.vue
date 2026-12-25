@@ -20,11 +20,11 @@ function statusLabel(status: string) {
 <template>
   <AsyncState v-if="failed" state="unavailable" @retry="$emit('retry')" />
   <AsyncState v-else-if="!files" state="loading" />
-  <p v-else-if="!files.length" class="text-sm text-muted-foreground">Keine Dateien hinterlegt.</p>
+  <p v-else-if="!files.length" class="text-sm text-muted">Keine Dateien hinterlegt.</p>
   <ul v-else class="divide-y">
     <li v-for="file in files" :key="file.id" class="py-2">
       <div class="flex items-center gap-2">
-        <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted" aria-hidden="true" />
         <span class="min-w-0 flex-1 wrap-anywhere text-sm">{{ file.original_name }}</span>
         <UButton
           v-if="file.status === 'clean' && file.current_version_id"

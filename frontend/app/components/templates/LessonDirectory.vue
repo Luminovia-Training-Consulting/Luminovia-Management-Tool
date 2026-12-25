@@ -288,7 +288,7 @@ function page(next: boolean) {
         :variant="bulkMode ? 'solid' : 'outline'"
         :class="
           bulkMode
-            ? 'rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
+            ? 'rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
             : 'rounded-full'
         "
         :disabled="bulkBusy"
@@ -376,7 +376,7 @@ function page(next: boolean) {
         >
           <div class="min-w-0 wrap-anywhere">
             <h3 class="font-semibold">{{ row.title }}</h3>
-            <p class="text-muted-foreground tabular-nums">
+            <p class="text-muted tabular-nums">
               {{ row.lecturer_name }} · {{ courseTime(row.scheduled_start, row.time_zone) }} ·
               {{ row.time_zone }}
             </p>
@@ -409,9 +409,7 @@ function page(next: boolean) {
         @click="page(false)"
         >Zurück</UButton
       >
-      <span class="text-sm font-medium text-muted-foreground tabular-nums"
-        >Seite {{ filter.cursors.length + 1 }}</span
-      >
+      <span class="text-sm font-medium text-muted tabular-nums">Seite {{ filter.cursors.length + 1 }}</span>
       <UButton
         color="neutral"
         variant="outline"

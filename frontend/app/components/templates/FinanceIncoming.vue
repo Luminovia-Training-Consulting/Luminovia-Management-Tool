@@ -218,12 +218,13 @@ function exportRowsDatev() {
     'luminovia-eingangspruefung-datev.csv',
     targets.map((row) => ({
       amount: row.total_amount,
-      debitCredit: 'H',
+      // Incoming invoice: Soll 3100 (Fremdleistungen) / Haben 70000 (Kreditor).
+      debitCredit: 'S',
       currency: row.currency,
       documentDate: row.issued_on,
       reference: row.number,
       bookingText: `${row.organisation_name} ${row.number}`.trim(),
-      account: '4900',
+      account: '3100',
       contraAccount: '70000',
     })),
     { description: 'Eingangsrechnungen' },
@@ -675,7 +676,7 @@ onMounted(() => load())
             {{ labels[row.status] }}
           </UBadge>
         </div>
-        <p class="text-sm text-muted-foreground">
+        <p class="text-sm text-muted">
           {{ invoiceDate(row.issued_on) }} · Fällig {{ invoiceDate(row.due_on) }}
         </p>
         <p class="tabular-nums">
@@ -816,6 +817,7 @@ onMounted(() => load())
     <UModal
       :open="previewOpen"
       :title="previewTitle || 'PDF-Vorschau'"
+      description="Dokumentvorschau der ausgewählten Eingangsrechnung."
       :ui="{
         content: 'max-h-[min(92dvh,56rem)] w-[min(72rem,calc(100%-2rem))] max-w-none',
         body: 'min-h-0 flex-1 overflow-y-auto',
@@ -825,7 +827,7 @@ onMounted(() => load())
       <template #body>
         <div class="grid gap-3">
           <UAlert v-if="previewError" color="error" variant="soft" role="alert" :title="previewError" />
-          <p v-else-if="previewBusy" role="status" class="py-12 text-center text-sm text-muted-foreground">
+          <p v-else-if="previewBusy" role="status" class="py-12 text-center text-sm text-muted">
             PDF-Vorschau wird geladen …
           </p>
           <!-- Omit sandbox because browsers disable their native PDF viewer inside sandboxed iframes; only verified %PDF- blobs reach this frame. -->
@@ -834,7 +836,7 @@ onMounted(() => load())
             :src="previewUrl"
             :title="previewTitle"
             referrerpolicy="no-referrer"
-            class="h-[72dvh] w-full rounded-xl border border-hairline bg-card"
+            class="h-[72dvh] w-full rounded-xl border border-hairline bg-default"
           />
         </div>
       </template>

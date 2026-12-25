@@ -1,7 +1,7 @@
 //! Fixed permission-scoped reads for deletion review.
 use super::{PgConnection, Result};
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, JoinType, Query};
+use sea_query::{Expr, ExprTrait, JoinType, Query};
 
 pub(super) async fn member(db: &mut PgConnection, org: &str) -> Result<bool> {
     let (sql, args) = statement(
@@ -23,7 +23,9 @@ pub(super) async fn member(db: &mut PgConnection, org: &str) -> Result<bool> {
                 Expr::col(("r", "user_id")).equals(("m", "user_id")),
             )
             .and_where(Expr::col(("r", "role")).eq(Expr::Constant("client".into())))
-            .and_where(Expr::col(("m", "user_id")).eq(Func::cust("auth.uid")))
+            .and_where(
+                Expr::col(("m", "user_id")).eq(crate::invoice_repository::builder::auth_uid()),
+            )
             .and_where(Expr::col(("o", "archived_at")).is_null())
             .and_where(Expr::col(("o", "id")).eq(uuid(org))),
     );
@@ -75,7 +77,7 @@ pub(super) async fn actor(db: &mut PgConnection) -> Result<Vec<(String, String)>
                 "p",
                 Expr::col(("p", "role")).equals(("r", "role")),
             )
-            .and_where(Expr::col(("a", "id")).eq(Func::cust("auth.uid")))
+            .and_where(Expr::col(("a", "id")).eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col(("a", "active")))
             .and_where(Expr::exists(installation)),
     );
@@ -92,7 +94,7 @@ pub(super) async fn owned(db: &mut PgConnection, kind: &str, id: &str) -> Result
             .column("id")
             .from(("public", table))
             .and_where(Expr::col("id").eq(uuid(id)))
-            .and_where(Expr::col("user_id").eq(Func::cust("auth.uid"))),
+            .and_where(Expr::col("user_id").eq(crate::invoice_repository::builder::auth_uid())),
     );
     Ok(sqlx::query_with(sql, args)
         .fetch_optional(db)

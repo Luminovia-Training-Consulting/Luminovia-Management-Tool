@@ -529,22 +529,22 @@ onBeforeUnmount(() => {
           <UIcon
             v-if="item.showArrow"
             name="i-lucide-arrow-right"
-            class="size-4 shrink-0 text-muted-foreground"
+            class="size-4 shrink-0 text-muted"
             aria-hidden="true"
           />
         </template>
         <template #empty>
-          <p v-if="liveLoading" role="status" class="text-sm text-muted-foreground">
+          <p v-if="liveLoading" role="status" class="text-sm text-muted">
             {{ pickText(locale, 'Suche läuft …', 'Searching …') }}
           </p>
-          <p v-else class="text-sm text-muted-foreground">
+          <p v-else class="text-sm text-muted">
             {{ pickText(locale, 'Kein passender Bereich gefunden.', 'No matching section found.') }}
           </p>
         </template>
       </UCommandPalette>
     </template>
     <template #footer>
-      <div class="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+      <div class="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-muted">
         <span>{{ pickText(locale, '↑↓ Navigieren · ↵ Öffnen', '↑↓ Navigate · ↵ Open') }}</span>
         <span>{{ pickText(locale, 'Esc Schließen', 'Esc Close') }}</span>
       </div>

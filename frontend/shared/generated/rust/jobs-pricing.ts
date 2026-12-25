@@ -381,6 +381,25 @@ export type CreateTrainingOfferFromPresetInput = {
   p_preset_revision: number
 }
 
+export type TrainingOfferCreatorDraftActionInput = {
+  p_course_run_id?: string | null
+  p_draft_id: string
+  p_expected_revision: number
+  p_action: string
+  p_payload: JsonValue
+}
+
+export type CourseRunJobDefaultsInput = { p_course_run_id: string }
+
+export type CreateJobInput = { p_payload: JsonValue }
+
+export type CreateCommissionJobInput = {
+  p_payload: JsonValue
+  p_client_id: string
+  p_organisation_id?: string | null
+  p_platform_percent?: JsonValue
+}
+
 export type SubmitCompanyAssignmentChangeInput = {
   p_claim_id: string
   p_payload: JsonValue

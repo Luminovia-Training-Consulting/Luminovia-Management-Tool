@@ -1,21 +1,24 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRoute } from '#app'
-import { z } from 'zod'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { courseRpc } from '~/lib/course-request'
+import type { H5pAttribution } from '~/lib/h5p-import-schema'
 import { readStudio, changeStudio, type StudioChange } from '~/lib/course-studio'
 import type { CourseWorkspace } from '~/lib/course-workspace'
-import { configureCourseQuizWithBank, type BankQuestion, type QuizConfigureEntry } from '~/lib/question-bank'
+import {
+  buildQuizSavePlan,
+  configureCourseQuizWithBank,
+  workspaceQuizSchema,
+  type BankQuestion,
+  type QuizConfigPayload,
+  type StaffQuiz,
+} from '~/lib/question-bank'
 import CourseLessons from '~/components/organisms/CourseLessons.vue'
 import H5pAttributionCard from '~/components/organisms/H5pAttributionCard.vue'
-import type {
-  QuizConfigPayload,
-  StaffQuiz,
-  StaffQuizQuestion,
-} from '~/components/organisms/CourseQuizEditor.vue'
+import type { AppendBankQuestionRequest } from '~/components/organisms/CourseQuizEditor.vue'
 const CourseStudioEditor = defineAsyncComponent(() => import('~/components/organisms/CourseStudioEditor.vue'))
 const CourseQuizEditor = defineAsyncComponent(() => import('~/components/organisms/CourseQuizEditor.vue'))
 const CourseQuestionBank = defineAsyncComponent(() => import('./CourseQuestionBank.vue'))
@@ -23,23 +26,6 @@ import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { portalCardClass } from '~/lib/tones'
-
-const staffQuizSchema = z.object({
-  version: z.int().nonnegative(),
-  published: z.boolean(),
-  pass_percent: z.int().min(0).max(100),
-  max_attempts: z.int().positive(),
-  questions: z
-    .array(
-      z.object({
-        prompt: z.string(),
-        options: z.array(z.string()).min(2).max(6),
-        correct: z.int().nonnegative().optional().default(0),
-      }),
-    )
-    .max(20),
-})
-const workspaceQuizSchema = z.object({ quiz: staffQuizSchema.nullable().optional() })
 
 const props = defineProps<{ room: CourseWorkspace; disabled: boolean }>()
 defineEmits<{ download: [id: string] }>()
@@ -49,8 +35,11 @@ const { session } = usePortalAuth()
 const open = ref(Boolean(props.room.access.learner && (route.path === '/lms' || route.path === '/learning')))
 const quizEditorOpen = ref(false)
 const stagedBankQuestions = shallowRef<BankQuestion[]>([])
-const seededQuestions = shallowRef<StaffQuizQuestion[] | null>(null)
-const bankSeedSeq = ref(0)
+const editorLinkedIds = shallowRef<string[]>([])
+const editorQuestionCount = ref(0)
+const pendingBankAppend = shallowRef<AppendBankQuestionRequest | null>(null)
+const poolWarning = ref('')
+let bankAppendSeq = 0
 const bankAbort = new AbortController()
 onScopeDispose(() => bankAbort.abort())
 
@@ -88,58 +77,53 @@ watch(
   () => [props.room.id, staffQuiz.value?.version ?? 0],
   () => {
     stagedBankQuestions.value = []
-    seededQuestions.value = null
+    pendingBankAppend.value = null
+    poolWarning.value = ''
+    editorLinkedIds.value = (staffQuiz.value?.questions ?? [])
+      .map((q) => q.source?.question_id)
+      .filter((id): id is string => Boolean(id))
+    editorQuestionCount.value = staffQuiz.value?.questions.length ?? 0
   },
 )
 
-const editorQuiz = computed<StaffQuiz | null>(() => {
-  const base = staffQuiz.value ?? null
-  if (!seededQuestions.value) return base
-  return {
-    version: base?.version ?? 0,
-    published: base?.published ?? false,
-    pass_percent: base?.pass_percent ?? 70,
-    max_attempts: base?.max_attempts ?? 3,
-    questions: seededQuestions.value,
+const selectedBankIds = computed(() => new Set(editorLinkedIds.value))
+const attributedBankQuestions = computed(() => {
+  const byId = new Map<string, H5pAttribution>()
+  const active = selectedBankIds.value
+  for (const question of staffQuiz.value?.questions ?? []) {
+    const sourceId = question.source?.question_id
+    if (sourceId && active.has(sourceId) && question.h5p_attribution) {
+      byId.set(sourceId, question.h5p_attribution)
+    }
   }
+  for (const item of stagedBankQuestions.value) {
+    if (active.has(item.id) && item.h5p_attribution) {
+      byId.set(item.id, item.h5p_attribution)
+    }
+  }
+  return Array.from(byId.entries()).map(([id, credits]) => ({ id, credits }))
 })
-
-const selectedBankIds = computed(() => new Set(stagedBankQuestions.value.map((q) => q.id)))
-const attributedBankQuestions = computed(() =>
-  stagedBankQuestions.value.filter((q) => Boolean(q.h5p_attribution)),
-)
 const canSelectBankQuestion = computed(
-  () =>
-    !props.disabled &&
-    !quizBusy.value &&
-    props.room.writable &&
-    (editorQuiz.value?.questions.length ?? 0) < 20,
+  () => !props.disabled && !quizBusy.value && props.room.writable && editorQuestionCount.value < 20,
 )
 
 function selectBankQuestion(question: BankQuestion) {
   if (!canSelectBankQuestion.value || selectedBankIds.value.has(question.id)) return
-  const baseQuestions = seededQuestions.value ?? staffQuiz.value?.questions ?? []
-  const nextQuestions: StaffQuizQuestion[] = [
-    ...baseQuestions.map((q) => ({ prompt: q.prompt, options: [...q.options], correct: q.correct })),
-    {
+  poolWarning.value = ''
+  stagedBankQuestions.value = [
+    ...stagedBankQuestions.value.filter((item) => item.id !== question.id),
+    question,
+  ]
+  pendingBankAppend.value = {
+    seq: ++bankAppendSeq,
+    question: {
       prompt: question.content.prompt,
       options: [...question.content.options],
       correct: question.content.correct,
+      source: { question_id: question.id, revision: question.revision },
+      ...(question.h5p_attribution !== undefined ? { h5p_attribution: question.h5p_attribution } : {}),
     },
-  ]
-  if (nextQuestions.length > 20) return
-  seededQuestions.value = nextQuestions
-  stagedBankQuestions.value = [...stagedBankQuestions.value, question]
-  bankSeedSeq.value++
-}
-
-function sameQuestion(a: StaffQuizQuestion, b: StaffQuizQuestion): boolean {
-  return (
-    a.prompt === b.prompt &&
-    a.correct === b.correct &&
-    a.options.length === b.options.length &&
-    a.options.every((opt, idx) => opt === b.options[idx])
-  )
+  }
 }
 
 function change(action: StudioChange) {
@@ -148,30 +132,26 @@ function change(action: StudioChange) {
 
 function submitQuiz(payload: QuizConfigPayload) {
   const staged = stagedBankQuestions.value
+  poolWarning.value = ''
+  const plan = buildQuizSavePlan(staffQuiz.value, payload, staged)
+  if (plan.kind === 'invalid_pool') {
+    poolWarning.value = plan.message
+    return
+  }
   void saveQuiz(async (ctx, current) => {
-    if (staged.length) {
-      const remaining = [...staged]
-      const entries: QuizConfigureEntry[] = payload.questions.map((q) => {
-        const matchIndex = remaining.findIndex((item) => sameQuestion(item.content, q))
-        if (matchIndex >= 0) {
-          const [matched] = remaining.splice(matchIndex, 1)
-          if (matched) return { question_id: matched.id, revision: matched.revision }
-        }
-        return { prompt: q.prompt, options: [...q.options], correct: q.correct }
-      })
+    const livePlan = buildQuizSavePlan(current, payload, staged)
+    if (livePlan.kind === 'invalid_pool') {
+      poolWarning.value = livePlan.message
+      throw new Error(livePlan.message)
+    }
+    if (livePlan.kind === 'bank') {
       await configureCourseQuizWithBank(
         ctx.client,
         ctx.session,
         {
           runId: props.room.id,
           expectedVersion: current?.version ?? 0,
-          payload: {
-            entries,
-            published: payload.published,
-            pass_percent: payload.pass_percent,
-            max_attempts: payload.max_attempts,
-            shuffle: false,
-          },
+          payload: livePlan.payload,
         },
         ctx.signal,
       )
@@ -250,7 +230,7 @@ function submitQuiz(payload: QuizConfigPayload) {
             <UIcon name="i-lucide-brain-circuit" class="size-4 text-primary" aria-hidden="true" />
           </template>
           <div class="mt-3 grid gap-3">
-            <CourseFeedback :notice="quizNotice" :warning="quizWarning" @reload="reloadQuiz" />
+            <CourseFeedback :notice="quizNotice" :warning="poolWarning || quizWarning" @reload="reloadQuiz" />
             <AsyncState
               v-if="staffQuiz === undefined"
               :state="quizStatus"
@@ -260,11 +240,14 @@ function submitQuiz(payload: QuizConfigPayload) {
             />
             <template v-else>
               <CourseQuizEditor
-                :key="`${room.id}:${staffQuiz?.version ?? 0}:${bankSeedSeq}`"
-                :quiz="editorQuiz"
+                :key="`${room.id}:${staffQuiz?.version ?? 0}`"
+                :quiz="staffQuiz"
+                :append-question="pendingBankAppend"
                 :busy="quizBusy"
                 :disabled="disabled || !room.writable"
                 @save="submitQuiz"
+                @update:linked-ids="editorLinkedIds = $event"
+                @update:question-count="editorQuestionCount = $event"
               />
               <div v-if="attributedBankQuestions.length" class="grid gap-2">
                 <p class="text-xs font-medium text-muted">
@@ -273,7 +256,7 @@ function submitQuiz(payload: QuizConfigPayload) {
                 <H5pAttributionCard
                   v-for="item in attributedBankQuestions"
                   :key="item.id"
-                  :credits="item.h5p_attribution!"
+                  :credits="item.credits"
                   question-source
                 />
               </div>

@@ -6,8 +6,14 @@ use sqlx::{PgConnection, Row};
 mod dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "AcademyStudentExamPdfOptionsInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Course {
+pub(crate) struct Course {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_run_id: Option<String>,
 }
 

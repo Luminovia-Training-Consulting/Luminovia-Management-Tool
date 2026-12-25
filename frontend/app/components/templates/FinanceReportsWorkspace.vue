@@ -96,6 +96,7 @@ watch(
 <template>
   <div v-if="current" class="space-y-5">
     <FinanceNavigation
+      v-if="!(installation.capabilities.value?.academy && current.route.section === 'learning')"
       :learning="lms"
       :scope="current.route.scope"
       :roles="current.roles"
@@ -106,8 +107,18 @@ watch(
     <PageHeader
       :level="2"
       accent="yellow"
-      :eyebrow="scopeLabels[current.route.scope]"
-      :title="lecturerView ? 'Abrechnung je Lehrkraft' : sectionTitles[current.route.section]"
+      :eyebrow="
+        installation.capabilities.value?.academy && current.route.section === 'learning'
+          ? 'Lernen'
+          : scopeLabels[current.route.scope]
+      "
+      :title="
+        lecturerView
+          ? 'Abrechnung je Lehrkraft'
+          : installation.capabilities.value?.academy && current.route.section === 'learning'
+            ? 'Lernfortschritt'
+            : sectionTitles[current.route.section]
+      "
     >
       <template
         v-if="

@@ -3,7 +3,8 @@ import { watch } from 'vue'
 import { portalClient } from '~/lib/portal-client'
 import { readPortalLink } from '~/lib/portal-setup'
 import { createPortalAuth } from '~/lib/portal-auth'
-import { clearPortalQueries } from '~/lib/query-client'
+import { clearPortalQueries, registerPortalCacheClearHook } from '~/lib/query-client'
+import { setActivePortalSession } from '~/lib/scoped-rpc'
 
 export default defineNuxtPlugin(() => {
   const config = useRuntimeConfig().public
@@ -37,16 +38,53 @@ export default defineNuxtPlugin(() => {
     { global: true },
   )
 
+  const unregisterSessionClear = registerPortalCacheClearHook(() => {
+    setActivePortalSession(null)
+  })
+
   let lastUserId = auth.session.value?.user.id ?? ''
+  let bootController: AbortController | undefined
+  let cancelIdlePrefetch: (() => void) | undefined
+
+  function cancelBootWork() {
+    bootController?.abort()
+    bootController = undefined
+    cancelIdlePrefetch?.()
+    cancelIdlePrefetch = undefined
+  }
+
   const stopCacheGuard = watch(
-    [auth.authenticated, () => auth.session.value?.user.id ?? ''],
-    ([allowed, userId]) => {
+    [auth.authenticated, () => auth.session.value],
+    ([allowed, session]) => {
+      const userId = session?.user.id ?? ''
       if (!allowed || (lastUserId && userId !== lastUserId)) {
+        cancelBootWork()
+        setActivePortalSession(null)
         clearPortalQueries()
       }
+      setActivePortalSession(allowed ? session : null)
+      const userChanged = allowed && Boolean(userId) && userId !== lastUserId
       lastUserId = allowed ? userId : ''
+      if (userChanged && portal && session) {
+        cancelBootWork()
+        const controller = new AbortController()
+        bootController = controller
+        const knownPerms = auth.permissions.value
+        void import('~/lib/portal-bootstrap')
+          .then(({ bootstrapPortalSession, scheduleIdlePrefetch }) => {
+            if (controller.signal.aborted || !portal) return null
+            return bootstrapPortalSession(portal, session, knownPerms, controller.signal).then((seeded) => {
+              if (controller.signal.aborted || !portal) return
+              const permKey = (knownPerms.length ? knownPerms : (seeded?.permissions ?? [])).join(',')
+              cancelIdlePrefetch = scheduleIdlePrefetch(portal, session, permKey, 200)
+            })
+          })
+          .catch(() => {
+            // Best-effort bootstrap prefetch must never disrupt navigation.
+          })
+      }
     },
-    { flush: 'sync' },
+    { immediate: true, flush: 'sync' },
   )
 
   const stop = watch([auth.ready, auth.authenticated, auth.supportSession], ([ready, allowed, support]) => {
@@ -77,8 +115,11 @@ export default defineNuxtPlugin(() => {
   document.addEventListener('visibilitychange', resume)
   if (import.meta.hot) {
     import.meta.hot.dispose(() => {
+      cancelBootWork()
+      unregisterSessionClear()
       stopCacheGuard()
       stop()
+      setActivePortalSession(null)
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', resume)
       dispose()

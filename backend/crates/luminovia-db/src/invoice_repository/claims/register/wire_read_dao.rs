@@ -47,7 +47,7 @@ pub(super) async fn credit(
             .values_panic([
                 uuid(invoice),
                 uuid(organisation),
-                sea_query::Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(note.reference.trim_matches(' ').to_owned()),
                 Expr::val(note.issued_on).cast_as("text").cast_as("date"),
                 Expr::val(note.currency),

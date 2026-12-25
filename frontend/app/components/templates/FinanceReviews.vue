@@ -252,9 +252,8 @@ function close() {
       <FinanceReviewQueue v-else :queue="queue" @start="start" />
     </UCard>
     <UModal
-      v-if="decision"
-      :open="true"
-      :title="actions[decision.action]"
+      :open="!!decision"
+      :title="decision ? actions[decision.action] : 'Prüfung'"
       :description="title"
       :dismissible="!busy"
       :ui="{
@@ -265,6 +264,7 @@ function close() {
     >
       <template #body>
         <FinanceReviewDecisionForm
+          v-if="decision"
           v-model:decision="decision"
           v-model:attachment="attachment"
           :action-label="actions[decision.action]"

@@ -301,7 +301,6 @@ function save() {
       @download="transfer()"
     />
     <UModal
-      v-if="mediaOpen"
       :open="mediaOpen"
       :title="item.original_name"
       :description="`${item.mime_type} · ${fileSize(item.size_bytes)}`"
@@ -314,7 +313,7 @@ function save() {
       <template #body>
         <div class="grid gap-3">
           <UAlert v-if="previewError" color="error" variant="soft" role="alert" :description="previewError" />
-          <p v-else-if="busy && !mediaUrl" role="status" class="py-8 text-center text-muted-foreground">
+          <p v-else-if="busy && !mediaUrl" role="status" class="py-8 text-center text-muted">
             Vorschau wird geladen …
           </p>
           <audio v-else-if="mediaKind === 'audio' && mediaUrl" controls :src="mediaUrl" class="w-full" />
@@ -422,7 +421,7 @@ function save() {
           <span>Version {{ entry.version }} · {{ statuses[entry.status] ?? entry.status }}</span>
           <span>{{ entry.original_name }} · {{ formatDateTimeDe(entry.created_at) }}</span>
           <div v-if="entry.sha256" class="flex flex-wrap items-center gap-1.5">
-            <small class="font-mono text-xs text-muted-foreground">SHA-256 {{ entry.sha256 }}</small>
+            <small class="font-mono text-xs text-muted">SHA-256 {{ entry.sha256 }}</small>
             <UButton
               type="button"
               color="neutral"

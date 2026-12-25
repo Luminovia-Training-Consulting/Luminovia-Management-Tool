@@ -1,7 +1,7 @@
 use super::super::{DENIED, Result};
 use crate::invoice_repository::academy_activity_dao as commands;
 use crate::invoice_repository::builder::statement;
-use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
+use sea_query::{Expr, ExprTrait, OnConflict, Query};
 use sqlx::PgConnection;
 
 pub(super) async fn current(
@@ -33,7 +33,7 @@ pub(super) async fn ensure_ui(db: &mut PgConnection) -> Result<()> {
         Query::insert()
             .into_table(("private", "academy_personal_write_ui"))
             .columns(["user_id"])
-            .values_panic([Expr::from(Func::cust("auth.uid"))])
+            .values_panic([crate::invoice_repository::builder::auth_uid()])
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );
     sqlx::query_with(sql, args).execute(db).await?;

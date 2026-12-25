@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const props = withDefaults(
   defineProps<{
@@ -26,7 +26,6 @@ const emit = defineEmits<{
   confirm: []
 }>()
 
-const phraseId = useId()
 const phraseInput = ref('')
 
 watch(
@@ -37,6 +36,13 @@ watch(
 )
 
 const requiresPhrase = computed(() => Boolean(props.confirmPhrase && props.confirmPhrase.length > 0))
+const resolvedDescription = computed(
+  () =>
+    props.description ||
+    (requiresPhrase.value
+      ? 'Bitte bestätige die Aktion durch Eingabe des Bestätigungsworts.'
+      : 'Bitte prüfe die Angaben und bestätige diese Aktion.'),
+)
 const canConfirm = computed(
   () => !props.busy && (!requiresPhrase.value || phraseInput.value.trim() === (props.confirmPhrase ?? '')),
 )
@@ -56,23 +62,19 @@ function onConfirm() {
   <UModal
     :open="props.open"
     :title="props.title"
-    :description="props.description"
+    :description="resolvedDescription"
     :dismissible="!props.busy"
     @update:open="onUpdateOpen"
   >
     <template #body>
       <div class="space-y-4">
         <slot />
-        <div v-if="requiresPhrase" class="space-y-2">
-          <label
-            :for="phraseId"
-            class="block text-sm font-medium leading-none"
-            :class="props.variant === 'destructive' ? 'text-danger' : ''"
-          >
-            Zur Bestätigung „{{ props.confirmPhrase }}“ eingeben
-          </label>
+        <UFormField
+          v-if="requiresPhrase"
+          :label="`Zur Bestätigung „${props.confirmPhrase}“ eingeben`"
+          :ui="{ label: props.variant === 'destructive' ? 'text-danger' : undefined }"
+        >
           <UInput
-            :id="phraseId"
             v-model="phraseInput"
             :disabled="props.busy"
             :placeholder="props.confirmPhrase"
@@ -80,7 +82,7 @@ function onConfirm() {
             class="w-full"
             @keydown.enter.prevent="onConfirm"
           />
-        </div>
+        </UFormField>
       </div>
     </template>
     <template #footer>

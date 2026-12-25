@@ -69,6 +69,7 @@ const {
     v-if="props.mode === 'directory'"
     :open="true"
     :title="title[props.mode]"
+    description="Kontakte durchsuchen und eine direkte Unterhaltung starten."
     :dismissible="!busy"
     :ui="{
       content: 'max-h-[92dvh] w-[min(42rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
@@ -89,7 +90,7 @@ const {
           @search="searchCourses"
           @apply="group"
         />
-        <p v-if="error" role="alert" class="mt-4 text-destructive">{{ error }}</p>
+        <p v-if="error" role="alert" class="mt-4 text-error">{{ error }}</p>
       </template>
     </template>
   </UModal>
@@ -97,6 +98,7 @@ const {
     v-else
     :open="true"
     :title="title[props.mode]"
+    description="Chat-Einstellungen, Benachrichtigungen und Gruppenaktionen verwalten."
     :dismissible="!busy"
     :ui="{
       content:
@@ -146,7 +148,7 @@ const {
           @set-mode="mode = $event"
           @update="update"
         />
-        <p v-if="error" role="alert" class="mt-4 text-destructive">{{ error }}</p>
+        <p v-if="error" role="alert" class="mt-4 text-error">{{ error }}</p>
       </template>
     </template>
   </USlideover>

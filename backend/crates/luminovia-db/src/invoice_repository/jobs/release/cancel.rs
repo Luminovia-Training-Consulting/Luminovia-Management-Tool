@@ -156,8 +156,12 @@ impl Locked {
     }
     pub(super) async fn leave(&self, db: &mut PgConnection) -> Result<()> {
         let lecturer_rooms = dao::rooms(db, dao::Rooms::Lecturer).await?;
+        let lecturer_ids: Vec<String> = lecturer_rooms
+            .iter()
+            .map(|(room, _)| room.clone())
+            .collect();
+        wire_read_dao::remove_many(db, &lecturer_ids, jiff::Timestamp::now().to_string()).await?;
         for (room, owner) in lecturer_rooms {
-            remove(db, &room).await?;
             if owner.as_ref() == Some(&self.teacher) {
                 let next = dao::successor(db, &room).await?;
                 ownership_dao::owner(&mut *db, &room, next).await?;

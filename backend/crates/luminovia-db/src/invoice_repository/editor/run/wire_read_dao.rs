@@ -26,7 +26,6 @@ pub(super) async fn template(
 
 fn exam_statement(run: &str) -> sea_query::WithQuery {
     use crate::invoice_repository::activity_dao::{business, business_write};
-    use sea_query::Func;
 
     // The edit view permits INSERT only. Return a constant so the command
     // does not require SELECT privileges on any of its columns.
@@ -36,7 +35,7 @@ fn exam_statement(run: &str) -> sea_query::WithQuery {
         .values_panic([
             uuid(run),
             Expr::Constant(true.into()),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
         ])
         .returning(Query::returning().expr(Expr::Constant(1.into())))
         .take();

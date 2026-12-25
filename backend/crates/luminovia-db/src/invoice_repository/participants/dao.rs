@@ -2,7 +2,7 @@
 //! applies to the combined timeline, including records sharing a timestamp.
 use super::{Cursor, LIMIT};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Keyword, Order, Query, SelectStatement, UnionType};
+use sea_query::{Expr, ExprTrait, Keyword, Order, Query, SelectStatement, UnionType};
 use sqlx::{Error, PgConnection, postgres::PgRow};
 fn time(value: &str) -> Expr {
     Expr::val(value.to_owned())
@@ -189,7 +189,7 @@ pub(super) async fn invite(
             ])
             .values_panic([
                 uuid(org),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(request),
                 Expr::val(code),
                 Expr::val(target.map(str::to_owned))
@@ -259,7 +259,7 @@ fn membership_insert(org: &str, user: &str, link: &str) -> WithQuery {
                 uuid(user),
                 Expr::Constant("pending".into()),
                 uuid(link),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::Constant(1.into()),
             ])
             .returning_col("organisation_id")
@@ -294,7 +294,7 @@ fn change_query(action: Membership<'_>, next: i32, prior: i32) -> WithQuery {
                 .value("status", Expr::Constant("pending".into()))
                 .value("invitation_id", Expr::Keyword(Keyword::Null))
                 .value("link_request_id", uuid(link))
-                .value("invited_by", Func::cust("auth.uid"))
+                .value("invited_by", crate::invoice_repository::builder::auth_uid())
                 .value("joined_at", Expr::Keyword(Keyword::Null))
                 .value("removed_at", Expr::Keyword(Keyword::Null))
                 .and_where(Expr::col("status").eq(Expr::Constant("removed".into())));

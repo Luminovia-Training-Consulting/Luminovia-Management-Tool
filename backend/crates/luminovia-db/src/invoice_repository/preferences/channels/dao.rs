@@ -37,7 +37,7 @@ pub(super) async fn reminders(
         Expr::from(Func::cust("unnest").arg(Expr::val(values).cast_as("text[]")))
     };
     let q = Query::select()
-        .expr(Func::cust("auth.uid"))
+        .expr(crate::invoice_repository::builder::auth_uid())
         .expr(unpack(kinds))
         .expr(unpack(resources).cast_as("uuid"))
         .expr(instant(at))

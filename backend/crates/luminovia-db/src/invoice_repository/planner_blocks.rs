@@ -14,7 +14,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 pub(super) mod assignment;
 mod documents;
-mod package;
+pub(crate) mod package;
 pub use package::{block_load_template_hooks, block_load_times_hooks};
 pub use review::block_edit_template_hooks;
 mod documents_dao;
@@ -236,8 +236,10 @@ super::api_routes::api_routes! {
  Confirm(assignment::Confirm),"confirm_training_block_assignment",true,assignment::confirm;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ListTrainingBlockImportsInput"))]
 #[serde(deny_unknown_fields)]
-struct Company {
+pub(crate) struct Company {
     p_organisation_id: String,
 }
 fn id(s: &str) -> Result<String> {

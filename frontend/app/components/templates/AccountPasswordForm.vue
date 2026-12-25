@@ -15,13 +15,18 @@ const { capabilities, state, refresh } = useInstallation()
 const config = useRuntimeConfig().public
 const password = ref('')
 const repeat = ref('')
+const showPassword = ref(false)
+const showRepeat = ref(false)
 const busy = ref(false)
 const message = ref('')
+const messageTone = ref<'success' | 'error'>('success')
 const done = ref(false)
 
 function clear() {
   password.value = ''
   repeat.value = ''
+  showPassword.value = false
+  showRepeat.value = false
 }
 
 watch(
@@ -37,17 +42,23 @@ async function change() {
   const actor = session.value
   if (!client || !actor || !capabilities.value?.writable || busy.value || done.value) return
   if (!validPassword(password.value)) {
+    messageTone.value = 'error'
     message.value = 'Bitte beachte die Passwortregeln.'
     return
   }
   if (password.value !== repeat.value) {
+    messageTone.value = 'error'
     message.value = 'Beide Eingaben müssen übereinstimmen.'
+    return
+  }
+  if (!navigator.onLine) {
+    messageTone.value = 'error'
+    message.value = 'Keine Internetverbindung. Bitte verbinde dich erneut und versuche es noch einmal.'
     return
   }
   busy.value = true
   message.value = ''
   const value = password.value
-  clear()
   try {
     const assurance = await client.auth.mfa.getAuthenticatorAssuranceLevel()
     if (
@@ -58,16 +69,27 @@ async function change() {
       await recheck()
       throw new Error('assurance')
     }
-    if (session.value !== actor || !capabilities.value?.writable || !navigator.onLine) return
+    if (!navigator.onLine) {
+      if (session.value === actor) {
+        messageTone.value = 'error'
+        message.value = 'Keine Internetverbindung. Bitte verbinde dich erneut und versuche es noch einmal.'
+      }
+      return
+    }
+    if (session.value !== actor || !capabilities.value?.writable) return
     await savePortalPassword(client, actor, config.supabaseUrl, config.supabasePublishableKey, value)
     if (session.value === actor) {
+      clear()
       done.value = true
+      messageTone.value = 'success'
       message.value = 'Dein Passwort wurde geändert.'
     }
   } catch {
-    if (session.value === actor)
+    if (session.value === actor) {
+      messageTone.value = 'error'
       message.value =
         'Die Änderung konnte nicht bestätigt werden. Prüfe deine Verbindung und melde dich erneut an.'
+    }
   } finally {
     busy.value = false
   }
@@ -75,54 +97,98 @@ async function change() {
 </script>
 
 <template>
-  <main class="grid min-h-dvh place-items-center bg-background px-4 py-8 text-foreground">
+  <div
+    :class="
+      session
+        ? 'grid min-h-[calc(100dvh-10rem)] place-items-center px-4 py-8 text-default'
+        : 'grid min-h-dvh place-items-center bg-canvas px-4 py-8 text-default'
+    "
+  >
     <UCard
       :class="[portalCardClass({ accent: 'blue' }), 'w-full max-w-md rounded-3xl shadow-md']"
       :ui="{ body: 'grid gap-5 p-6' }"
     >
-      <PageTitle title="Passwort ändern" :level="1" size="xl" />
+      <PageTitle title="Passwort ändern" :level="session ? 2 : 1" size="xl" />
       <AsyncState v-if="state !== 'ready'" :state="state" @retry="refresh" />
       <p v-else-if="!capabilities?.writable">Änderungen sind momentan gesperrt.</p>
       <form v-else-if="session && !done" class="grid gap-4" @submit.prevent="change">
-        <label class="grid gap-1">
-          Neues Passwort
-          <UInput
-            :model-value="password"
-            type="password"
-            autocomplete="new-password"
-            maxlength="128"
-            required
-            :disabled="busy"
-            aria-describedby="rules"
-            @update:model-value="password = String($event ?? '')"
-          />
-        </label>
-        <p id="rules" class="text-sm text-muted-foreground">
+        <div class="grid gap-1">
+          <label for="account-new-password" class="text-sm font-medium">Neues Passwort</label>
+          <div class="relative">
+            <UInput
+              id="account-new-password"
+              :model-value="password"
+              :type="showPassword ? 'text' : 'password'"
+              autocomplete="new-password"
+              maxlength="128"
+              required
+              :disabled="busy"
+              aria-describedby="rules"
+              class="w-full pr-12"
+              @update:model-value="password = String($event ?? '')"
+            />
+            <UButton
+              type="button"
+              color="neutral"
+              variant="ghost"
+              size="md"
+              square
+              :icon="showPassword ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+              class="absolute inset-y-0 right-0 text-muted"
+              :aria-label="showPassword ? 'Passwort ausblenden' : 'Passwort anzeigen'"
+              :disabled="busy"
+              @click="showPassword = !showPassword"
+            />
+          </div>
+        </div>
+        <p id="rules" class="text-sm text-muted">
           8 bis 128 Zeichen mit Groß- und Kleinbuchstaben, Ziffer und Sonderzeichen (z. B. !, # oder ?).
         </p>
-        <label class="grid gap-1">
-          Passwort wiederholen
-          <UInput
-            :model-value="repeat"
-            type="password"
-            autocomplete="new-password"
-            maxlength="128"
-            required
-            :disabled="busy"
-            @update:model-value="repeat = String($event ?? '')"
-          />
-        </label>
+        <div class="grid gap-1">
+          <label for="account-repeat-password" class="text-sm font-medium">Passwort wiederholen</label>
+          <div class="relative">
+            <UInput
+              id="account-repeat-password"
+              :model-value="repeat"
+              :type="showRepeat ? 'text' : 'password'"
+              autocomplete="new-password"
+              maxlength="128"
+              required
+              :disabled="busy"
+              class="w-full pr-12"
+              @update:model-value="repeat = String($event ?? '')"
+            />
+            <UButton
+              type="button"
+              color="neutral"
+              variant="ghost"
+              size="md"
+              square
+              :icon="showRepeat ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+              class="absolute inset-y-0 right-0 text-muted"
+              :aria-label="showRepeat ? 'Wiederholung ausblenden' : 'Wiederholung anzeigen'"
+              :disabled="busy"
+              @click="showRepeat = !showRepeat"
+            />
+          </div>
+        </div>
         <UButton
           type="submit"
-          class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+          class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
           :disabled="busy"
           >Passwort speichern</UButton
         >
       </form>
-      <p v-if="message" role="status">{{ message }}</p>
+      <UAlert
+        v-if="message"
+        :color="messageTone"
+        variant="subtle"
+        :role="messageTone === 'error' ? 'alert' : 'status'"
+        :description="message"
+      />
       <UButton to="/settings" color="neutral" variant="outline" class="rounded-full">
         Zu den Einstellungen
       </UButton>
     </UCard>
-  </main>
+  </div>
 </template>

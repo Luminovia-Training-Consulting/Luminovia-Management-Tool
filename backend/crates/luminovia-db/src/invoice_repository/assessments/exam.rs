@@ -2,12 +2,17 @@ mod wire_read_dao;
 use super::*;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseTextExamInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Read {
+pub(crate) struct Read {
     p_run_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_revision: Option<i32>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_learner_id: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i32>", optional))]
     p_offset: i32,
 }
 

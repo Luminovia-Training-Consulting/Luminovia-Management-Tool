@@ -149,7 +149,7 @@ function quickActionsFor(company: Company): DropdownMenuItem[][] {
     <slot name="header-actions" />
     <header class="flex flex-wrap items-center justify-between gap-2 px-1">
       <h3 class="font-display text-base font-semibold">Geladene Unternehmen</h3>
-      <span class="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+      <span class="text-xs text-muted tabular-nums" aria-live="polite">
         {{ filtered.length }} von {{ totalLoaded }} geladen
       </span>
     </header>
@@ -211,11 +211,11 @@ function quickActionsFor(company: Company): DropdownMenuItem[][] {
                   v-else-if="company.lms_enabled === false"
                   color="neutral"
                   variant="outline"
-                  class="text-muted-foreground"
+                  class="text-muted"
                   >Kein LMS</UBadge
                 >
               </span>
-              <span v-if="metaLine(company)" class="text-xs font-normal text-muted-foreground wrap-anywhere">
+              <span v-if="metaLine(company)" class="text-xs font-normal text-muted wrap-anywhere">
                 {{ metaLine(company) }}
               </span>
             </span>
@@ -240,7 +240,7 @@ function quickActionsFor(company: Company): DropdownMenuItem[][] {
 
         <p
           v-if="primaryContactText(company)"
-          class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground wrap-anywhere"
+          class="flex min-w-0 items-center gap-1.5 text-xs text-muted wrap-anywhere"
         >
           <UIcon name="i-lucide-user-round" class="size-3.5 shrink-0" aria-hidden="true" />
           <span class="min-w-0 wrap-anywhere">{{ primaryContactText(company) }}</span>
@@ -252,10 +252,10 @@ function quickActionsFor(company: Company): DropdownMenuItem[][] {
             :key="item.key"
             class="flex min-w-0 items-center gap-1.5 rounded-lg border border-hairline/70 bg-surface-muted/40 px-2.5 py-1.5"
           >
-            <UIcon :name="item.icon" class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <UIcon :name="item.icon" class="size-3.5 shrink-0 text-muted" aria-hidden="true" />
             <div class="min-w-0 leading-tight">
-              <dd class="text-xs font-semibold text-foreground tabular-nums">{{ item.value }}</dd>
-              <dt class="truncate text-[11px] text-muted-foreground">{{ item.label }}</dt>
+              <dd class="text-xs font-semibold text-default tabular-nums">{{ item.value }}</dd>
+              <dt class="truncate text-[11px] text-muted">{{ item.label }}</dt>
             </div>
           </div>
         </dl>

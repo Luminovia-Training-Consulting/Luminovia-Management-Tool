@@ -83,7 +83,7 @@ pub(super) async fn publish(db: &mut PgConnection, input: PublishArgs<'_>) -> Re
                 Expr::val(input.target)
                     .cast_as("text")
                     .cast_as("timestamptz"),
-                sea_query::Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;
@@ -112,7 +112,7 @@ pub(super) async fn decision(db: &mut PgConnection, input: DecisionArgs<'_>) -> 
                 Expr::val(input.revision),
                 Expr::val(input.accepted),
                 Expr::val(input.reason),
-                sea_query::Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;

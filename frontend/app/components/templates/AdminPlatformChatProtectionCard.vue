@@ -117,7 +117,7 @@ onMounted(() => {
           <h3 class="font-display text-lg leading-tight font-semibold tracking-tight wrap-anywhere">
             Globaler Kurschat-Schutz
           </h3>
-          <p class="text-sm text-muted-foreground wrap-anywhere">
+          <p class="text-sm text-muted wrap-anywhere">
             Erzwingt die Schutzrichtlinie für alle Kurschats plattformweit und übersteuert
             unternehmensspezifische Ausnahmen.
           </p>
@@ -141,7 +141,7 @@ onMounted(() => {
       description="Der globale Kurschat-Schutz kann nur von Plattform-Administrator:innen verwaltet werden."
     />
     <template v-else>
-      <p class="text-sm text-muted-foreground">
+      <p class="text-sm text-muted">
         {{
           globalEnabled
             ? 'Der Schutz ist aktuell für alle Organisationen verbindlich aktiv. Einzelne Unternehmen können ihn nicht abschalten.'

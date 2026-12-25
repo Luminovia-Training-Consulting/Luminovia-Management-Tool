@@ -2,7 +2,7 @@ use super::{PgConnection, Result, Subject};
 use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{
-    CommonTableExpression, Expr, ExprTrait, Func, OnConflict, Order, Query, SelectStatement,
+    CommonTableExpression, Expr, ExprTrait, OnConflict, Order, Query, SelectStatement,
     SubQueryStatement, WithQuery,
 };
 use sqlx::postgres::PgRow;
@@ -198,7 +198,7 @@ fn issue_query(i: Issue<'_>) -> WithQuery {
         .take();
     journal(
         write,
-        Func::cust("auth.uid").into(),
+        crate::invoice_repository::builder::auth_uid(),
         "academy.support.granted",
         uuid(i.id),
     )
@@ -207,7 +207,7 @@ fn revoke_query(now: String) -> WithQuery {
     let write = Query::update()
         .table(("private", "academy_support_mutate_revoke"))
         .value("revoked_at", timestamp(now))
-        .value("revoked_by", Func::cust("auth.uid"))
+        .value("revoked_by", crate::invoice_repository::builder::auth_uid())
         .and_where(Expr::col("revoked_at").is_null())
         .returning(Query::returning().columns(["id", "revoked_by"]))
         .take();
@@ -274,7 +274,7 @@ pub(super) async fn record_read(db: &mut PgConnection, id: &str, now: String) ->
             .columns(["grant_id", "actor_id", "accessed_at"])
             .values_panic([
                 uuid(id),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(now).cast_as("text").cast_as("timestamptz"),
             ]),
     );

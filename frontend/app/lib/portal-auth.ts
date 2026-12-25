@@ -15,6 +15,7 @@ const unavailable = 'Die Anmeldung ist gerade nicht verfügbar. Bitte versuche e
 const transientWarning = 'Die Sitzung wird vorübergehend nicht neu bestätigt. Bitte prüfe deine Verbindung.'
 const noConfig = 'Die Verbindung zum Portal ist nicht konfiguriert.'
 const noAccess = 'Für dieses Konto ist kein Portalzugriff freigeschaltet.'
+const sessionExpired = 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.'
 const validEmail = (email: string) => email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 const invalidLink = 'Dieser Link ist ungültig oder abgelaufen. Fordere einen neuen Link an.'
 
@@ -28,17 +29,20 @@ function rpcStatus(result: unknown): number | undefined {
   return undefined
 }
 
-function isExplicitAuthDenial(reason: unknown, status?: number): boolean {
+function isExpiredTokenError(reason: unknown, status?: number): boolean {
   const code = reason && typeof reason === 'object' && 'code' in reason ? String(reason.code ?? '') : ''
   const httpStatus = status ?? rpcStatus(reason)
-  return (
-    httpStatus === 401 ||
-    httpStatus === 403 ||
-    code === '42501' ||
-    code === 'PT401' ||
-    code === 'PT403' ||
-    code === 'PGRST301'
-  )
+  return httpStatus === 401 || code === 'PT401' || code === 'PGRST301'
+}
+
+function isAccessDeniedError(reason: unknown, status?: number): boolean {
+  const code = reason && typeof reason === 'object' && 'code' in reason ? String(reason.code ?? '') : ''
+  const httpStatus = status ?? rpcStatus(reason)
+  return httpStatus === 403 || code === '42501' || code === 'PT403'
+}
+
+function isExplicitAuthDenial(reason: unknown, status?: number): boolean {
+  return isExpiredTokenError(reason, status) || isAccessDeniedError(reason, status)
 }
 
 type Factor = { id: string; label: string }
@@ -69,6 +73,7 @@ export function createPortalAuth(
   let revision = 0
   let pending = Promise.resolve()
   let disposed = false
+  let suppressNextSignedOut = false
   let unsubscribe: (() => void) | undefined
 
   function clearAccess() {
@@ -82,7 +87,51 @@ export function createPortalAuth(
     passwordRequired.value = false
   }
 
-  async function check(next: Session | null, refresh = false, yieldLock = false) {
+  async function expireSession(version: number) {
+    if (!client || version !== revision || disposed) return
+    current = null
+    connected.value = false
+    clearAccess()
+    notice.value = ''
+    error.value = sessionExpired
+    suppressNextSignedOut = true
+    try {
+      await client.auth.signOut({ scope: 'local' })
+    } catch {
+      // Local state is already cleared; keep the user signed out in the UI.
+    } finally {
+      suppressNextSignedOut = false
+    }
+  }
+
+  async function tryRefreshSession(expected: Session, version: number): Promise<Session | null> {
+    if (!client || version !== revision || disposed) return null
+    const refreshFn = (
+      client.auth as {
+        refreshSession?: () => Promise<{ data?: { session?: Session | null }; error?: unknown }>
+      }
+    ).refreshSession
+    if (typeof refreshFn !== 'function') return null
+    try {
+      const refreshed = await refreshFn.call(client.auth)
+      if (version !== revision || disposed) return null
+      const fresh = refreshed.data?.session
+      if (
+        refreshed.error ||
+        !fresh ||
+        fresh.user.id !== expected.user.id ||
+        !fresh.access_token ||
+        fresh.access_token === expected.access_token
+      ) {
+        return null
+      }
+      return fresh
+    } catch {
+      return null
+    }
+  }
+
+  async function check(next: Session | null, refresh = false, yieldLock = false, tokenRetried = false) {
     if (!client || disposed) return
     const version = ++revision
     if (next?.user.id !== current?.user.id) clearPortalQueries()
@@ -118,7 +167,19 @@ export function createPortalAuth(
       if (version !== revision) return
       const status = rpcStatus(result)
       const code = result.error?.code
-      const denied = isExplicitAuthDenial(result.error, status) || (!result.error && result.data === false)
+      if (isExpiredTokenError(result.error, status)) {
+        if (!tokenRetried) {
+          const fresh = await tryRefreshSession(next, version)
+          if (version !== revision || disposed) return
+          if (fresh) {
+            await check(fresh, refresh, false, true)
+            return
+          }
+        }
+        await expireSession(version)
+        return
+      }
+      const denied = isAccessDeniedError(result.error, status) || (!result.error && result.data === false)
       const installationId = options?.supportInstallationId
       if ((denied && !installationId) || (!result.error && result.data !== true && !denied)) {
         clearAccess()
@@ -214,6 +275,18 @@ export function createPortalAuth(
       const access = accessResult.value
       if (!access) throw new Error('permissions')
       if (access.error) {
+        if (isExpiredTokenError(access.error, rpcStatus(access))) {
+          if (!tokenRetried) {
+            const fresh = await tryRefreshSession(next, version)
+            if (version !== revision || disposed) return
+            if (fresh) {
+              await check(fresh, refresh, false, true)
+              return
+            }
+          }
+          await expireSession(version)
+          return
+        }
         throw Object.assign(new Error('permissions'), {
           code: access.error.code,
           status: rpcStatus(access),
@@ -233,6 +306,18 @@ export function createPortalAuth(
       error.value = ''
     } catch (reason) {
       if (version === revision) {
+        if (isExpiredTokenError(reason)) {
+          if (!tokenRetried) {
+            const fresh = await tryRefreshSession(next, version)
+            if (version !== revision || disposed) return
+            if (fresh) {
+              await check(fresh, refresh, false, true)
+              return
+            }
+          }
+          await expireSession(version)
+          return
+        }
         const explicitDenial = isExplicitAuthDenial(reason)
         if (refresh && (session.value || supportSession.value) && !explicitDenial) {
           notice.value = transientWarning
@@ -258,6 +343,10 @@ export function createPortalAuth(
     const start = revision
     const { data } = client.auth.onAuthStateChange((event, next) => {
       if (disposed || link || event === 'INITIAL_SESSION') return
+      if (event === 'SIGNED_OUT' && suppressNextSignedOut) {
+        suppressNextSignedOut = false
+        return
+      }
       if (event === 'PASSWORD_RECOVERY') resetActor = next?.user.id ?? null
       if (event === 'SIGNED_IN' && current?.access_token === next?.access_token && next) return
       const refresh =

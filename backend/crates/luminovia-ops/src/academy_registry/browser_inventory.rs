@@ -18,6 +18,7 @@ pub(super) const FIXED: &[&str] = &[
     "manifest.webmanifest",
     "push-sw.js",
     "sw.js",
+    "theme.js",
 ];
 
 use super::canonical_sha256;
@@ -137,20 +138,32 @@ pub(super) fn approved(path: &str) -> bool {
     let Some(rest) = path.strip_prefix("assets/") else {
         return false;
     };
-    let (stem, ext) = match rest.rsplit_once('.') {
-        Some(pair) => pair,
-        None => return false,
+    let Some((stem, ext)) = rest.rsplit_once('.') else {
+        return false;
     };
-    if ext != "js" && ext != "css" || stem.is_empty() || stem.len() > 128 {
+    if !matches!(ext, "js" | "css" | "woff2") || !stem.is_ascii() {
         return false;
     }
-    // A dash can also occur inside the eight-byte asset hash.
-    if !stem.is_ascii() || stem.len() < 10 {
+    if ext == "js"
+        && let Some(hex) = stem.strip_prefix("runtime-config-")
+    {
+        return hex.len() == 12
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    }
+    if ext == "js" && stem.len() == 8 {
+        return stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    }
+    if !(10..=128).contains(&stem.len()) {
         return false;
     }
     let (name, tail) = stem.split_at(stem.len() - 9);
-    let Some(suffix) = tail.strip_prefix('-') else {
-        return false;
+    let hash = match (ext, tail.as_bytes().first()) {
+        ("js" | "css", Some(b'-')) | ("css" | "woff2", Some(b'.')) => &tail[1..],
+        _ => return false,
     };
     !name.is_empty()
         && name.len() <= 119
@@ -158,8 +171,8 @@ pub(super) fn approved(path: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-        && suffix.len() == 8
-        && suffix
+        && hash.len() == 8
+        && hash
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }

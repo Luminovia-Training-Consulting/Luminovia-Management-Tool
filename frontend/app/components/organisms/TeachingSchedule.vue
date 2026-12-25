@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
 import { meetingHref } from '~/lib/agenda-command'
 import { preparationIds, checklist, type Lesson, type TeachingDay, type PreparationId } from '~/lib/dashboard'
 import { getDateTimeFormatter } from '~/lib/format-cache'
@@ -42,12 +43,47 @@ const lessons = computed(() =>
       </h2>
       <div class="flex flex-wrap items-center gap-2">
         <slot name="header-actions" />
-        <span class="text-xs text-muted-foreground">{{ day.time_zone }}</span>
+        <span class="text-xs text-muted">{{ day.time_zone }}</span>
       </div>
     </header>
-    <p v-if="!lessons.length" class="text-sm text-muted-foreground">
-      Heute sind keine Unterrichtstermine eingetragen.
-    </p>
+    <AsyncState
+      v-if="!lessons.length"
+      state="empty"
+      icon="i-lucide-calendar-check"
+      title="Unterrichtsfreier Tag"
+      message="Heute sind keine Unterrichtstermine eingetragen."
+    >
+      <template #actions>
+        <UButton
+          to="/calendar"
+          color="primary"
+          variant="soft"
+          size="sm"
+          icon="i-lucide-calendar-days"
+          class="rounded-full"
+          >Kalender öffnen</UButton
+        >
+        <UButton
+          to="/orders"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-briefcase"
+          class="rounded-full"
+          >Aufträge prüfen</UButton
+        >
+        <UButton
+          v-if="lms"
+          to="/delivery"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-book-marked"
+          class="rounded-full"
+          >Klassenbuch</UButton
+        >
+      </template>
+    </AsyncState>
     <article
       v-for="{ session, link } in lessons"
       :key="session.id"
@@ -55,12 +91,12 @@ const lessons = computed(() =>
     >
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="grid min-w-0 gap-1">
-          <p class="text-xs text-muted-foreground">
+          <p class="text-xs text-muted">
             <time :datetime="session.starts_at">{{ format.format(new Date(session.starts_at)) }}</time> –
             <time :datetime="session.ends_at">{{ format.format(new Date(session.ends_at)) }}</time>
           </p>
           <h3 class="font-semibold wrap-anywhere">{{ session.title }}</h3>
-          <p v-if="session.customer_name" class="text-muted-foreground wrap-anywhere">
+          <p v-if="session.customer_name" class="text-muted wrap-anywhere">
             {{ session.customer_name }}
           </p>
         </div>
@@ -84,7 +120,7 @@ const lessons = computed(() =>
       </div>
       <address
         v-if="session.course_contact"
-        class="flex flex-wrap gap-x-3 text-muted-foreground not-italic wrap-anywhere"
+        class="flex flex-wrap gap-x-3 text-muted not-italic wrap-anywhere"
       >
         <strong>{{ session.course_contact.name }}</strong><span>{{ session.course_contact.email }}</span
         ><span>{{ session.course_contact.phone }}</span>

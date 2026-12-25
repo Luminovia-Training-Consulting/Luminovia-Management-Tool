@@ -1,15 +1,25 @@
-import { useNuxtApp } from '#app'
+import { useNuxtApp } from '#imports'
 import { computed, effectScope, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { usePortal } from './usePortal'
 import { usePortalAuth } from './usePortalAuth'
 import { sessionReadRequest } from '~/lib/order-request'
+import {
+  REFERENCE_QUERY_STALE_MS,
+  peekPortalQuery,
+  portalBootstrapKey,
+  registerPortalCacheClearHook,
+  removePortalQuery,
+  setPortalQueryData,
+} from '~/lib/query-client'
 import { withReadRetry } from '~/lib/read-retry'
 import { accessDenied } from '~/lib/scoped-rpc'
 
 const roleListSchema = z.array(z.string())
+const ROLES_CACHE_TTL_MS = REFERENCE_QUERY_STALE_MS
 
 type RoleFailure = 'denied' | 'unavailable'
+type CachedRoles = { roles: readonly string[]; fetchedAt: number }
 type InflightLookup = { controller: AbortController; promise: Promise<readonly string[]> }
 
 function createSessionRolesState() {
@@ -21,7 +31,7 @@ function createSessionRolesState() {
   const retryCount = ref(0)
   const sources = shallowRef<readonly (() => boolean)[]>([])
   const shouldFetch = computed(() => sources.value.some((fn) => fn()))
-  const cache = new Map<string, readonly string[]>()
+  const cache = new Map<string, CachedRoles>()
   const inflight = new Map<string, InflightLookup>()
   let activeUser = ''
 
@@ -32,6 +42,17 @@ function createSessionRolesState() {
     inflight.clear()
   }
 
+  function resetAll() {
+    activeUser = ''
+    cache.clear()
+    clearInflight()
+    roles.value = []
+    loaded.value = false
+    error.value = null
+  }
+
+  const unregisterClear = registerPortalCacheClearHook(resetAll)
+
   function register(enabled: () => boolean) {
     sources.value = [...sources.value, enabled]
     return () => {
@@ -40,8 +61,33 @@ function createSessionRolesState() {
   }
 
   function retry() {
+    if (activeUser) {
+      cache.delete(activeUser)
+      removePortalQuery(portalBootstrapKey(activeUser, 'session_directory', 'roles'))
+    }
+    clearInflight()
     error.value = null
     retryCount.value++
+  }
+
+  function readCachedRoles(userId: string): readonly string[] | undefined {
+    const local = cache.get(userId)
+    if (local && Date.now() - local.fetchedAt < ROLES_CACHE_TTL_MS) {
+      return local.roles
+    }
+    if (local) cache.delete(userId)
+    const seeded = peekPortalQuery<readonly string[]>(
+      portalBootstrapKey(userId, 'session_directory', 'roles'),
+      ROLES_CACHE_TTL_MS,
+    )
+    if (seeded) {
+      const parsed = roleListSchema.safeParse(seeded)
+      if (parsed.success) {
+        cache.set(userId, { roles: parsed.data, fetchedAt: Date.now() })
+        return parsed.data
+      }
+    }
+    return undefined
   }
 
   async function fetchRolesForUser(userId: string, signal: AbortSignal): Promise<readonly string[]> {
@@ -64,7 +110,10 @@ function createSessionRolesState() {
       },
       { signal },
     )
-    if (activeUser === userId) cache.set(userId, parsed)
+    if (activeUser === userId) {
+      cache.set(userId, { roles: parsed, fetchedAt: Date.now() })
+      setPortalQueryData(portalBootstrapKey(userId, 'session_directory', 'roles'), parsed)
+    }
     return parsed
   }
 
@@ -72,12 +121,7 @@ function createSessionRolesState() {
     [authenticated, () => session.value?.user.id, shouldFetch, retryCount],
     ([isAuthenticated, userId, needed], _, cleanup) => {
       if (!isAuthenticated || !client || !session.value || !userId) {
-        activeUser = ''
-        cache.clear()
-        clearInflight()
-        roles.value = []
-        loaded.value = false
-        error.value = null
+        resetAll()
         return
       }
       if (activeUser && activeUser !== userId) {
@@ -85,7 +129,7 @@ function createSessionRolesState() {
         clearInflight()
       }
       activeUser = userId
-      const cached = cache.get(userId)
+      const cached = readCachedRoles(userId)
       if (cached) {
         roles.value = cached
         loaded.value = true
@@ -135,6 +179,7 @@ function createSessionRolesState() {
   )
 
   onScopeDispose(() => {
+    unregisterClear()
     clearInflight()
   })
 

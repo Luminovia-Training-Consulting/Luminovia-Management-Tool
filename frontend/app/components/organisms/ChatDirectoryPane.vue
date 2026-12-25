@@ -429,7 +429,7 @@ const choiceItems = computed<PortalSelectItem[]>(() => [
         </div>
         <p
           v-if="(showFilters || search.trim()) && rooms.length && !facetsLoaded"
-          class="text-xs text-muted-foreground"
+          class="text-xs text-muted"
           role="status"
         >
           <template v-if="facetStatus === 'loading'">Filter werden geladen.</template>
@@ -440,7 +440,7 @@ const choiceItems = computed<PortalSelectItem[]>(() => [
             ></template
           >
         </p>
-        <p v-if="!pinsAvailable && rooms.length" role="status" class="text-xs text-muted-foreground">
+        <p v-if="!pinsAvailable && rooms.length" role="status" class="text-xs text-muted">
           Angepinnte Chats konnten nicht geladen werden.
         </p>
       </header>

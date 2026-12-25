@@ -75,7 +75,7 @@ const moreItems = computed<DropdownMenuItem[][]>(() => {
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="space-y-1">
         <h2 class="font-display text-2xl font-semibold tracking-tight">Benachrichtigungen</h2>
-        <p v-if="inbox" role="status" class="text-sm text-muted-foreground tabular-nums">
+        <p v-if="inbox" role="status" class="text-sm text-muted tabular-nums">
           {{ inbox.unread_count }} ungelesen · {{ zone }}
           <span v-if="inbox.quiet_active"> · Ruhezeit aktiv, davon {{ inbox.attention_count }} dringend</span>
         </p>
@@ -165,9 +165,7 @@ const moreItems = computed<DropdownMenuItem[][]>(() => {
       </UButton>
     </div>
     <div v-if="inbox && selectedCount" class="flex flex-wrap items-center gap-2">
-      <span class="text-xs font-medium text-muted-foreground tabular-nums"
-        >{{ selectedCount }} ausgewählt</span
-      >
+      <span class="text-xs font-medium text-muted tabular-nums">{{ selectedCount }} ausgewählt</span>
       <UButton
         type="button"
         color="primary"

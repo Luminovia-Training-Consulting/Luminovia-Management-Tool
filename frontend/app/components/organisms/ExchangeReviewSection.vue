@@ -538,7 +538,7 @@ function runBulkAudience() {
               class="w-full"
             />
           </FieldLabel>
-          <p v-else class="text-xs text-muted-foreground">Der Zugang wird auf „Firmenplattform“ gesetzt.</p>
+          <p v-else class="text-xs text-muted">Der Zugang wird auf „Firmenplattform“ gesetzt.</p>
           <UButton
             color="neutral"
             variant="outline"
@@ -654,7 +654,7 @@ function runBulkAudience() {
               color="primary"
               variant="solid"
               icon="i-lucide-user-check"
-              class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+              class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
               :disabled="!bulkAssignee"
               @click="runBulkAssigneeAndAssign"
             >
@@ -687,7 +687,7 @@ function runBulkAudience() {
       </div>
     </PortalDisclosure>
 
-    <p v-if="activeFeedback" class="text-xs text-muted-foreground" role="status">{{ activeFeedback }}</p>
+    <p v-if="activeFeedback" class="text-xs text-muted" role="status">{{ activeFeedback }}</p>
   </UCard>
 
   <div v-for="row in filteredRows" :key="row.key" class="flex min-w-0 items-start gap-2">

@@ -24,6 +24,7 @@ const props = defineProps<{
   entry: CourseEntry
   active: boolean
   selectable?: boolean
+  canArchive?: boolean
   selected?: boolean
   busy?: boolean
 }>()
@@ -95,12 +96,16 @@ const actionItems = computed<DropdownMenuItem[][]>(() => [
     },
   ],
   [
-    {
-      label: props.entry.row.archived_at ? 'Wiederherstellen' : 'Archivieren',
-      icon: props.entry.row.archived_at ? 'i-lucide-archive-restore' : 'i-lucide-archive',
-      disabled: props.busy,
-      onSelect: () => emit('toggleArchive', props.entry.row.id, !props.entry.row.archived_at),
-    },
+    ...(props.canArchive
+      ? [
+          {
+            label: props.entry.row.archived_at ? 'Wiederherstellen' : 'Archivieren',
+            icon: props.entry.row.archived_at ? 'i-lucide-archive-restore' : 'i-lucide-archive',
+            disabled: props.busy,
+            onSelect: () => emit('toggleArchive', props.entry.row.id, !props.entry.row.archived_at),
+          } satisfies DropdownMenuItem,
+        ]
+      : []),
     {
       label: 'Löschen',
       icon: 'i-lucide-trash-2',
@@ -137,7 +142,7 @@ function onToggle() {
         :model-value="Boolean(selected)"
         :disabled="busy"
         :aria-label="entry.title + ' auswählen'"
-        class="min-h-8 min-w-8 justify-center rounded-lg bg-card/85 p-1 backdrop-blur-xs"
+        class="min-h-11 min-w-11 justify-center rounded-lg bg-default/85 p-1 backdrop-blur-xs lg:min-h-8 lg:min-w-8"
         @update:model-value="onToggle"
       />
     </div>
@@ -150,7 +155,7 @@ function onToggle() {
           size="xs"
           square
           icon="i-lucide-ellipsis"
-          class="size-8 min-h-8 justify-center rounded-full bg-card/85 backdrop-blur-xs hover:bg-card"
+          class="size-11 min-h-11 justify-center rounded-full bg-default/85 backdrop-blur-xs hover:bg-default lg:size-8 lg:min-h-8"
           :disabled="busy"
           :aria-label="'Aktionen für ' + entry.title"
         />
@@ -163,7 +168,9 @@ function onToggle() {
       :aria-current="active ? 'true' : undefined"
       @click="emit('select', entry.row.id)"
     >
-      <span :class="cn('flex items-start justify-between gap-2', selectable && 'pr-9 pl-9')">
+      <span
+        :class="cn('flex items-start justify-between gap-2', selectable && 'pr-11 pl-11 lg:pr-9 lg:pl-9')"
+      >
         <span :class="cn('grid size-10 shrink-0 place-items-center rounded-xl', accent.chip)">
           <UIcon name="i-lucide-graduation-cap" class="size-5" aria-hidden="true" />
         </span>
@@ -198,18 +205,15 @@ function onToggle() {
           class="font-display text-base leading-snug font-bold tracking-tight wrap-anywhere text-foreground"
           >{{ entry.title }}</span
         >
-        <span v-if="entry.row.organisations" class="text-sm text-muted-foreground wrap-anywhere">
+        <span v-if="entry.row.organisations" class="text-sm text-muted wrap-anywhere">
           {{ entry.row.organisations.name }}
         </span>
-        <span
-          v-if="entry.row.course_template_summary?.description"
-          class="line-clamp-2 text-xs text-muted-foreground"
-        >
+        <span v-if="entry.row.course_template_summary?.description" class="line-clamp-2 text-xs text-muted">
           {{ entry.row.course_template_summary.description }}
         </span>
       </span>
       <span class="mt-auto flex items-end justify-between gap-3 border-t border-hairline pt-3">
-        <span class="grid min-w-0 gap-1 text-xs text-muted-foreground">
+        <span class="grid min-w-0 gap-1 text-xs text-muted">
           <span class="inline-flex items-center gap-1.5">
             <UIcon
               name="i-lucide-calendar-days"

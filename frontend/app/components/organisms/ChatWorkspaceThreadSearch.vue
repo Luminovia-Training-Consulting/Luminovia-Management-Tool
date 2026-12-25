@@ -30,7 +30,7 @@ const emit = defineEmits<{
 <template>
   <div
     v-if="open || search.trim()"
-    class="flex items-center gap-1.5 border-b border-hairline/80 bg-card px-2.5 py-1.5 sm:gap-2 sm:px-3 sm:py-2"
+    class="flex items-center gap-1.5 border-b border-hairline/80 bg-default px-2.5 py-1.5 sm:gap-2 sm:px-3 sm:py-2"
   >
     <SearchField
       v-model="search"
@@ -49,7 +49,7 @@ const emit = defineEmits<{
   >
     <AsyncState v-if="loading" state="loading" variant="rows" :count="2" />
     <AsyncState v-else-if="error && !results.length" :state="error" @retry="emit('retry')" />
-    <p v-else-if="!results.length" class="px-2 py-1 text-xs text-muted-foreground" role="status">
+    <p v-else-if="!results.length" class="px-2 py-1 text-xs text-muted" role="status">
       Keine Treffer für „{{ searchedTerm }}“.
     </p>
     <template v-else>
@@ -75,7 +75,7 @@ const emit = defineEmits<{
             @click="emit('select-hit', hit.id)"
           >
             <span class="grid min-w-0 flex-1 gap-0.5">
-              <span class="text-xs font-semibold text-muted-foreground"
+              <span class="text-xs font-semibold text-muted"
                 >{{ hit.sender_name }} · {{ chatTime(hit.created_at) }}</span
               >
               <span class="line-clamp-2 font-normal wrap-anywhere">{{

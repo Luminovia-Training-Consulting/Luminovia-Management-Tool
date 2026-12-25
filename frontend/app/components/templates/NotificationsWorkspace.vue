@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { useToast } from '#imports'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSelection } from '~/composables/useSelection'
 import { useUnreadNotifications } from '~/composables/useUnreadNotifications'
 import { createScopedSessionRpc, sessionRequest } from '~/lib/order-request'
 import { notificationAction, type NotificationAction } from '~/lib/notification-actions'
@@ -50,12 +52,14 @@ function classifyKind(kind?: string): Exclude<CategoryId, 'all'> {
   return 'other'
 }
 
+const toast = useToast()
+const selection = useSelection()
 const { capabilities } = useInstallation()
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
 const unreadStore = useUnreadNotifications()
 const inbox = shallowRef<Inbox>()
-const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
+const selectedIds = computed(() => selection.selectedSet.value)
 const activeCategory = ref<CategoryId>('all')
 const query = ref('')
 const zone = ref(notificationZone())
@@ -157,31 +161,29 @@ const emptyMessage = computed(() =>
 )
 
 watch([activeCategory, query], () => {
-  if (!selectedIds.value.size) return
+  if (!selection.count.value) return
   const valid = new Set(visibleItems.value.map((item) => item.id))
-  const next = new Set([...selectedIds.value].filter((id) => valid.has(id)))
-  if (next.size !== selectedIds.value.size) selectedIds.value = next
+  const next = selection.selected.value.filter((id) => valid.has(id))
+  if (next.length !== selection.count.value) selection.setAll(next)
 })
 
-function toggleSelect(id: string) {
-  const next = new Set(selectedIds.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
-  selectedIds.value = next
+function toggleSelect(id: string, shiftKey = false) {
+  selection.toggle(id, {
+    shiftKey,
+    orderedIds: visibleItems.value.map((item) => item.id),
+  })
 }
 
 function selectAllLoaded() {
-  selectedIds.value = new Set(visibleItems.value.map((item) => item.id))
+  selection.setAll(visibleItems.value.map((item) => item.id))
 }
 
 function selectUnreadLoaded() {
-  selectedIds.value = new Set(
-    visibleItems.value.filter((item) => item.read_at === null).map((item) => item.id),
-  )
+  selection.setAll(visibleItems.value.filter((item) => item.read_at === null).map((item) => item.id))
 }
 
 function clearSelection() {
-  selectedIds.value = new Set()
+  selection.clear()
 }
 
 function exportTargets() {
@@ -292,6 +294,11 @@ async function markIds(ids: readonly string[], read: boolean) {
       )
       if (signal.aborted) return
     }
+    toast.add({
+      title: read ? 'Als gelesen markiert' : 'Als ungelesen markiert',
+      description: `${ids.length} Benachrichtigung(en) aktualisiert.`,
+      color: 'success',
+    })
   } catch (reason) {
     if (signal.aborted) return
     if (accessDenied(reason)) {
@@ -306,7 +313,9 @@ async function markIds(ids: readonly string[], read: boolean) {
         const prevItem = previous.items.find((row) => row.id === id)
         if (prevItem) unreadStore.syncItemReadState(id, prevItem.read_at)
       }
-      actionError.value = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
+      const message = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
+      actionError.value = message
+      toast.add({ title: 'Aktion fehlgeschlagen', description: message, color: 'error' })
     }
   } finally {
     finishActionController(controller)
@@ -388,7 +397,9 @@ async function act(change: NotificationAction) {
         inbox.value = previous
         unreadStore.syncUnreadCount(previous.unread_count)
         unreadStore.syncItemReadState(change.id, target.read_at)
-        actionError.value = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
+        const message = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
+        actionError.value = message
+        toast.add({ title: 'Aktion fehlgeschlagen', description: message, color: 'error' })
       }
     } finally {
       finishActionController(controller)
@@ -419,6 +430,11 @@ async function act(change: NotificationAction) {
         capabilities.value?.edition === 'internal',
         change,
       )
+      toast.add({
+        title: 'Alle als gelesen markiert',
+        description: `${previous.unread_count} Benachrichtigung(en) aktualisiert.`,
+        color: 'success',
+      })
     } catch (reason) {
       if (signal.aborted) return
       if (accessDenied(reason)) {
@@ -430,7 +446,9 @@ async function act(change: NotificationAction) {
         inbox.value = previous
         unreadStore.syncUnreadCount(previous.unread_count)
         void unreadStore.refresh({ force: true })
-        actionError.value = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
+        const message = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
+        actionError.value = message
+        toast.add({ title: 'Aktion fehlgeschlagen', description: message, color: 'error' })
       }
     } finally {
       finishActionController(controller)
@@ -448,6 +466,9 @@ async function act(change: NotificationAction) {
       change,
     )
     clearSelection()
+    if (change.action === 'appeal') {
+      toast.add({ title: 'Einspruch gesendet', color: 'success' })
+    }
     if (!signal.aborted) await load()
   } catch (reason) {
     if (signal.aborted) return
@@ -456,7 +477,11 @@ async function act(change: NotificationAction) {
       unreadStore.syncUnreadCount(0)
       clearSelection()
       failure.value = 'denied'
-    } else actionError.value = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
+    } else {
+      const message = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
+      actionError.value = message
+      toast.add({ title: 'Aktion fehlgeschlagen', description: message, color: 'error' })
+    }
   } finally {
     finishActionController(controller)
     if (!signal.aborted) busy.value = false

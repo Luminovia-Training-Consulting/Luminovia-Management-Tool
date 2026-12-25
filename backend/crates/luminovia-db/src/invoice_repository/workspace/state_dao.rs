@@ -25,7 +25,7 @@ fn create_task(run: &str, label: &str, visible: bool) -> WithQuery {
             uuid(run),
             Expr::val(label.to_owned()),
             Expr::val(visible),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
         ])
         .returning(Query::returning().columns(["run_id", "id"]));
     state_write_for(
@@ -40,7 +40,7 @@ fn copy_tasks_query(run: &str, labels: Vec<String>, visibles: Vec<bool>) -> With
         .expr(uuid(run))
         .expr(Func::cust("pg_catalog.unnest").arg(Expr::val(labels).cast_as("text[]")))
         .expr(Func::cust("pg_catalog.unnest").arg(Expr::val(visibles).cast_as("boolean[]")))
-        .expr(Func::cust("auth.uid"))
+        .expr(crate::invoice_repository::builder::auth_uid())
         .take();
     let mut write = Query::insert();
     write
@@ -79,7 +79,7 @@ fn toggle(id: &str, done: bool, expected: i32, next: i32, at: String) -> WithQue
         .table(("private", "ws_edit_preparation"))
         .value("done", done)
         .value("version", next)
-        .value("updated_by", Func::cust("auth.uid"))
+        .value("updated_by", crate::invoice_repository::builder::auth_uid())
         .value("updated_at", timestamp(at))
         .and_where(Expr::col("id").eq(uuid(id)))
         .and_where(Expr::col("version").eq(expected))
@@ -121,7 +121,7 @@ fn mark(session: &str, user: &str, old: String, new: String, reason: &str) -> Wi
         .values_panic([
             uuid(session),
             uuid(user),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             data(old),
             data(new),
             Expr::val(reason.to_owned()),
@@ -159,7 +159,7 @@ fn share(run: &str, version: &str, audience: &str, category: &str, owner: &str) 
             uuid(version),
             Expr::val(audience.to_owned()),
             Expr::val(category.to_owned()),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::val(owner.to_owned()),
         ])
         .returning(Query::returning().columns(["run_id", "id"]))

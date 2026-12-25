@@ -38,7 +38,7 @@ const emit = defineEmits<{
           <li v-for="row in target.targets.slice(0, 10)" :key="row.id" class="truncate">
             {{ templateName(row) }}
           </li>
-          <li v-if="target.targets.length > 10" class="text-muted-foreground">
+          <li v-if="target.targets.length > 10" class="text-muted">
             + {{ target.targets.length - 10 }} weitere
           </li>
         </ul>

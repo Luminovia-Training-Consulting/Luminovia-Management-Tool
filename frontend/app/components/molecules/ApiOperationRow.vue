@@ -131,7 +131,7 @@ function methodBadge(method: ApiHttpMethod) {
         </UButton>
       </div>
 
-      <p v-if="operation.description" class="text-sm text-muted-foreground wrap-anywhere">
+      <p v-if="operation.description" class="text-sm text-muted wrap-anywhere">
         {{ operation.description }}
       </p>
 
@@ -148,7 +148,7 @@ function methodBadge(method: ApiHttpMethod) {
               <UBadge v-if="param.required" color="error" variant="soft">Pflicht</UBadge>
               <UBadge v-else color="neutral" variant="outline">Optional</UBadge>
             </div>
-            <p v-if="param.description" class="w-full text-xs text-muted-foreground wrap-anywhere">
+            <p v-if="param.description" class="w-full text-xs text-muted wrap-anywhere">
               {{ param.description }}
             </p>
           </div>

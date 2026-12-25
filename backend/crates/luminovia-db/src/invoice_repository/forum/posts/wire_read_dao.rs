@@ -1,7 +1,7 @@
 //! Queries for forum posts use the caller's transaction.
 use crate::invoice_repository::activity_dao::{business, business_write, wire};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Query, SelectStatement, TableRef, WithQuery};
+use sea_query::{Expr, ExprTrait, LockType, Query, SelectStatement, TableRef, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 
@@ -164,7 +164,7 @@ pub(super) async fn target(
 
 fn revision_query() -> SelectStatement {
     Query::select()
-        .expr(Expr::col("author_id").eq(Func::cust("auth.uid")))
+        .expr(Expr::col("author_id").eq(crate::invoice_repository::builder::auth_uid()))
         .column("version")
         .expr(text("content"))
         .expr(Expr::col("deleted_at").is_not_null())
@@ -193,7 +193,7 @@ pub(super) async fn save_revision(
             .values_panic([
                 uuid(key),
                 version.into(),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(content.to_owned())
                     .cast_as("text")
                     .cast_as("jsonb"),
@@ -233,7 +233,7 @@ fn post_statement(
             ])
             .values_panic([
                 uuid(thread),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(client),
                 Expr::val(source.to_owned())
                     .cast_as("text")
@@ -255,7 +255,7 @@ fn thread_statement(category: &str, title: &str) -> WithQuery {
             .values_panic([
                 uuid(category),
                 Expr::val(title.to_owned()),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
             ])
             .returning_col("id")
             .take(),

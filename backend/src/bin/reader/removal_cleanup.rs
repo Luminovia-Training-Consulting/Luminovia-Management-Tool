@@ -230,7 +230,7 @@ mod views {
             let sql = completion_guard(complete.clone()).to_string(PostgresQueryBuilder);
             for expected in [
                 r#""o"."applied""#,
-                r#""o"."actor_id" = auth.uid()"#,
+                r#""o"."actor_id" = (SELECT auth.uid())"#,
                 "private.deletion_operation",
                 "private.deletion_permit",
                 r#""p"."expires_at" > clock_timestamp()"#,

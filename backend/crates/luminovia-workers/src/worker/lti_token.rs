@@ -44,7 +44,7 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
     }
     let bytes = match read_body(request.into_body()).await {
         FormRead::Body(bytes) => bytes,
-        FormRead::TooLarge => return reply(413, json!({"error":"invalid_request"})),
+        FormRead::TooLarge => return super::lti_http::problem(413, "invalid_request"),
         FormRead::Invalid => return invalid_request(),
     };
     if str::from_utf8(&bytes).is_err() {
@@ -78,9 +78,9 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
             error,
             "unsupported_grant_type" | "invalid_request" | "invalid_scope"
         ) {
-            return reply(400, json!({"error":error}));
+            return super::lti_http::problem(400, error);
         }
-        return reply(503, json!({"error":"service_unavailable"}));
+        return super::lti_http::problem(503, "service_unavailable");
     }
     let Some(scopes) = plan.get("scopes").and_then(Value::as_array) else {
         return invalid_request();
@@ -92,7 +92,7 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
                 .is_some_and(|scope| scope == NRPS_SCOPE || AGS_SCOPES.contains(&scope))
         })
     {
-        return reply(503, json!({"error":"service_unavailable"}));
+        return super::lti_http::problem(503, "service_unavailable");
     }
     let scopes = scopes
         .iter()
@@ -154,10 +154,10 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
         return invalid_client();
     };
     let Some(token_type) = token.get("token_type").and_then(Value::as_str) else {
-        return reply(503, json!({"error":"service_unavailable"}));
+        return super::lti_http::problem(503, "service_unavailable");
     };
     let Some(expires_in) = token.get("expires_in").and_then(Value::as_u64) else {
-        return reply(503, json!({"error":"service_unavailable"}));
+        return super::lti_http::problem(503, "service_unavailable");
     };
 
     if token_type != "Bearer"
@@ -165,7 +165,7 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
         || !(1..=300).contains(&expires_in)
         || token.get("scope").and_then(Value::as_str) != Some(scope.as_str())
     {
-        return reply(503, json!({"error":"service_unavailable"}));
+        return super::lti_http::problem(503, "service_unavailable");
     }
     reply(
         200,
@@ -217,11 +217,11 @@ fn hex_token(value: &str) -> bool {
 }
 
 fn invalid_request() -> Response {
-    reply(400, json!({"error":"invalid_request"}))
+    super::lti_http::problem(400, "invalid_request")
 }
 
 fn invalid_client() -> Response {
-    reply(400, json!({"error":"invalid_client"}))
+    super::lti_http::problem(400, "invalid_client")
 }
 
 fn reply(status: u16, body: Value) -> Response {

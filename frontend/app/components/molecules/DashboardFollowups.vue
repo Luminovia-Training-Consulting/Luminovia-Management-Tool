@@ -43,7 +43,7 @@ const statTones = ['tone-peach', 'tone-yellow', 'tone-pink'] as const
           :to="row.to"
           class="flex items-center justify-between gap-2 rounded-xl px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span class="font-medium text-muted-foreground">{{ row.label }}</span>
+          <span class="font-medium text-muted">{{ row.label }}</span>
           <span class="font-display text-xl font-bold text-tone tabular-nums">{{ row.count }}</span>
         </NuxtLink>
       </li>

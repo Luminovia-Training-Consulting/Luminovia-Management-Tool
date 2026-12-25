@@ -1,6 +1,6 @@
 use super::{INVALID, PgConnection, Result, STALE, Value};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
+use sea_query::{Expr, ExprTrait, OnConflict, Query};
 
 pub(super) async fn lock_record(db: &mut PgConnection) -> Result<bool> {
     let (s, a) = statement(
@@ -36,7 +36,7 @@ pub(super) async fn prior(db: &mut PgConnection, req: &str) -> Result<Option<(St
             .expr(text("payload"))
             .expr(text("result"))
             .from(("private", "evidence_write_ops"))
-            .and_where(Expr::col("actor_id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("actor_id").eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col("request_id").eq(uuid(req))),
     );
     Ok(sqlx::query_as_with(sql, args).fetch_optional(db).await?)
@@ -53,7 +53,7 @@ pub(super) async fn save_ops(
             .into_table(("private", "evidence_write_ops"))
             .columns(["actor_id", "request_id", "payload", "result"])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(req),
                 Expr::val(operation.to_string())
                     .cast_as("text")
@@ -81,7 +81,7 @@ pub(super) async fn save_event(
             .values_panic([
                 uuid(key),
                 uuid(submission),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(event.to_owned()),
                 Expr::val(note.to_owned()),
             ])

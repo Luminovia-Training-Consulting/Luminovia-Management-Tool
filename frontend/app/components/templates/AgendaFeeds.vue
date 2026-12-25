@@ -234,9 +234,7 @@ function replay() {
           v-if="hasActiveFiltered"
           class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/70 bg-surface-muted/30 px-3 py-2 text-xs"
         >
-          <span class="font-medium text-muted-foreground tabular-nums"
-            >{{ selectedActiveFeeds.length }} ausgewählt</span
-          >
+          <span class="font-medium text-muted tabular-nums">{{ selectedActiveFeeds.length }} ausgewählt</span>
           <UButton
             type="button"
             size="sm"
@@ -286,7 +284,7 @@ function replay() {
               {{ row.revoked_at ? 'Widerrufen' : 'Aktiv' }}
             </UBadge>
           </div>
-          <p class="text-muted-foreground">
+          <p class="text-muted">
             {{ row.include_private ? 'Mit privaten Terminen' : 'Nur Aufträge' }} ·
             {{
               row.revoked_at

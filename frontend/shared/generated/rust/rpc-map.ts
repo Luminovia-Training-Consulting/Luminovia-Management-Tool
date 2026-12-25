@@ -53,6 +53,7 @@ import type {
   OrganisationContractDownloadInput,
   OrganisationContractsInput,
   QueueMailConnectionTestInput,
+  ReassignOrganisationContactInput,
   RecordCustomerInvoicePaymentInput,
   RecordCustomerInvoiceRefundInput,
   RecordInvoicePaymentInput,
@@ -254,11 +255,13 @@ import type {
   AcademyCourseInput,
   AcademyCourseInstructorCandidatesInput,
   AcademyCourseMaterialActionInput,
+  AcademyCourseParticipationReportInput,
   AcademyLearningActionInput,
   AcademyPublishCourseInput,
   AcademyReleaseCourseInstructorInput,
   AcademySaveDraftScheduleInput,
   AcademySetCourseCapacityInput,
+  AcademyStudentExamPdfOptionsInput,
   AcademyTimetableInput,
   AcknowledgeCourseInstructionsInput,
   ArchiveCourseRunsInput,
@@ -268,6 +271,7 @@ import type {
   ClientRequestKeyInput,
   CompanyCourseDraftSnapshotInput,
   CompleteReadinessTaskInput,
+  ConfigureLearningProgramCurriculumInput,
   ConfirmCourseCloseoutInput,
   ConfirmCourseSessionsInput,
   ConfirmCourseWithoutExamInput,
@@ -279,12 +283,19 @@ import type {
   CourseCatalogueJsonApplyInput,
   CourseCloseoutFollowupsInput,
   CourseCloseoutKeyInput,
+  CourseCompletionPolicyActionInput,
+  CourseCompletionPolicyInput,
   CourseCompletionStatusInput,
   CourseContentActionInput,
   CourseContentStudioInput,
   CourseCreatorDraftActionInput,
   CourseCreatorDraftsInput,
   CourseEditorSaveInput,
+  CourseEnrolmentCandidatesInput,
+  CourseEnrolmentRunInput,
+  CourseEvaluationCommentsInput,
+  CourseEvaluationsInput,
+  CourseExamStateInput,
   CourseGradebookExportInput,
   CourseGradebookHistoryInput,
   CourseGradebookInput,
@@ -296,6 +307,11 @@ import type {
   CourseSessionRegisterInput,
   CourseSubmissionsInput,
   CourseTemplatePlanningBudgetInput,
+  CourseTextExamActionInput,
+  CourseTextExamGradeExportInput,
+  CourseTextExamInput,
+  CourseWeightedGradebookCommandInput,
+  CourseWeightedGradebookInput,
   CourseWorkflowTaskStateInput,
   CourseWorkspaceActionInput,
   CourseWorkspaceDetailInput,
@@ -303,8 +319,18 @@ import type {
   CreateClientRequestWithBriefInput,
   DashboardNextCoursePreparationInput,
   DuplicateCourseTemplateInput,
+  EnrolLearningProgramInput,
   EscalateTrainingIssueInput,
+  ImportCourseExamGradesInput,
   ImportTableRowInput,
+  ImportTrainingBlocksInput,
+  LearningProgramCohortGradesInput,
+  LearningProgramGradeReportInput,
+  LearningProgramKeyInput,
+  LearningProgramsInput,
+  ListTrainingBlockImportsInput,
+  ListTrainingBlockOffersInput,
+  ManageCourseEnrolmentInput,
   ManageWikiCourseTemplateInput,
   MarkCourseDayPreparedInput,
   MarkCourseExamPreparedInput,
@@ -312,14 +338,21 @@ import type {
   PlanCourseSeriesInput,
   PlatformJsonPlanInput,
   PlatformJsonTargetsInput,
+  PreviewTrainingBlockImportInput,
   PublishClientRequestInput,
+  PublishedCourseExamResultsInput,
   ReadinessCourseInput,
   ReadinessEmptyInput,
+  RemoveCourseExamPdfInput,
   RestorePersonalMaterialInput,
   ReviseCourseSeriesInput,
   SaveClientRequestBriefInput,
+  SaveCourseEvaluationInput,
+  SaveCourseExamGradesInput,
+  SaveCourseExamScheduleInput,
   SaveCourseQuizDraftInput,
   SaveCourseSessionAttendanceInput,
+  SaveLearningProgramInput,
   SaveReadinessSettingsInput,
   SaveReadinessTaskInput,
   SaveTeachingPreparationInput,
@@ -329,11 +362,18 @@ import type {
   SaveWorkTaskInput,
   SetCourseAccessPreparedInput,
   SetCourseCompanyPlatformInput,
+  SetCourseExamExtraTimeInput,
+  SetCourseExamRequiredInput,
   SetCourseMeetingLinkInput,
   SetCourseStartResponsibilityInput,
   SetCourseSubmissionsInput,
+  SetLearningProgramPathExceptionInput,
+  SetLearningProgramPrerequisiteInput,
+  ShareCourseExamPdfInput,
   SignCourseLessonLogInput,
   StartCourseQuizPoolInput,
+  StartLearningProgramCourseInput,
+  SubmitCourseExamInput,
   TrainingBlockReviewInput,
   TrainingControlCenterInput,
   TrainingDeliveryViewInput,
@@ -383,8 +423,11 @@ import type {
   ClaimJobInput,
   ClaimReplacementInput,
   ConfigureCompensationPolicyInput,
+  CourseRunJobDefaultsInput,
   CreateCapacityJobInput,
+  CreateCommissionJobInput,
   CreateCourseRunJobInput,
+  CreateJobInput,
   CreateTrainingOfferFromPresetInput,
   DecideCompanyAssignmentChangeInput,
   DecideCompanyLecturerInput,
@@ -434,6 +477,7 @@ import type {
   TrainingAssignmentCompensationInput,
   TrainingCommercialPresetsInput,
   TrainingOfferCompensationInput,
+  TrainingOfferCreatorDraftActionInput,
 } from './jobs-pricing'
 import type {
   AcademyCreateOrganisationInput,
@@ -444,14 +488,18 @@ import type {
   AcademySetMemberRoleInput,
   AcceptCompanyParticipantInvitationInput,
   AccountApiAccessInput,
+  AddCompanyClassNoteInput,
   AssignCompanyParticipantCoursesInput,
   AttestQualificationInput,
   CatalogueEmptyInput,
   CatalogueOrganisationInput,
   CatalogueSettingsEditInput,
+  ClassFeedbackInput,
   CompanyEmployeeAccountsInput,
   CompanyParticipantAssignableCoursesInput,
+  CompanyParticipantOverviewInput,
   CreateAccountOrganisationInput,
+  DeletionContactChoicesInput,
   EnquiryDetailInput,
   EnquiryInboxInput,
   IssueAccountApiTokenInput,
@@ -484,6 +532,7 @@ import type {
   SaveOwnExpertiseInput,
   SavePersonRatingInput,
   SaveProfileDetailsInput,
+  SaveProfileDisplayNameInput,
   SaveProfileTopicPreferencesInput,
   SaveQualificationEvidenceInput,
   SaveTaxonomyTopicInput,
@@ -494,8 +543,10 @@ import type {
   SetAccountRolesCheckedInput,
   SetAccountRolesInput,
   SetAccountRolesWithOrganisationInput,
+  SetCompanyLmsActivationInput,
   SetCompanyParticipantClassInput,
   SetCompanyParticipantReferenceInput,
+  SetCompanyPremiumInput,
   SetLecturerExpertiseInput,
   SetPlatformLmsEnabledInput,
   SetProfileAvatarInput,
@@ -505,7 +556,12 @@ import type {
   TakeoverExemptionInput,
   TaxonomyCatalogueInput,
 } from './organisations-people'
-import type { InstallationCapabilities, PortalAccessInput, PortalEmptyInput } from './portal'
+import type {
+  InstallationCapabilities,
+  PortalAccessInput,
+  PortalBootstrapResponse,
+  PortalEmptyInput,
+} from './portal'
 
 export interface NativeRpcRequestMap {
   academy_administration: AcademyEmptyInput
@@ -514,6 +570,7 @@ export interface NativeRpcRequestMap {
   academy_course_draft_options: AcademyCourseDraftOptionsInput
   academy_course_instructor_candidates: AcademyCourseInstructorCandidatesInput
   academy_course_material_action: AcademyCourseMaterialActionInput
+  academy_course_participation_report: AcademyCourseParticipationReportInput
   academy_course_publication: AcademyCourseInput
   academy_create_organisation: AcademyCreateOrganisationInput
   academy_customer_setup: AcademyCustomerSetupInput
@@ -535,6 +592,7 @@ export interface NativeRpcRequestMap {
   academy_set_management: AcademySetManagementInput
   academy_set_member_active: AcademySetMemberActiveInput
   academy_set_member_role: AcademySetMemberRoleInput
+  academy_student_exam_pdf_options: AcademyStudentExamPdfOptionsInput
   academy_support_access: AcademySupportAccessInput
   academy_timetable: AcademyTimetableInput
   accept_company_participant_invitation: AcceptCompanyParticipantInvitationInput
@@ -556,6 +614,7 @@ export interface NativeRpcRequestMap {
   acknowledge_course_instructions: AcknowledgeCourseInstructionsInput
   acknowledge_invoice_series_correction: AcknowledgeInvoiceSeriesCorrectionInput
   acknowledge_training_issue: TrainingIssueAckInput
+  add_company_class_note: AddCompanyClassNoteInput
   add_forum_post: AddForumPostInput
   admin_announcement: AdminAnnouncementKeyInput
   admin_announcements: AdminAnnouncementsListInput
@@ -597,6 +656,7 @@ export interface NativeRpcRequestMap {
   cancel_client_request: ClientRequestKeyInput
   cancel_job_assignment: CancelJobAssignmentInput
   cancel_my_future_personal_events: CancelMyFuturePersonalEventsInput
+  cancel_own_course_enrolment: CourseEnrolmentRunInput
   cancel_replacement: CancelReplacementInput
   changeable_assignments: JobsEmptyInput
   changeable_assignments_for_link: ChangeableAssignmentsForLinkInput
@@ -618,6 +678,7 @@ export interface NativeRpcRequestMap {
   chat_topic_pinned_messages: ChatHistoryRoomInput
   claim_job: ClaimJobInput
   claim_replacement: ClaimReplacementInput
+  class_feedback: ClassFeedbackInput
   clear_academy_public_logo: ClearAcademyBrandAssetInput
   clear_academy_pwa_icon: ClearAcademyBrandAssetInput
   clear_administration_activity: ClearAdministrationActivityInput
@@ -653,17 +714,22 @@ export interface NativeRpcRequestMap {
   company_lecturer_decisions: CompanyLecturerDecisionsInput
   company_lecturer_feedback: CompanyLecturerFeedbackInput
   company_lecturer_roster: CompanyLecturerRosterInput
+  company_lms_activation: CatalogueOrganisationInput
   company_monthly_accepted_spending: CompanyMonthlyAcceptedSpendingInput
   company_monthly_spending_window: CompanyMonthlySpendingWindowInput
   company_participant_access: ParticipantsCompanyInput
   company_participant_assignable_courses: CompanyParticipantAssignableCoursesInput
+  company_participant_history: CompanyEmployeeAccountsInput
+  company_participant_overview: CompanyParticipantOverviewInput
   company_participants: ParticipantsCompanyInput
+  company_premium_settings: CatalogueEmptyInput
   company_rejected_lecturers: CompanyRejectedLecturersInput
   complete_readiness_task: CompleteReadinessTaskInput
   configure_compensation_policy: ConfigureCompensationPolicyInput
   configure_course_lti_advantage: ConfigureCourseLtiAdvantageInput
   configure_course_lti_ags: ConfigureCourseLtiAgsInput
   configure_course_lti_deep_link: ConfigureCourseLtiDeepLinkInput
+  configure_learning_program_curriculum: ConfigureLearningProgramCurriculumInput
   confirm_course_closeout: ConfirmCourseCloseoutInput
   confirm_course_sessions: ConfirmCourseSessionsInput
   confirm_course_without_exam: ConfirmCourseWithoutExamInput
@@ -681,11 +747,18 @@ export interface NativeRpcRequestMap {
   course_closeout: CourseCloseoutKeyInput
   course_closeout_followup: WorkTaskKeyInput
   course_closeout_followups: CourseCloseoutFollowupsInput
+  course_completion_policy: CourseCompletionPolicyInput
+  course_completion_policy_action: CourseCompletionPolicyActionInput
   course_completion_status: CourseCompletionStatusInput
   course_content_action: CourseContentActionInput
   course_content_studio: CourseContentStudioInput
   course_creator_draft_action: CourseCreatorDraftActionInput
   course_creator_drafts: CourseCreatorDraftsInput
+  course_enrolment_candidates: CourseEnrolmentCandidatesInput
+  course_enrolments: CourseEnrolmentRunInput
+  course_evaluation_comments: CourseEvaluationCommentsInput
+  course_evaluations: CourseEvaluationsInput
+  course_exam_state: CourseExamStateInput
   course_gradebook: CourseGradebookInput
   course_gradebook_export: CourseGradebookExportInput
   course_gradebook_history: CourseGradebookHistoryInput
@@ -701,12 +774,19 @@ export interface NativeRpcRequestMap {
   course_offer_publication_preview: CourseOfferPublicationPreviewInput
   course_readiness: ReadinessCourseInput
   course_readiness_overview: CourseReadinessOverviewInput
+  course_run_job_defaults: CourseRunJobDefaultsInput
   course_series_classes: CatalogueOrganisationInput
   course_series_for_run: CourseSeriesForRunInput
   course_session_register: CourseSessionRegisterInput
   course_start_planning: ReadinessCourseInput
   course_submissions: CourseSubmissionsInput
   course_template_planning_budget: CourseTemplatePlanningBudgetInput
+  course_text_exam: CourseTextExamInput
+  course_text_exam_action: CourseTextExamActionInput
+  course_text_exam_grade_export: CourseTextExamGradeExportInput
+  course_weighted_gradebook: CourseWeightedGradebookInput
+  course_weighted_gradebook_command: CourseWeightedGradebookCommandInput
+  course_withdrawal_window: CourseEnrolmentRunInput
   course_workspace: CourseWorkspaceDetailInput
   course_workspace_action: CourseWorkspaceActionInput
   course_workspace_navigation: CourseWorkspaceNavigationInput
@@ -717,10 +797,12 @@ export interface NativeRpcRequestMap {
   create_capacity_job: CreateCapacityJobInput
   create_chat_group: CreateChatGroupInput
   create_client_request_with_brief: CreateClientRequestWithBriefInput
+  create_commission_job: CreateCommissionJobInput
   create_course_run_job: CreateCourseRunJobInput
   create_dm: CreateDmInput
   create_forum_thread: CreateForumThreadInput
   create_invitation_only_topic: CreateInvitationOnlyTopicInput
+  create_job: CreateJobInput
   create_my_personal_event_series: CreateMyPersonalEventSeriesInput
   create_support_ticket: CreateSupportTicketInput
   create_training_offer_from_preset: CreateTrainingOfferFromPresetInput
@@ -733,6 +815,7 @@ export interface NativeRpcRequestMap {
   delete_course_review: DeleteCourseReviewInput
   delete_forum_post: DeleteForumPostInput
   delete_message: DeleteMessageInput
+  deletion_contact_choices: DeletionContactChoicesInput
   delivery_history: DeliverySessionKeyInput
   delivery_preferences: PreferencesEmptyInput
   delivery_session: DeliverySessionKeyInput
@@ -748,6 +831,7 @@ export interface NativeRpcRequestMap {
   enquiry_context: CatalogueEmptyInput
   enquiry_detail: EnquiryDetailInput
   enquiry_inbox: EnquiryInboxInput
+  enrol_learning_program: EnrolLearningProgramInput
   ensure_general_chat: MessagingEmptyInput
   escalate_training_issue: EscalateTrainingIssueInput
   expense_receipt_download: ExpenseReceiptDownloadInput
@@ -771,10 +855,12 @@ export interface NativeRpcRequestMap {
   global_calendar_events: GlobalCalendarEventsInput
   hide_chat_message: HideChatMessageInput
   import_chat_archive: ImportChatArchiveInput
+  import_course_exam_grades: ImportCourseExamGradesInput
   import_course_json: ImportCourseJsonInput
   import_course_json_batch_item: ImportCourseJsonInput
   import_my_calendar: ImportMyCalendarInput
   import_table_row: ImportTableRowInput
+  import_training_blocks: ImportTrainingBlocksInput
   installation_capabilities: PortalEmptyInput
   internal_course_price: PricingJobKeyInput
   invite_topic_member: InviteTopicMemberInput
@@ -818,6 +904,10 @@ export interface NativeRpcRequestMap {
   knowledge_categories: KnowledgeCategoriesInput
   learning_analytics_access: PortalEmptyInput
   learning_analytics_report: LearningAnalyticsReportInput
+  learning_program_class_progress: LearningProgramKeyInput
+  learning_program_cohort_grades: LearningProgramCohortGradesInput
+  learning_program_grade_report: LearningProgramGradeReportInput
+  learning_programs: LearningProgramsInput
   leave_topic_group: TopicsRoomInput
   lecturer_compensation: PricingTeacherKeyInput
   lecturer_expense_action: LecturerExpenseActionInput
@@ -826,10 +916,13 @@ export interface NativeRpcRequestMap {
   lecturer_expense_report: LecturerExpenseReportInput
   lecturer_reviews: LecturerReviewsInput
   list_chat_archives: ArchivesRoomInput
+  list_training_block_imports: ListTrainingBlockImportsInput
+  list_training_block_offers: ListTrainingBlockOffersInput
   lti_deep_link_review: LtiDeepLinkReviewInput
   mail_delivery_failures: OversightEmptyInput
   manage_announcement: ManageAnnouncementInput
   manage_chat_member: ManageChatMemberInput
+  manage_course_enrolment: ManageCourseEnrolmentInput
   manage_enquiry: ManageEnquiryInput
   manage_global_event: ManageGlobalEventInput
   manage_job_offer: ManageJobOfferInput
@@ -880,17 +973,21 @@ export interface NativeRpcRequestMap {
   platform_lms_settings: OrganisationsEmptyInput
   platform_system_overview: OversightEmptyInput
   portal_access: PortalAccessInput
+  portal_bootstrap: PortalEmptyInput
   preview_course_deletions: PreviewCourseDeletionsInput
+  preview_training_block_import: PreviewTrainingBlockImportInput
   profile_avatar: ProfileAvatarInput
   profile_topic_preferences: CatalogueEmptyInput
   propose_invoice_series_correction: ProposeInvoiceSeriesCorrectionInput
   propose_job_substitution: ProposeJobSubstitutionInput
   publish_client_request: PublishClientRequestInput
+  published_course_exam_results: PublishedCourseExamResultsInput
   qualification_history: QualificationHistoryInput
   qualification_review: QualificationReviewInput
   queue_mail_connection_test: QueueMailConnectionTestInput
   react_to_message: ReactToMessageInput
   read_chat_archive: ReadChatArchiveInput
+  reassign_organisation_contact: ReassignOrganisationContactInput
   recommended_jobs: JobsEmptyInput
   record_customer_invoice_payment: RecordCustomerInvoicePaymentInput
   record_customer_invoice_refund: RecordCustomerInvoiceRefundInput
@@ -903,6 +1000,7 @@ export interface NativeRpcRequestMap {
   register_push_device: RegisterPushDeviceInput
   release_company_rejection: ReleaseCompanyRejectionInput
   remove_company_participant: RemoveCompanyParticipantInput
+  remove_course_exam_pdf: RemoveCourseExamPdfInput
   remove_job_view: RemoveJobViewInput
   remove_lecturer_availability: RemoveLecturerAvailabilityInput
   remove_push_device: RemovePushDeviceInput
@@ -952,6 +1050,9 @@ export interface NativeRpcRequestMap {
   save_company_dispatch_class: SaveCompanyDispatchClassInput
   save_company_dispatch_settings: SaveCompanyDispatchSettingsInput
   save_contact_visibility_preferences: CatalogueSettingsEditInput
+  save_course_evaluation: SaveCourseEvaluationInput
+  save_course_exam_grades: SaveCourseExamGradesInput
+  save_course_exam_schedule: SaveCourseExamScheduleInput
   save_course_lti_tool: SaveCourseLtiToolInput
   save_course_quiz_draft: SaveCourseQuizDraftInput
   save_course_run: CourseEditorSaveInput
@@ -968,6 +1069,7 @@ export interface NativeRpcRequestMap {
   save_job_matching_requirements: SaveJobMatchingRequirementsInput
   save_job_view: SaveJobViewInput
   save_knowledge_category: SaveKnowledgeCategoryInput
+  save_learning_program: SaveLearningProgramInput
   save_lecturer_availability: SaveLecturerAvailabilityInput
   save_lecturer_compensation: SaveLecturerCompensationInput
   save_lecturer_matching_preferences: SaveLecturerMatchingPreferencesInput
@@ -982,6 +1084,7 @@ export interface NativeRpcRequestMap {
   save_own_expertise: SaveOwnExpertiseInput
   save_person_rating: SavePersonRatingInput
   save_profile_details: SaveProfileDetailsInput
+  save_profile_display_name: SaveProfileDisplayNameInput
   save_profile_topic_preferences: SaveProfileTopicPreferencesInput
   save_qualification_evidence: SaveQualificationEvidenceInput
   save_readiness_settings: SaveReadinessSettingsInput
@@ -1011,13 +1114,17 @@ export interface NativeRpcRequestMap {
   set_chat_topic_message_pin: SetChatTopicMessagePinInput
   set_company_lecturer: SetCompanyLecturerInput
   set_company_lecturer_block: SetCompanyLecturerBlockInput
+  set_company_lms_activation: SetCompanyLmsActivationInput
   set_company_participant_class: SetCompanyParticipantClassInput
   set_company_participant_reference: SetCompanyParticipantReferenceInput
+  set_company_premium: SetCompanyPremiumInput
   set_contract_status: SetContractStatusInput
   set_course_access_prepared: SetCourseAccessPreparedInput
   set_course_chat_protection: SetCourseChatProtectionInput
   set_course_closeout_followup_state: CourseWorkflowTaskStateInput
   set_course_company_platform: SetCourseCompanyPlatformInput
+  set_course_exam_extra_time: SetCourseExamExtraTimeInput
+  set_course_exam_required: SetCourseExamRequiredInput
   set_course_meeting_link: SetCourseMeetingLinkInput
   set_course_start_responsibility: SetCourseStartResponsibilityInput
   set_course_submissions: SetCourseSubmissionsInput
@@ -1027,6 +1134,8 @@ export interface NativeRpcRequestMap {
   set_job_commission_daily: SetJobCommissionDailyInput
   set_job_commission_fixed_total: SetJobCommissionFixedTotalInput
   set_job_waitlist: SetJobWaitlistInput
+  set_learning_program_path_exception: SetLearningProgramPathExceptionInput
+  set_learning_program_prerequisite: SetLearningProgramPrerequisiteInput
   set_lecturer_expertise: SetLecturerExpertiseInput
   set_platform_lms_enabled: SetPlatformLmsEnabledInput
   set_profile_avatar: SetProfileAvatarInput
@@ -1035,15 +1144,18 @@ export interface NativeRpcRequestMap {
   set_topic_invitation_only: SetTopicInvitationOnlyInput
   set_training_escalation_state: CourseWorkflowTaskStateInput
   set_user_active: SetUserActiveInput
+  share_course_exam_pdf: ShareCourseExamPdfInput
   shared_availability: AvailabilityWindowInput
   sign_course_lesson_log: SignCourseLessonLogInput
   staff_lecturer_finance_accounts: StaffLecturerFinanceAccountsInput
   staff_lecturer_finance_assignments: StaffLecturerFinancePeriodInput
   staff_lecturer_finance_report: StaffLecturerFinancePeriodInput
   start_course_quiz_pool: StartCourseQuizPoolInput
+  start_learning_program_course: StartLearningProgramCourseInput
   submit_assignment_removal_appeal: SubmitAssignmentRemovalAppealInput
   submit_company_assignment_change: SubmitCompanyAssignmentChangeInput
   submit_company_invoice_intake: SubmitCompanyInvoiceIntakeInput
+  submit_course_exam: SubmitCourseExamInput
   submit_course_review: SubmitCourseReviewInput
   submit_delivery: DeliveryActionRequestInput
   submit_exception_invoice: SubmitExceptionInvoiceInput
@@ -1071,6 +1183,7 @@ export interface NativeRpcRequestMap {
   training_escalation_assignees: PortalEmptyInput
   training_escalation_detail: WorkTaskKeyInput
   training_offer_compensation: TrainingOfferCompensationInput
+  training_offer_creator_draft_action: TrainingOfferCreatorDraftActionInput
   training_offer_creator_drafts: TrainingOfferCreatorDraftsInput
   training_offer_delivery: TrainingOfferDeliveryInput
   training_operational_presets: WorkOrganisationInput
@@ -1102,6 +1215,7 @@ export interface NativeRpcResponseMap {
   academy_course_draft_options: unknown
   academy_course_instructor_candidates: unknown
   academy_course_material_action: unknown
+  academy_course_participation_report: unknown
   academy_course_publication: unknown
   academy_create_organisation: unknown
   academy_customer_setup: unknown
@@ -1123,6 +1237,7 @@ export interface NativeRpcResponseMap {
   academy_set_management: unknown
   academy_set_member_active: unknown
   academy_set_member_role: unknown
+  academy_student_exam_pdf_options: unknown
   academy_support_access: unknown
   academy_timetable: unknown
   accept_company_participant_invitation: unknown
@@ -1144,6 +1259,7 @@ export interface NativeRpcResponseMap {
   acknowledge_course_instructions: string
   acknowledge_invoice_series_correction: null
   acknowledge_training_issue: boolean
+  add_company_class_note: unknown
   add_forum_post: string
   admin_announcement: unknown
   admin_announcements: unknown
@@ -1185,6 +1301,7 @@ export interface NativeRpcResponseMap {
   cancel_client_request: null
   cancel_job_assignment: unknown
   cancel_my_future_personal_events: number
+  cancel_own_course_enrolment: unknown
   cancel_replacement: string
   changeable_assignments: unknown
   changeable_assignments_for_link: unknown
@@ -1206,6 +1323,7 @@ export interface NativeRpcResponseMap {
   chat_topic_pinned_messages: unknown
   claim_job: unknown
   claim_replacement: unknown
+  class_feedback: unknown
   clear_academy_public_logo: unknown
   clear_academy_pwa_icon: unknown
   clear_administration_activity: unknown
@@ -1241,17 +1359,22 @@ export interface NativeRpcResponseMap {
   company_lecturer_decisions: unknown
   company_lecturer_feedback: unknown
   company_lecturer_roster: unknown
+  company_lms_activation: unknown
   company_monthly_accepted_spending: unknown
   company_monthly_spending_window: unknown
   company_participant_access: unknown
   company_participant_assignable_courses: unknown
+  company_participant_history: unknown
+  company_participant_overview: unknown
   company_participants: unknown
+  company_premium_settings: unknown
   company_rejected_lecturers: unknown
   complete_readiness_task: string
   configure_compensation_policy: unknown
   configure_course_lti_advantage: number
   configure_course_lti_ags: number
   configure_course_lti_deep_link: number
+  configure_learning_program_curriculum: unknown
   confirm_course_closeout: unknown
   confirm_course_sessions: string
   confirm_course_without_exam: number
@@ -1269,11 +1392,18 @@ export interface NativeRpcResponseMap {
   course_closeout: unknown
   course_closeout_followup: WorkRelatedTaskDetail
   course_closeout_followups: unknown
+  course_completion_policy: unknown
+  course_completion_policy_action: unknown
   course_completion_status: unknown
   course_content_action: unknown
   course_content_studio: unknown
   course_creator_draft_action: unknown
   course_creator_drafts: unknown
+  course_enrolment_candidates: unknown
+  course_enrolments: unknown
+  course_evaluation_comments: unknown
+  course_evaluations: unknown
+  course_exam_state: unknown
   course_gradebook: unknown
   course_gradebook_export: unknown
   course_gradebook_history: unknown
@@ -1289,12 +1419,19 @@ export interface NativeRpcResponseMap {
   course_offer_publication_preview: unknown
   course_readiness: unknown
   course_readiness_overview: unknown
+  course_run_job_defaults: unknown
   course_series_classes: unknown
   course_series_for_run: unknown
   course_session_register: unknown
   course_start_planning: unknown
   course_submissions: unknown
   course_template_planning_budget: unknown
+  course_text_exam: unknown
+  course_text_exam_action: unknown
+  course_text_exam_grade_export: unknown
+  course_weighted_gradebook: unknown
+  course_weighted_gradebook_command: unknown
+  course_withdrawal_window: unknown
   course_workspace: unknown
   course_workspace_action: unknown
   course_workspace_navigation: unknown
@@ -1305,10 +1442,12 @@ export interface NativeRpcResponseMap {
   create_capacity_job: unknown
   create_chat_group: string
   create_client_request_with_brief: string
+  create_commission_job: unknown
   create_course_run_job: unknown
   create_dm: string
   create_forum_thread: string
   create_invitation_only_topic: string
+  create_job: unknown
   create_my_personal_event_series: unknown
   create_support_ticket: string
   create_training_offer_from_preset: unknown
@@ -1321,6 +1460,7 @@ export interface NativeRpcResponseMap {
   delete_course_review: unknown
   delete_forum_post: null
   delete_message: null
+  deletion_contact_choices: unknown
   delivery_history: unknown
   delivery_preferences: unknown
   delivery_session: unknown
@@ -1336,6 +1476,7 @@ export interface NativeRpcResponseMap {
   enquiry_context: unknown
   enquiry_detail: unknown
   enquiry_inbox: unknown
+  enrol_learning_program: unknown
   ensure_general_chat: string
   escalate_training_issue: unknown
   expense_receipt_download: unknown
@@ -1359,10 +1500,12 @@ export interface NativeRpcResponseMap {
   global_calendar_events: unknown
   hide_chat_message: null
   import_chat_archive: unknown
+  import_course_exam_grades: unknown
   import_course_json: unknown
   import_course_json_batch_item: unknown
   import_my_calendar: unknown
   import_table_row: unknown
+  import_training_blocks: unknown
   installation_capabilities: InstallationCapabilities
   internal_course_price: unknown
   invite_topic_member: string
@@ -1406,6 +1549,10 @@ export interface NativeRpcResponseMap {
   knowledge_categories: unknown
   learning_analytics_access: unknown
   learning_analytics_report: unknown
+  learning_program_class_progress: unknown
+  learning_program_cohort_grades: unknown
+  learning_program_grade_report: unknown
+  learning_programs: unknown
   leave_topic_group: null
   lecturer_compensation: unknown
   lecturer_expense_action: unknown
@@ -1414,10 +1561,13 @@ export interface NativeRpcResponseMap {
   lecturer_expense_report: unknown
   lecturer_reviews: unknown
   list_chat_archives: unknown
+  list_training_block_imports: unknown
+  list_training_block_offers: unknown
   lti_deep_link_review: unknown
   mail_delivery_failures: unknown
   manage_announcement: unknown
   manage_chat_member: null
+  manage_course_enrolment: unknown
   manage_enquiry: string
   manage_global_event: unknown
   manage_job_offer: unknown
@@ -1468,17 +1618,21 @@ export interface NativeRpcResponseMap {
   platform_lms_settings: unknown
   platform_system_overview: unknown
   portal_access: boolean | string | null
+  portal_bootstrap: PortalBootstrapResponse
   preview_course_deletions: unknown
+  preview_training_block_import: unknown
   profile_avatar: unknown
   profile_topic_preferences: unknown
   propose_invoice_series_correction: string
   propose_job_substitution: string
   publish_client_request: string
+  published_course_exam_results: unknown
   qualification_history: unknown
   qualification_review: unknown
   queue_mail_connection_test: string
   react_to_message: null
   read_chat_archive: unknown
+  reassign_organisation_contact: unknown
   recommended_jobs: unknown
   record_customer_invoice_payment: unknown
   record_customer_invoice_refund: unknown
@@ -1491,6 +1645,7 @@ export interface NativeRpcResponseMap {
   register_push_device: string
   release_company_rejection: null
   remove_company_participant: unknown
+  remove_course_exam_pdf: unknown
   remove_job_view: null
   remove_lecturer_availability: null
   remove_push_device: boolean
@@ -1540,6 +1695,9 @@ export interface NativeRpcResponseMap {
   save_company_dispatch_class: unknown
   save_company_dispatch_settings: unknown
   save_contact_visibility_preferences: unknown
+  save_course_evaluation: unknown
+  save_course_exam_grades: unknown
+  save_course_exam_schedule: unknown
   save_course_lti_tool: number
   save_course_quiz_draft: number
   save_course_run: unknown
@@ -1556,6 +1714,7 @@ export interface NativeRpcResponseMap {
   save_job_matching_requirements: unknown
   save_job_view: unknown
   save_knowledge_category: string
+  save_learning_program: unknown
   save_lecturer_availability: string
   save_lecturer_compensation: unknown
   save_lecturer_matching_preferences: unknown
@@ -1570,6 +1729,7 @@ export interface NativeRpcResponseMap {
   save_own_expertise: unknown
   save_person_rating: unknown
   save_profile_details: null
+  save_profile_display_name: unknown
   save_profile_topic_preferences: unknown
   save_qualification_evidence: unknown
   save_readiness_settings: string
@@ -1599,13 +1759,17 @@ export interface NativeRpcResponseMap {
   set_chat_topic_message_pin: null
   set_company_lecturer: unknown
   set_company_lecturer_block: unknown
+  set_company_lms_activation: unknown
   set_company_participant_class: null
   set_company_participant_reference: unknown
+  set_company_premium: unknown
   set_contract_status: unknown
   set_course_access_prepared: string
   set_course_chat_protection: unknown
   set_course_closeout_followup_state: unknown
   set_course_company_platform: unknown
+  set_course_exam_extra_time: unknown
+  set_course_exam_required: unknown
   set_course_meeting_link: unknown
   set_course_start_responsibility: number
   set_course_submissions: boolean
@@ -1615,6 +1779,8 @@ export interface NativeRpcResponseMap {
   set_job_commission_daily: unknown
   set_job_commission_fixed_total: unknown
   set_job_waitlist: unknown
+  set_learning_program_path_exception: unknown
+  set_learning_program_prerequisite: unknown
   set_lecturer_expertise: null
   set_platform_lms_enabled: unknown
   set_profile_avatar: unknown
@@ -1623,15 +1789,18 @@ export interface NativeRpcResponseMap {
   set_topic_invitation_only: boolean
   set_training_escalation_state: unknown
   set_user_active: null
+  share_course_exam_pdf: unknown
   shared_availability: unknown
   sign_course_lesson_log: unknown
   staff_lecturer_finance_accounts: unknown
   staff_lecturer_finance_assignments: unknown
   staff_lecturer_finance_report: unknown
   start_course_quiz_pool: unknown
+  start_learning_program_course: unknown
   submit_assignment_removal_appeal: null
   submit_company_assignment_change: unknown
   submit_company_invoice_intake: unknown
+  submit_course_exam: unknown
   submit_course_review: unknown
   submit_delivery: unknown
   submit_exception_invoice: string
@@ -1659,6 +1828,7 @@ export interface NativeRpcResponseMap {
   training_escalation_assignees: Array<WorkAssigneeOption>
   training_escalation_detail: WorkRelatedTaskDetail
   training_offer_compensation: unknown
+  training_offer_creator_draft_action: unknown
   training_offer_creator_drafts: unknown
   training_offer_delivery: unknown
   training_operational_presets: unknown

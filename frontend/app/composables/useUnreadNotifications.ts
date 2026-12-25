@@ -1,9 +1,10 @@
-import { useState } from '#app'
+import { useState, useToast } from '#imports'
 import { computed, onScopeDispose, readonly, ref, shallowRef, watch } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { appendNotifications, type NotificationItem } from '~/lib/notifications'
 import { assertCurrent } from '~/lib/portal-setup'
+import { registerPortalCacheClearHook } from '~/lib/query-client'
 import { withReadRetry } from '~/lib/read-retry'
 
 export interface NotificationMutationEvent {
@@ -36,10 +37,20 @@ let pollTimer: ReturnType<typeof setTimeout> | undefined
 let activeController: AbortController | undefined
 let listenersAttached = false
 let activeRefresh: ((options?: { force?: boolean; unreadOnly?: boolean }) => Promise<void>) | undefined
+const clearUnreadCountHooks = new Set<() => void>()
+
+registerPortalCacheClearHook(() => {
+  resetState()
+  for (const cb of clearUnreadCountHooks) cb()
+})
 
 function handleGlobalVisibility() {
   if (document.hidden) clearTimer()
   else void activeRefresh?.()
+}
+
+function handleGlobalOffline() {
+  clearTimer()
 }
 
 function handleGlobalOnline() {
@@ -78,6 +89,7 @@ function resetState() {
 
 export function useUnreadNotifications() {
   const unreadCount = useState<number>('luminovia-unread-notifications', () => 0)
+  const toast = useToast()
   const client = usePortal()
   const { session, authenticated } = usePortalAuth()
 
@@ -104,7 +116,6 @@ export function useUnreadNotifications() {
       unreadCount.value = 0
       return
     }
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return
     const actorChanged = activeActorId !== actor.user.id
     const nextUnreadOnly = actorChanged
       ? (options?.unreadOnly ?? false)
@@ -116,6 +127,10 @@ export function useUnreadNotifications() {
       activeActorId = actor.user.id
     }
     unreadOnly.value = nextUnreadOnly
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      clearTimer()
+      return
+    }
     const isFresh =
       !options?.force &&
       !actorChanged &&
@@ -211,9 +226,15 @@ export function useUnreadNotifications() {
         items.value = previousItems
         unreadCount.value = previousCount
         lastMutation.value = { seq: ++mutationSeq, actorId, kind: 'item', id, readAt: target.read_at }
+        toast.add({
+          title: 'Benachrichtigung konnte nicht aktualisiert werden.',
+          description: 'Bitte versuche es erneut.',
+          color: 'error',
+        })
       }
     } finally {
       if (session.value?.user.id === actorId || activeActorId === '') busy.value = false
+      if (session.value?.user.id === actorId && activeActorId === actorId) scheduleNext()
     }
   }
 
@@ -252,10 +273,16 @@ export function useUnreadNotifications() {
         items.value = previousItems
         unreadCount.value = previousCount
         attentionCount.value = previousAttention
+        toast.add({
+          title: 'Benachrichtigungen konnten nicht als gelesen markiert werden.',
+          description: 'Bitte versuche es erneut.',
+          color: 'error',
+        })
         void refresh({ force: true })
       }
     } finally {
       if (session.value?.user.id === actorId || activeActorId === '') busy.value = false
+      if (session.value?.user.id === actorId && activeActorId === actorId) scheduleNext()
     }
   }
 
@@ -289,6 +316,14 @@ export function useUnreadNotifications() {
     unreadCount.value = 0
   }
 
+  const clearCountHook = () => {
+    unreadCount.value = 0
+  }
+  clearUnreadCountHooks.add(clearCountHook)
+  onScopeDispose(() => {
+    clearUnreadCountHooks.delete(clearCountHook)
+  })
+
   function startPolling() {
     activeRefresh = refresh
     subscribers++
@@ -296,6 +331,7 @@ export function useUnreadNotifications() {
       listenersAttached = true
       document.addEventListener('visibilitychange', handleGlobalVisibility)
       window.addEventListener('online', handleGlobalOnline)
+      window.addEventListener('offline', handleGlobalOffline)
     }
     watch(
       [authenticated, () => session.value?.user.id ?? ''],
@@ -318,6 +354,7 @@ export function useUnreadNotifications() {
           listenersAttached = false
           document.removeEventListener('visibilitychange', handleGlobalVisibility)
           window.removeEventListener('online', handleGlobalOnline)
+          window.removeEventListener('offline', handleGlobalOffline)
         }
       }
     })

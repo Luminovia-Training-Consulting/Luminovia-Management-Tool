@@ -121,7 +121,7 @@ use sea_query::{Expr, ExprTrait, Func, JoinType, Query};
 pub(super) async fn contract_owner(db: &mut PgConnection, id: &str) -> Result<Option<bool>> {
     let (sql, args) = statement(
         Query::select()
-            .expr(Expr::col("user_id").eq(Func::cust("auth.uid")))
+            .expr(Expr::col("user_id").eq(crate::invoice_repository::builder::auth_uid()))
             .from(("public", "contracts"))
             .and_where(Expr::col("id").eq(uuid(id))),
     );
@@ -159,7 +159,7 @@ pub(super) async fn can_replay_room(
         Query::select()
             .column("user_id")
             .from(("public", "user_roles"))
-            .and_where(Expr::col("user_id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("user_id").eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(text("role").is_in(roles)),
     );
     Ok(sqlx::query_with(sql, args)
@@ -202,7 +202,7 @@ pub(super) async fn template_company(db: &mut PgConnection, id: &str) -> Result<
     let active = Query::select()
         .column("id")
         .from(("public", "profiles"))
-        .and_where(Expr::col("id").eq(Func::cust("auth.uid")))
+        .and_where(Expr::col("id").eq(crate::invoice_repository::builder::auth_uid()))
         .and_where(Expr::col("active"))
         .take();
     let (sql, args) = statement(

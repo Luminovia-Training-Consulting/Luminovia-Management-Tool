@@ -117,7 +117,7 @@ function patchRelation(key: (typeof relations)[number][0], value: unknown) {
         role="group"
         aria-label="Textbausteine"
       >
-        <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
+        <span class="text-xs font-medium text-muted">Vorlagen:</span>
         <UButton
           v-for="preset in action === 'reply' ? staffReplyPresets : internalNotePresets"
           :key="preset"
@@ -163,7 +163,7 @@ function patchRelation(key: (typeof relations)[number][0], value: unknown) {
         description="Dieser direkte Statuswechsel überspringt Zwischenschritte (Admin-Überschreibung). Bitte Begründung angeben."
       />
       <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Begründungsvorlagen">
-        <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
+        <span class="text-xs font-medium text-muted">Vorlagen:</span>
         <UButton
           v-for="preset in supportReasonPresets"
           :key="preset"

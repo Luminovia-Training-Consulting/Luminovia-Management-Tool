@@ -255,7 +255,7 @@ const storageColumns: TableColumn<StorageKindRow>[] = [
     meta: {
       class: {
         th: 'px-4 py-2.5 text-left',
-        td: 'px-4 py-2.5 text-left font-medium text-foreground',
+        td: 'px-4 py-2.5 text-left font-medium text-default',
       },
     },
   },
@@ -266,7 +266,7 @@ const storageColumns: TableColumn<StorageKindRow>[] = [
     meta: {
       class: {
         th: 'px-4 py-2.5 text-right',
-        td: 'px-4 py-2.5 text-right tabular-nums text-foreground',
+        td: 'px-4 py-2.5 text-right tabular-nums text-default',
       },
     },
   },
@@ -277,7 +277,7 @@ const storageColumns: TableColumn<StorageKindRow>[] = [
     meta: {
       class: {
         th: 'px-4 py-2.5 text-right',
-        td: 'px-4 py-2.5 text-right tabular-nums text-foreground',
+        td: 'px-4 py-2.5 text-right tabular-nums text-default',
       },
     },
   },
@@ -288,7 +288,7 @@ const storageColumns: TableColumn<StorageKindRow>[] = [
     meta: {
       class: {
         th: 'px-4 py-2.5 text-right',
-        td: 'px-4 py-2.5 text-right tabular-nums text-foreground',
+        td: 'px-4 py-2.5 text-right tabular-nums text-default',
       },
     },
   },
@@ -297,12 +297,12 @@ const storageColumns: TableColumn<StorageKindRow>[] = [
 const storageSorting = computed(() => [{ id: storageSortKey.value, desc: storageSortDir.value === 'desc' }])
 
 const tableUi = {
-  root: 'w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-card shadow-2xs',
+  root: 'w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-default shadow-2xs',
   base: 'w-full border-collapse text-left text-sm',
   thead: 'bg-surface-muted/60',
   tbody: 'divide-y divide-hairline/70 [&>tr]:transition-colors [&>tr:hover]:bg-surface-muted/40',
-  th: 'px-4 py-2.5 font-display text-xs font-semibold tracking-wider text-muted-foreground uppercase',
-  td: 'px-4 py-2.5 text-sm text-foreground',
+  th: 'px-4 py-2.5 font-display text-xs font-semibold tracking-wider text-muted uppercase',
+  td: 'px-4 py-2.5 text-sm text-default',
 }
 </script>
 
@@ -379,10 +379,10 @@ const tableUi = {
             <UIcon name="i-lucide-hard-drive" class="size-5 shrink-0 text-tone" aria-hidden="true" />
             <div class="min-w-0">
               <h3 class="font-display text-lg font-semibold tracking-tight">Speicher nach Dokumenttyp</h3>
-              <p class="text-sm text-muted-foreground">Aktuelles Datenvolumen in Bytes je Kategorie.</p>
+              <p class="text-sm text-muted">Aktuelles Datenvolumen in Bytes je Kategorie.</p>
             </div>
           </header>
-          <p v-if="!donutEntries.length" class="text-sm text-muted-foreground">Keine Dokumente vorhanden.</p>
+          <p v-if="!donutEntries.length" class="text-sm text-muted">Keine Dokumente vorhanden.</p>
           <FinanceDonut
             v-else
             label="Speichervolumen nach Dokumenttyp"
@@ -394,14 +394,12 @@ const tableUi = {
         <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'grid min-w-0 gap-4' }">
           <header class="space-y-0.5">
             <h3 class="font-display text-lg font-semibold tracking-tight">Dokumente nach Prüfstatus</h3>
-            <p class="text-sm text-muted-foreground">
+            <p class="text-sm text-muted">
               {{ formatCount(overview.storage.clean_documents) }} geprüft ·
               {{ formatCount(overview.storage.pending_documents) }} in Quarantäne oder Prüfung
             </p>
           </header>
-          <p v-if="!statusLabels.length" class="text-sm text-muted-foreground">
-            Keine Statusdaten vorhanden.
-          </p>
+          <p v-if="!statusLabels.length" class="text-sm text-muted">Keine Statusdaten vorhanden.</p>
           <FinanceBarChart
             v-else
             label="Dokumentanzahl nach Prüfstatus"
@@ -416,7 +414,7 @@ const tableUi = {
         <header class="flex flex-wrap items-baseline justify-between gap-2">
           <div class="space-y-0.5">
             <h3 class="font-display text-lg font-semibold tracking-tight">Speicheraufschlüsselung</h3>
-            <p class="text-sm text-muted-foreground">
+            <p class="text-sm text-muted">
               Aggregierte Dokumenttypen inklusive Dateigröße und Anteil am Gesamtvolumen.
             </p>
           </div>
@@ -454,7 +452,7 @@ const tableUi = {
               size="sm"
               color="neutral"
               variant="ghost"
-              class="min-h-8 px-2"
+              class="min-h-11 lg:min-h-8 px-2"
               @click="toggleStorageSort('label')"
             >
               Dokumenttyp{{ storageSortKey === 'label' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : '' }}
@@ -466,7 +464,7 @@ const tableUi = {
               size="sm"
               color="neutral"
               variant="ghost"
-              class="min-h-8 px-2"
+              class="min-h-11 lg:min-h-8 px-2"
               @click="toggleStorageSort('document_count')"
             >
               Anzahl{{ storageSortKey === 'document_count' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : '' }}
@@ -478,7 +476,7 @@ const tableUi = {
               size="sm"
               color="neutral"
               variant="ghost"
-              class="min-h-8 px-2"
+              class="min-h-11 lg:min-h-8 px-2"
               @click="toggleStorageSort('total_bytes')"
             >
               Volumen{{ storageSortKey === 'total_bytes' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : '' }}
@@ -490,7 +488,7 @@ const tableUi = {
               size="sm"
               color="neutral"
               variant="ghost"
-              class="min-h-8 px-2"
+              class="min-h-11 lg:min-h-8 px-2"
               @click="toggleStorageSort('share')"
             >
               Anteil{{ storageSortKey === 'share' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : '' }}
@@ -520,7 +518,7 @@ const tableUi = {
               />
               <div class="min-w-0">
                 <h3 class="font-display text-lg font-semibold tracking-tight">Mail-Zustand</h3>
-                <p class="text-sm text-muted-foreground">Aktuelle Auslieferungswarteschlange.</p>
+                <p class="text-sm text-muted">Aktuelle Auslieferungswarteschlange.</p>
               </div>
             </div>
             <UBadge :color="overview.mail_queue.failed > 0 ? 'warning' : 'success'" variant="subtle">
@@ -529,13 +527,13 @@ const tableUi = {
           </header>
           <div class="grid gap-3 sm:grid-cols-2">
             <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
-              <p class="text-xs text-muted-foreground">Ausstehend</p>
+              <p class="text-xs text-muted">Ausstehend</p>
               <p class="font-display text-xl font-semibold tabular-nums">
                 {{ formatCount(overview.mail_queue.pending) }}
               </p>
             </div>
             <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
-              <p class="text-xs text-muted-foreground">Fehlgeschlagen / unsicher</p>
+              <p class="text-xs text-muted">Fehlgeschlagen / unsicher</p>
               <p class="font-display text-xl font-semibold tabular-nums">
                 {{ formatCount(overview.mail_queue.failed) }}
               </p>
@@ -560,18 +558,18 @@ const tableUi = {
             <UIcon name="i-lucide-scroll-text" class="mt-0.5 size-5 shrink-0 text-tone" aria-hidden="true" />
             <div class="min-w-0">
               <h3 class="font-display text-lg font-semibold tracking-tight">Aktivitätsprotokoll</h3>
-              <p class="text-sm text-muted-foreground">Gesamtanzahl erfasster Audit-Ereignisse.</p>
+              <p class="text-sm text-muted">Gesamtanzahl erfasster Audit-Ereignisse.</p>
             </div>
           </header>
           <div class="grid gap-3 sm:grid-cols-2">
             <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
-              <p class="text-xs text-muted-foreground">Ereignisse gesamt</p>
+              <p class="text-xs text-muted">Ereignisse gesamt</p>
               <p class="font-display text-xl font-semibold tabular-nums">
                 {{ formatCount(overview.audit.events_total) }}
               </p>
             </div>
             <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
-              <p class="text-xs text-muted-foreground">Letztes Ereignis</p>
+              <p class="text-xs text-muted">Letztes Ereignis</p>
               <p class="text-sm font-medium tabular-nums">
                 {{ formatDateTime(overview.audit.latest_event_at) }}
               </p>
@@ -598,7 +596,7 @@ const tableUi = {
             <UIcon name="i-lucide-server-cog" class="mt-0.5 size-5 shrink-0 text-tone" aria-hidden="true" />
             <div class="min-w-0">
               <h3 class="font-display text-lg font-semibold tracking-tight">Release & Laufzeit</h3>
-              <p class="text-sm text-muted-foreground">
+              <p class="text-sm text-muted">
                 Versionsstand, Lizenzbindung und Hinweise zum sicheren Betrieb.
               </p>
             </div>
@@ -630,7 +628,7 @@ const tableUi = {
 
         <dl class="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-5">
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
-            <dt class="text-xs text-muted-foreground">Installiertes Release</dt>
+            <dt class="text-xs text-muted">Installiertes Release</dt>
             <dd class="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-sm font-medium">
               <span :title="overview.installation.installed_release ?? undefined">
                 {{ shortCommit(overview.installation.installed_release) }}
@@ -650,7 +648,7 @@ const tableUi = {
             </dd>
           </div>
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
-            <dt class="text-xs text-muted-foreground">Lizenziertes Release</dt>
+            <dt class="text-xs text-muted">Lizenziertes Release</dt>
             <dd class="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-sm font-medium">
               <span :title="overview.installation.licensed_release ?? undefined">
                 {{ shortCommit(overview.installation.licensed_release) }}
@@ -670,13 +668,13 @@ const tableUi = {
             </dd>
           </div>
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
-            <dt class="text-xs text-muted-foreground">Serverzeit</dt>
+            <dt class="text-xs text-muted">Serverzeit</dt>
             <dd class="mt-0.5 font-medium tabular-nums">
               {{ formatDateTime(overview.installation.server_time) }}
             </dd>
           </div>
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
-            <dt class="text-xs text-muted-foreground">Updater-Dienst</dt>
+            <dt class="text-xs text-muted">Updater-Dienst</dt>
             <dd class="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-xs font-medium break-all">
               <span>{{ overview.runtime_guidance.updater_unit }}</span>
               <UButton
@@ -693,7 +691,7 @@ const tableUi = {
             </dd>
           </div>
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
-            <dt class="text-xs text-muted-foreground">Sicherungsmodus</dt>
+            <dt class="text-xs text-muted">Sicherungsmodus</dt>
             <dd class="mt-0.5 font-mono text-xs font-medium break-all">
               {{ overview.runtime_guidance.backup_mode }}
             </dd>
@@ -791,31 +789,29 @@ const tableUi = {
       <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'grid min-w-0 gap-4' }">
         <header class="space-y-0.5">
           <h3 class="font-display text-lg font-semibold tracking-tight">Aktive Plattformdaten</h3>
-          <p class="text-sm text-muted-foreground">
-            Aggregierte Bestandszahlen ohne personenbezogene Details.
-          </p>
+          <p class="text-sm text-muted">Aggregierte Bestandszahlen ohne personenbezogene Details.</p>
         </header>
         <dl class="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
-            <dt class="text-xs text-muted-foreground">Unternehmen</dt>
+            <dt class="text-xs text-muted">Unternehmen</dt>
             <dd class="mt-0.5 font-display text-lg font-semibold tabular-nums">
               {{ formatCount(overview.entities.organisations) }}
             </dd>
           </div>
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
-            <dt class="text-xs text-muted-foreground">Kursvorlagen</dt>
+            <dt class="text-xs text-muted">Kursvorlagen</dt>
             <dd class="mt-0.5 font-display text-lg font-semibold tabular-nums">
               {{ formatCount(overview.entities.course_templates) }}
             </dd>
           </div>
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
-            <dt class="text-xs text-muted-foreground">Aktive Kurse</dt>
+            <dt class="text-xs text-muted">Aktive Kurse</dt>
             <dd class="mt-0.5 font-display text-lg font-semibold tabular-nums">
               {{ formatCount(overview.entities.course_runs) }}
             </dd>
           </div>
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
-            <dt class="text-xs text-muted-foreground">Besetzte Aufträge</dt>
+            <dt class="text-xs text-muted">Besetzte Aufträge</dt>
             <dd class="mt-0.5 font-display text-lg font-semibold tabular-nums">
               {{ formatCount(overview.entities.jobs_filled) }}
             </dd>

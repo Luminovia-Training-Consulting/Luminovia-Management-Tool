@@ -58,11 +58,11 @@ onMounted(() => {
 <template>
   <UCard :class="portalCardClass({ accent: 'pink' })" :ui="{ body: 'grid min-w-0 gap-4 p-5' }">
     <h2 class="font-display text-lg font-semibold tracking-tight">Push-Geräte</h2>
-    <p class="text-sm text-muted-foreground">
+    <p class="text-sm text-muted">
       Benachrichtigungen zeigen einen allgemeinen Hinweis. Du öffnest die Details nach der Anmeldung im
       Portal.
     </p>
-    <p v-if="!ctx.writable" class="text-sm text-muted-foreground">
+    <p v-if="!ctx.writable" class="text-sm text-muted">
       Push-Geräte können im schreibgeschützten Modus nicht bearbeitet werden.
     </p>
     <UButton
@@ -98,7 +98,7 @@ onMounted(() => {
           state.current ? 'Zustimmung erneuern' : 'Push auf diesem Gerät aktivieren'
         }}</UButton>
       </form>
-      <p v-if="!state.data.devices.length" class="text-sm text-muted-foreground">
+      <p v-if="!state.data.devices.length" class="text-sm text-muted">
         Noch keine Geräte für Push-Benachrichtigungen registriert.
       </p>
       <ul v-else class="divide-y">
@@ -109,7 +109,7 @@ onMounted(() => {
         >
           <div class="min-w-0 wrap-anywhere">
             <p>{{ device.label }}{{ device.id === state.current?.id ? ' (aktuell)' : '' }}</p>
-            <p class="text-sm text-muted-foreground tabular-nums">
+            <p class="text-sm text-muted tabular-nums">
               Gültig bis {{ formatDateTimeDe(device.expires_at) }}
             </p>
           </div>

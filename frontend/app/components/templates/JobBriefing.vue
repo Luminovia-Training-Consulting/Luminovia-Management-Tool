@@ -62,9 +62,7 @@ function submit() {
     content-class="space-y-3"
     @toggle="toggle"
   >
-    <p v-if="job.dispatch_only" class="text-muted-foreground">
-      Für reine Dispositionsansichten nicht verfügbar.
-    </p>
+    <p v-if="job.dispatch_only" class="text-muted">Für reine Dispositionsansichten nicht verfügbar.</p>
     <AsyncState v-else-if="!data" :state="state" @retry="retry++" />
     <template v-else>
       <p v-if="saved" role="status">Hinweise gespeichert.</p>

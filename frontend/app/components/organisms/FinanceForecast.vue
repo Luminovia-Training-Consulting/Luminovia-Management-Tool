@@ -53,31 +53,67 @@ const valid = computed(
     Number(percentage.value) <= 100,
 )
 const busy = ref(false),
+  exportBusy = ref(false),
   failure = ref<FinanceError>()
 const result = shallowRef<Awaited<ReturnType<typeof financeForecast>>>()
+const loadedKey = ref('')
+const currentKey = computed(() =>
+  options.value ? `${options.value.from}:${options.value.until}:${percentage.value}` : '',
+)
+const isStale = computed(() =>
+  Boolean(result.value && loadedKey.value && loadedKey.value !== currentKey.value),
+)
 watch([selected, year, percentage], () => {
-  result.value = undefined
   failure.value = undefined
 })
-async function load(exporting = false) {
+async function load() {
   if (!valid.value || !options.value || busy.value) return
+  const requestKey = currentKey.value
   busy.value = true
   failure.value = undefined
-  result.value = undefined
   try {
     const data = await financeForecast(
       props.request,
       options.value,
       Number(percentage.value),
       props.permissions,
-      exporting,
+      false,
     )
-    if (exporting) exportForecast(data)
     result.value = data
+    loadedKey.value = requestKey
   } catch (error) {
     failure.value = financeError(error)
   } finally {
     busy.value = false
+  }
+}
+async function exportCsv() {
+  if (
+    !props.permissions.includes('jobs.manage') ||
+    !valid.value ||
+    !options.value ||
+    busy.value ||
+    exportBusy.value ||
+    isStale.value ||
+    !result.value?.months.length
+  ) {
+    return
+  }
+  exportBusy.value = true
+  failure.value = undefined
+  try {
+    const data = await financeForecast(
+      props.request,
+      options.value,
+      Number(percentage.value),
+      props.permissions,
+      true,
+    )
+    exportForecast(data)
+  } catch (error) {
+    failure.value = financeError(error)
+  } finally {
+    exportBusy.value = false
   }
 }
 onMounted(() => void load())
@@ -165,7 +201,7 @@ const fmt = (value: number) => money(value, activeCurrency.value as 'EUR')
 <template>
   <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'space-y-3' }">
     <h3 class="font-display text-base font-semibold tracking-tight">Umsatzprognose</h3>
-    <p class="text-sm text-muted-foreground">
+    <p class="text-sm text-muted">
       0 % berücksichtigt nur bestätigte Aufträge. Ein höherer Wert gewichtet die noch offenen Stellen.
       Unvollständige Preise bleiben gesondert ausgewiesen.
     </p>
@@ -207,14 +243,23 @@ const fmt = (value: number) => money(value, activeCurrency.value as 'EUR')
       <UButton type="submit" class="rounded-full" :disabled="busy || !valid">Prognose laden</UButton>
       <UButton
         v-if="permissions.includes('jobs.manage') && result?.months.length"
-        :disabled="busy"
+        type="button"
+        :disabled="busy || exportBusy || isStale || !valid"
+        :loading="exportBusy"
         color="primary"
         variant="soft"
         class="rounded-full"
-        @click="load(true)"
+        @click="exportCsv"
         >Prognose als CSV</UButton
       >
     </form>
+    <UAlert
+      v-if="isStale && valid"
+      color="info"
+      variant="subtle"
+      role="status"
+      description="Parameter geändert – bitte „Prognose laden“ wählen, um die Anzeige und den CSV-Export zu aktualisieren."
+    />
     <UAlert
       v-if="!valid"
       color="warning"
@@ -224,7 +269,7 @@ const fmt = (value: number) => money(value, activeCurrency.value as 'EUR')
     />
     <AsyncState v-if="busy || failure" :state="failure ?? 'loading'" @retry="load()" />
     <template v-else-if="result">
-      <p class="text-sm text-muted-foreground tabular-nums">
+      <p class="text-sm text-muted tabular-nums">
         {{ result.from }} bis {{ result.until }} (exklusiv) · {{ result.time_zone }}
       </p>
       <div v-if="hasCounts" class="grid gap-3 sm:grid-cols-3">
@@ -279,7 +324,7 @@ const fmt = (value: number) => money(value, activeCurrency.value as 'EUR')
           />
         </div>
         <div class="space-y-2">
-          <h4 class="text-sm font-semibold text-foreground">Volumen je Monat</h4>
+          <h4 class="text-sm font-semibold text-default">Volumen je Monat</h4>
           <FinanceBarChart
             label="Volumen je Monat"
             :labels="rows.map((row) => monthLabel(row.month))"
@@ -288,7 +333,7 @@ const fmt = (value: number) => money(value, activeCurrency.value as 'EUR')
           />
         </div>
         <div v-if="hasMarginChart" class="space-y-2">
-          <h4 class="text-sm font-semibold text-foreground">Marge je Monat</h4>
+          <h4 class="text-sm font-semibold text-default">Marge je Monat</h4>
           <FinanceBarChart
             label="Marge je Monat"
             :labels="rows.map((row) => monthLabel(row.month))"

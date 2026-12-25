@@ -8,7 +8,11 @@ export type UploadTarget = (
   | { scope: 'expense-receipt'; kind: 'expense_receipt' }
   | { scope: 'personal'; kind: 'cv' | 'certificate' | 'contract'; ownerId?: string }
   | { scope: 'personal'; kind: 'material' | 'invoice' | 'avatar' }
-  | { scope: 'academy-material' | 'academy-attendance'; kind: 'material'; targetId: string }
+  | {
+      scope: 'academy-material' | 'academy-attendance' | 'academy-student-exam' | 'academy-answer-key'
+      kind: 'material'
+      targetId: string
+    }
   | { scope: 'organisation'; kind: 'organisation_contract'; organisationId: string }
   | { scope: 'room'; roomId: string; kind: 'chat' }
   | { scope: 'job_before' | 'job_after'; kind: 'material'; jobId: string }
@@ -18,7 +22,7 @@ export type UploadTarget = (
       runId: string
       assignmentId: string
     }
-  | { scope: 'course-submission'; kind: 'participant_submission'; runId: string }
+  | { scope: 'course-submission' | 'exam-submission'; kind: 'participant_submission'; runId: string }
   | { scope: 'scorm-package'; kind: 'scorm_package'; runId: string }
   | { scope: 'h5p-package'; kind: 'h5p_package'; runId: string }
 ) & { replaceId?: string }
@@ -56,8 +60,13 @@ export async function uploadDocument(
   form.set('file', file)
   const endpoint = documentEndpoint(config.supabaseUrl)
   const academy = 'targetId' in target
+  const academyExamPdf = target.scope === 'academy-student-exam' || target.scope === 'academy-answer-key'
+  const academyPdf = target.scope === 'academy-attendance' || academyExamPdf
   const receipt = target.scope === 'expense-receipt'
-  const submission = target.scope === 'assignment-submission' || target.scope === 'course-submission'
+  const submission =
+    target.scope === 'assignment-submission' ||
+    target.scope === 'course-submission' ||
+    target.scope === 'exam-submission'
   if (archive) {
     endpoint.searchParams.set('mode', target.scope)
     form.set(
@@ -79,8 +88,8 @@ export async function uploadDocument(
       form.set('assignment_id', z.uuid().parse(target.assignmentId))
   } else if (academy) {
     if (target.replaceId !== undefined) throw new Error('upload_scope')
-    if (target.scope === 'academy-attendance' && !file.name.toLowerCase().endsWith('.pdf'))
-      throw new Error('file_type')
+    if (academyPdf && !file.name.toLowerCase().endsWith('.pdf')) throw new Error('file_type')
+    if (academyExamPdf && file.size > learningSubmissionMaxBytes) throw new Error('file_size')
     endpoint.searchParams.set('mode', target.scope)
     form.set(
       target.scope === 'academy-attendance' ? 'academy_session_id' : 'academy_course_id',
@@ -126,7 +135,7 @@ export async function uploadDocument(
     body: form,
   })
   if (!response.ok) {
-    if ((submission || archive) && (response.status === 422 || response.status === 503)) {
+    if ((submission || archive || academyExamPdf) && (response.status === 422 || response.status === 503)) {
       try {
         const body = (await response.json()) as { error?: unknown }
         if (body.error === 'scan_rejected' || body.error === 'scanner_unavailable')

@@ -27,7 +27,7 @@ const matches = computed(() => {
       :placeholder="placeholder ?? 'Expertise suchen und hinzufügen'"
       :disabled="busy"
     />
-    <p v-if="query.trim() && !matches.length" class="text-muted-foreground">Kein passendes Thema gefunden.</p>
+    <p v-if="query.trim() && !matches.length" class="text-muted">Kein passendes Thema gefunden.</p>
     <div v-else-if="matches.length" class="max-h-60 overflow-auto">
       <ul class="divide-y">
         <li

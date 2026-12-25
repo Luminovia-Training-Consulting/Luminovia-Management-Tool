@@ -82,6 +82,14 @@ mod preflight {
             _ => Err(DENIED),
         }
     }
+    pub fn configured_accounts_enabled() -> Result<bool> {
+        match std::env::var_os("LUMINOVIA_REMOVAL_ACCOUNT_ENABLED").as_deref() {
+            None => Ok(false),
+            Some(v) if v == "0" => Ok(false),
+            Some(v) if v == "1" => Ok(true),
+            Some(_) => Err(DENIED),
+        }
+    }
     pub fn approve(login: &str, hash: &str) -> Result<()> {
         let templates_only = configured_templates_only()?;
         if !fence::valid(login)
@@ -152,7 +160,9 @@ pub(super) mod storage;
 
 mod assignment_dao;
 pub mod fence;
-pub use preflight::{approve, configured_templates_only, templates_only, verify};
+pub use preflight::{
+    approve, configured_accounts_enabled, configured_templates_only, templates_only, verify,
+};
 pub use storage::{ObjectStorage, verify_storage};
 
 /// Execution is opt-in per kind even when the preview registry grows. Accounts
@@ -173,12 +183,31 @@ pub fn account_read_path(name: &str) -> Option<&'static str> {
     })
 }
 
+fn ipc_envelope(
+    templates_only: bool,
+    accounts: bool,
+    token: &str,
+    args: &Value,
+) -> std::result::Result<Value, u16> {
+    if templates_only && accounts {
+        return Err(503);
+    }
+    Ok(if templates_only {
+        serde_json::json!({"token":token,"args":args,"templates_only":true})
+    } else if accounts {
+        serde_json::json!({"token":token,"args":args,"accounts":true})
+    } else {
+        serde_json::json!({"token":token,"args":args})
+    })
+}
+
 /// Submit one of the fixed account-removal operations to the isolated removal
 /// coordinator. The caller session remains the bearer authority; the HMAC key
 /// authenticates only this Unix IPC request.
 #[cfg(target_os = "linux")]
 pub async fn account_operation(
     templates_only: bool,
+    accounts: bool,
     key: &zeroize::Zeroizing<String>,
     token: &str,
     name: &'static str,
@@ -218,11 +247,7 @@ pub async fn account_operation(
     let client = Client::new(key, &path, metadata.uid(), Family::Removal).map_err(|_| 503u16)?;
     // Keep the full-account wire format for existing deployments. Older workers
     // reject the template marker, so a mixed-version pair cannot widen scope.
-    let envelope = if templates_only {
-        serde_json::json!({"token":token,"args":args,"templates_only":true})
-    } else {
-        serde_json::json!({"token":token,"args":args,"accounts":true})
-    };
+    let envelope = ipc_envelope(templates_only, accounts, token, args)?;
     let started = Instant::now();
     let wait = Duration::from_secs(12);
     match client
@@ -262,6 +287,24 @@ fn template_worker_refuses_other_registered_targets() {
         assert!(scoped_root(kind, true).is_err());
     }
     assert!(scoped_root("course_run", false).is_ok());
+}
+
+#[test]
+fn ipc_envelope_matches_scope_combinations() {
+    let args = json!({"p_kind": "course_run"});
+    assert_eq!(
+        ipc_envelope(true, false, "a.b.c", &args),
+        Ok(json!({"token": "a.b.c", "args": args, "templates_only": true}))
+    );
+    assert_eq!(
+        ipc_envelope(false, true, "a.b.c", &args),
+        Ok(json!({"token": "a.b.c", "args": args, "accounts": true}))
+    );
+    assert_eq!(
+        ipc_envelope(false, false, "a.b.c", &args),
+        Ok(json!({"token": "a.b.c", "args": args}))
+    );
+    assert_eq!(ipc_envelope(true, true, "a.b.c", &args), Err(503));
 }
 
 fn scoped_root(kind: &str, restricted: bool) -> Result<&'static str> {

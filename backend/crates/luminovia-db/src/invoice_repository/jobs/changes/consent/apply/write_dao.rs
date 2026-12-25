@@ -2,7 +2,7 @@
 
 use crate::invoice_repository::builder::{statement, uuid};
 use crate::invoice_repository::jobs::change_activity_dao as changes_dao;
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::{PgConnection, Result};
 
 pub(super) use changes_dao::Amendment;
@@ -52,7 +52,7 @@ pub(super) async fn readiness(
             .columns(["course_run_id", "actor_id", "action", "details"])
             .values_panic([
                 uuid(run),
-                Expr::from(Func::cust("auth.uid")),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::Constant("assignment_amendment".into()),
                 Expr::val(details).cast_as("text").cast_as("jsonb"),
             ]),

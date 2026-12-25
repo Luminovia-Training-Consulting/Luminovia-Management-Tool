@@ -59,9 +59,19 @@ async function confirm(item: Announcement) {
 }
 </script>
 <template>
-  <section v-if="items.length" aria-label="Ankündigungen" class="mb-5 grid gap-3">
-    <AnnouncementCard v-for="item in items" :key="item.id" :item="item" :busy="busy" @acknowledge="confirm" />
-    <p v-if="error" role="alert">Bestätigung fehlgeschlagen. Bitte erneut versuchen.</p>
-    <RouterLink to="/announcements" class="text-sm text-primary underline">Alle Ankündigungen</RouterLink>
-  </section>
+  <Transition name="portal-banner">
+    <section v-if="items.length" aria-label="Ankündigungen" class="mb-5 grid gap-3">
+      <TransitionGroup name="portal-banner">
+        <AnnouncementCard
+          v-for="item in items"
+          :key="item.id"
+          :item="item"
+          :busy="busy"
+          @acknowledge="confirm"
+        />
+      </TransitionGroup>
+      <p v-if="error" role="alert">Bestätigung fehlgeschlagen. Bitte erneut versuchen.</p>
+      <RouterLink to="/announcements" class="text-sm text-primary underline">Alle Ankündigungen</RouterLink>
+    </section>
+  </Transition>
 </template>

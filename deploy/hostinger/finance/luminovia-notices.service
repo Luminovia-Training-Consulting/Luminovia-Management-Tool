@@ -15,7 +15,7 @@ Environment=LUMINOVIA_NOTIFICATION_SMTP_PASSWORD_FILE=/etc/luminovia/notices/smt
 ExecStart=/opt/luminovia-portal/finance/luminovia-worker --notices --run --watch
 Restart=on-failure
 RestartSec=5
-TimeoutStopSec=65
+TimeoutStopSec=270
 UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=

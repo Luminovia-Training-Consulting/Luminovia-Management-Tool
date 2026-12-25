@@ -126,7 +126,37 @@ fn receipt(status: u16) -> SendResult {
     }
 }
 
-pub struct Sender;
+const MAX_CLIENTS: usize = 64;
+
+#[derive(Default)]
+pub struct Sender {
+    clients: BTreeMap<(String, SocketAddr), reqwest::Client>,
+}
+
+impl Sender {
+    fn get_or_build(&mut self, host: &str, address: SocketAddr) -> Result<reqwest::Client, ()> {
+        let key = (host.to_owned(), address);
+        if let Some(client) = self.clients.get(&key) {
+            return Ok(client.clone());
+        }
+        if self.clients.len() >= MAX_CLIENTS {
+            self.clients.clear();
+        }
+        let client = reqwest::Client::builder()
+            .tls_backend_rustls()
+            .no_proxy()
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .timeout(Duration::from_secs(10))
+            .resolve(host, address)
+            .build()
+            .map_err(|_| ())?;
+        self.clients.insert(key, client.clone());
+        Ok(client)
+    }
+}
+
 impl EventSender<CheckedDestination> for Sender {
     type Error = ();
     async fn send(
@@ -135,16 +165,7 @@ impl EventSender<CheckedDestination> for Sender {
         envelope: SignedEnvelope,
     ) -> Result<SendResult, Self::Error> {
         let host = destination.url.host_str().ok_or(())?;
-        let client = reqwest::Client::builder()
-            .tls_backend_rustls()
-            .no_proxy()
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .timeout(Duration::from_secs(10))
-            .resolve(host, destination.address)
-            .build()
-            .map_err(|_| ())?;
+        let client = self.get_or_build(host, destination.address)?;
         let response = client
             .post(destination.url.clone())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -219,5 +240,19 @@ mod tests {
         for status in [408, 429, 500, 502, 503, 504] {
             assert_eq!(receipt(status), SendResult::Retry);
         }
+    }
+
+    #[test]
+    fn sender_reuses_and_bounds_pinned_clients() {
+        let mut sender = Sender::default();
+        let addr: SocketAddr = "8.8.8.8:443".parse().unwrap();
+        assert!(sender.get_or_build("receiver.example.org", addr).is_ok());
+        assert!(sender.get_or_build("receiver.example.org", addr).is_ok());
+        assert_eq!(sender.clients.len(), 1);
+        for i in 0..MAX_CLIENTS {
+            let next = SocketAddr::from(([8, 8, 8, (i as u8).wrapping_add(1)], 443));
+            assert!(sender.get_or_build("receiver.example.org", next).is_ok());
+        }
+        assert!(sender.clients.len() <= MAX_CLIENTS);
     }
 }

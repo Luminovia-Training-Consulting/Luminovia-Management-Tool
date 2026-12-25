@@ -406,8 +406,8 @@ onScopeDispose(() => {
       v-if="previewableFiles.length"
       class="flex flex-wrap items-center gap-2 rounded-2xl border border-hairline/80 bg-surface-muted/35 p-3 text-sm"
     >
-      <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span class="text-xs font-medium text-muted-foreground">Schnellvorschau:</span>
+      <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted" aria-hidden="true" />
+      <span class="text-xs font-medium text-muted">Schnellvorschau:</span>
       <UButton
         v-for="file in previewableFiles"
         :key="'prev-' + file.id"
@@ -422,22 +422,22 @@ onScopeDispose(() => {
         {{ file.original_name }}
       </UButton>
     </div>
-    <p class="text-xs text-muted-foreground">
+    <p class="text-xs text-muted">
       Entfernte persönliche Dokumente können im
       <NuxtLink to="/files" class="underline underline-offset-2">Dateiarchiv unter Dateien</NuxtLink>
       wiederhergestellt werden.
     </p>
     <UModal
-      v-if="previewOpen"
       :open="previewOpen"
       :title="previewTitle || 'Vorschau'"
+      description="Dokumentvorschau der ausgewählten Datei."
       :ui="{ content: 'max-h-[min(92dvh,56rem)] w-[min(72rem,calc(100%-2rem))] max-w-none' }"
       @update:open="closePreview"
     >
       <template #body>
-        <div class="grid gap-3">
+        <div v-if="previewOpen" class="grid gap-3">
           <UAlert v-if="previewError" role="alert" color="error" variant="subtle" :title="previewError" />
-          <p v-else-if="previewBusy" role="status" class="py-12 text-center text-sm text-muted-foreground">
+          <p v-else-if="previewBusy" role="status" class="py-12 text-center text-sm text-muted">
             Vorschau wird geladen …
           </p>
           <div
@@ -456,7 +456,7 @@ onScopeDispose(() => {
             :src="previewUrl"
             :title="previewTitle"
             referrerpolicy="no-referrer"
-            class="h-[72dvh] w-full rounded-xl border border-hairline bg-card"
+            class="h-[72dvh] w-full rounded-xl border border-hairline bg-default"
           />
         </div>
       </template>
@@ -467,10 +467,13 @@ onScopeDispose(() => {
       </template>
     </UModal>
     <UModal
-      v-if="pendingDelete"
-      :open="true"
+      :open="!!pendingDelete"
       title="Dokument archivieren?"
-      :description="`Möchtest du „${pendingDelete.original_name}“ ins Dateiarchiv verschieben?`"
+      :description="
+        pendingDelete
+          ? `Möchtest du „${pendingDelete.original_name}“ ins Dateiarchiv verschieben?`
+          : 'Dokument ins Dateiarchiv verschieben.'
+      "
       :dismissible="!deleting"
       @update:open="!deleting && !$event && (pendingDelete = undefined)"
     >

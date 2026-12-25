@@ -13,7 +13,7 @@ pub(super) enum ActorGate {
 }
 
 fn actor() -> Expr {
-    Func::cust("auth.uid").into()
+    crate::invoice_repository::builder::auth_uid()
 }
 
 fn active_actor() -> sea_query::SelectStatement {

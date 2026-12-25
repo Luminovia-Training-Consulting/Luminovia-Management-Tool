@@ -17,7 +17,6 @@ pub const PREFIX: &str = "course-sources/";
 pub const MAX_BYTES: usize = 10 * 1024 * 1024;
 const DB_CONTAINER: &str = "luminovia-supabase-db-1";
 const GATEWAY_CONTAINER: &str = "luminovia-supabase-api-gw-1";
-const FUNCTIONS_CONTAINER: &str = "luminovia-supabase-functions-1";
 
 #[derive(Debug)]
 pub enum ImportError {
@@ -205,9 +204,8 @@ pub async fn import_sources(directory: &Path) -> Result<Value, ImportError> {
         .collect();
 
     let gateway = inspect_container(GATEWAY_CONTAINER)?;
-    let functions = inspect_container(FUNCTIONS_CONTAINER)?;
     let ip = extract_network_ip(&gateway)?;
-    let key = extract_container_env(&functions, "SUPABASE_SERVICE_ROLE_KEY")?;
+    let key = extract_container_env(&gateway, "SERVICE_ROLE_KEY")?;
 
     let sources = collect_validated_sources(directory, &expected)?;
 
@@ -361,16 +359,16 @@ mod tests {
         });
         assert_eq!(extract_network_ip(&gw).unwrap(), "172.22.0.5");
 
-        let fn_container = serde_json::json!({
+        let gw_env = serde_json::json!({
             "Config": {
                 "Env": [
                     "OTHER=1",
-                    "SUPABASE_SERVICE_ROLE_KEY=secret-role-key"
+                    "SERVICE_ROLE_KEY=secret-role-key"
                 ]
             }
         });
         assert_eq!(
-            extract_container_env(&fn_container, "SUPABASE_SERVICE_ROLE_KEY").unwrap(),
+            extract_container_env(&gw_env, "SERVICE_ROLE_KEY").unwrap(),
             "secret-role-key"
         );
     }

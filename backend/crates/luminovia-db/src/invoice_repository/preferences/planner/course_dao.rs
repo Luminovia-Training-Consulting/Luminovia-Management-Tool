@@ -76,21 +76,22 @@ where
     let (sql, args) = statement(q);
     sqlx::query_as_with(sql, args).fetch_all(db).await
 }
-/// Drives from the requested session window in a single CTE so
-/// `planner_course_slots` and `planner_runs` are scanned once per page.
+/// Drives from the requested session window in a single materialized CTE so
+/// `planner_course_slots` (and the embedded `planner_runs`) is evaluated once
+/// per page without re-joining `planner_runs`.
 /// Visibility is enforced by the underlying planner views.
-pub(super) async fn runs_with_slots(
-    db: &mut PgConnection,
-    start: &str,
-    end: &str,
-    after: Option<&str>,
-) -> sqlx::Result<Vec<RunSlotRow>> {
+fn runs_with_slots_query(start: &str, end: &str, after: Option<&str>) -> WithQuery {
     let mut windowed_slots = overlap(start, end);
     windowed_slots.columns([
         ("s", "id"),
         ("s", "course_run_id"),
         ("s", "starts_at"),
         ("s", "ends_at"),
+        ("s", "template_id"),
+        ("s", "organisation_id"),
+        ("s", "time_zone"),
+        ("s", "title"),
+        ("s", "name"),
     ]);
     if let Some(after) = after {
         windowed_slots.and_where(Expr::col(("s", "course_run_id")).gt(uuid(after)));
@@ -112,30 +113,40 @@ pub(super) async fn runs_with_slots(
     runs_cte.table_name("windowed_runs").query(windowed_runs);
 
     let mut q = Query::select();
-    for field in ["id", "template_id", "organisation_id"] {
-        q.expr_as(Expr::col(("r", field)).cast_as("text"), field);
-    }
-    q.columns([("r", "time_zone"), ("r", "title"), ("r", "name")])
+    q.expr_as(Expr::col(("ws", "course_run_id")).cast_as("text"), "id")
+        .expr_as(
+            Expr::col(("ws", "template_id")).cast_as("text"),
+            "template_id",
+        )
+        .expr_as(
+            Expr::col(("ws", "organisation_id")).cast_as("text"),
+            "organisation_id",
+        )
+        .columns([("ws", "time_zone"), ("ws", "title"), ("ws", "name")])
         .expr_as(Expr::col(("ws", "id")).cast_as("text"), "slot_id")
         .expr_as(Expr::col(("ws", "starts_at")).cast_as("text"), "starts_at")
         .expr_as(Expr::col(("ws", "ends_at")).cast_as("text"), "ends_at")
         .from_as("windowed_runs", "wr")
         .join_as(
             JoinType::InnerJoin,
-            ("private", "planner_runs"),
-            "r",
-            Expr::col(("r", "id")).equals(("wr", "course_run_id")),
-        )
-        .join_as(
-            JoinType::InnerJoin,
             "windowed_slots",
             "ws",
             Expr::col(("ws", "course_run_id")).equals(("wr", "course_run_id")),
         )
-        .order_by(("r", "id"), Order::Asc)
+        .order_by(("ws", "course_run_id"), Order::Asc)
         .order_by(("ws", "starts_at"), Order::Asc)
         .order_by(("ws", "id"), Order::Asc);
-    let (sql, args) = statement(WithQuery::new().cte(slots_cte).cte(runs_cte).query(q));
+    let mut with = WithQuery::new();
+    with.cte(slots_cte).cte(runs_cte).query(q);
+    with
+}
+pub(super) async fn runs_with_slots(
+    db: &mut PgConnection,
+    start: &str,
+    end: &str,
+    after: Option<&str>,
+) -> sqlx::Result<Vec<RunSlotRow>> {
+    let (sql, args) = statement(&runs_with_slots_query(start, end, after));
     sqlx::query_as_with(sql, args).fetch_all(db).await
 }
 pub(super) async fn template_topics(
@@ -222,4 +233,37 @@ pub(super) async fn job_topics(
         )
         .await?,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runs_with_slots_uses_materialized_slots_without_rejoining_planner_runs() {
+        let (sql, _) = statement(&runs_with_slots_query(
+            "2026-01-01T00:00:00Z",
+            "2026-02-01T00:00:00Z",
+            None,
+        ));
+        let sql: &str = &sql.0;
+        assert!(
+            sql.contains(r#""windowed_slots" AS"#) && sql.contains("MATERIALIZED ("),
+            "{sql}"
+        );
+        assert_eq!(
+            sql.matches(r#""private"."planner_course_slots""#).count(),
+            1
+        );
+        assert!(!sql.contains(r#""private"."planner_runs""#), "{sql}");
+        for col in [
+            r#""s"."template_id""#,
+            r#""s"."organisation_id""#,
+            r#""s"."time_zone""#,
+            r#""s"."title""#,
+            r#""s"."name""#,
+        ] {
+            assert!(sql.contains(col), "{col} missing in {sql}");
+        }
+    }
 }

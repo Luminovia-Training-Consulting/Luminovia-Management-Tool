@@ -1,7 +1,7 @@
 //! Settings writes use the caller's transaction and authenticated user.
 //! The initial insert is idempotent and updates retain their version predicates.
 use crate::invoice_repository::builder::{auth_uid, statement};
-use sea_query::{Expr, ExprTrait, Func, OnConflict, Query, UpdateStatement};
+use sea_query::{Expr, ExprTrait, OnConflict, Query, UpdateStatement};
 use sqlx::PgConnection;
 
 /// Closed set of settings relations that support first-save initialization.
@@ -22,7 +22,7 @@ pub(super) async fn ensure(db: &mut PgConnection, settings: Settings) -> Result<
         Query::insert()
             .into_table(("private", table))
             .columns(["user_id"])
-            .values_panic([Func::cust("auth.uid").into()])
+            .values_panic([crate::invoice_repository::builder::auth_uid()])
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );
     sqlx::query_with(sql, args).execute(db).await?;

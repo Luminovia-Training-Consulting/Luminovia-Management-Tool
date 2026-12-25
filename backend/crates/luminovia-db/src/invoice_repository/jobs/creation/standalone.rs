@@ -1,8 +1,10 @@
 use super::*;
 use crate::invoice_repository::jobs::activity_dao as writes;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CreateJobInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Plain {
+pub(crate) struct Plain {
     p_payload: Value,
 }
 #[derive(Deserialize)]
@@ -20,12 +22,16 @@ pub(crate) struct Capacity {
     p_platform_percent: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CreateCommissionJobInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Commission {
+pub(crate) struct Commission {
     p_payload: Value,
     p_client_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_organisation_id: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(type = "JsonValue", optional))]
     p_platform_percent: Value,
 }
 

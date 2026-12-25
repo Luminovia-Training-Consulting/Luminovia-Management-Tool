@@ -9,8 +9,10 @@ mod wire_read_dao;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Empty {}
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveProfileDisplayNameInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Name {
+pub(crate) struct Name {
     p_display_name: String,
 }
 #[derive(Deserialize)]

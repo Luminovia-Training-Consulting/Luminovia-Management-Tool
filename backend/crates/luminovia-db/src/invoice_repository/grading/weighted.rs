@@ -1,8 +1,10 @@
 use super::*;
 mod wire_read_dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseWeightedGradebookInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Page {
+pub(crate) struct Page {
     p_run_id: String,
     p_user_id: Option<String>,
     p_before_revision: Option<i32>,

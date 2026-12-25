@@ -141,6 +141,26 @@ pub(crate) const DBA_INDEXES: &[DbaIndex] = &[
         table: "public.invitation_requests",
         statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_invitation_requests_auth_user ON public.invitation_requests (auth_user_id) WHERE auth_user_id IS NOT NULL;",
     },
+    DbaIndex {
+        name: "idx_global_events_published_range_gist",
+        table: "public.global_events",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_global_events_published_range_gist ON public.global_events USING gist (tstzrange(starts_at, ends_at, '[)')) WHERE published AND archived_at IS NULL;",
+    },
+    DbaIndex {
+        name: "idx_work_tasks_created_live",
+        table: "private.work_tasks",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_work_tasks_created_live ON private.work_tasks (created_at DESC, id DESC);",
+    },
+    DbaIndex {
+        name: "idx_work_tasks_state_created",
+        table: "private.work_tasks",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_work_tasks_state_created ON private.work_tasks (state, created_at DESC, id DESC);",
+    },
+    DbaIndex {
+        name: "idx_work_task_history_task_id",
+        table: "private.work_task_history",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_work_task_history_task_id ON private.work_task_history (task_id, id DESC);",
+    },
 ];
 
 pub(crate) fn render() -> String {
@@ -178,12 +198,17 @@ mod tests {
             );
             assert!(names.insert(idx.name), "duplicate index name: {}", idx.name);
             tables.insert(idx.table);
-            let expected_prefix = format!(
+            let expected_btree = format!(
                 "CREATE INDEX CONCURRENTLY IF NOT EXISTS {} ON {} (",
                 idx.name, idx.table
             );
+            let expected_gist = format!(
+                "CREATE INDEX CONCURRENTLY IF NOT EXISTS {} ON {} USING gist (",
+                idx.name, idx.table
+            );
             assert!(
-                idx.statement.starts_with(&expected_prefix),
+                idx.statement.starts_with(&expected_btree)
+                    || idx.statement.starts_with(&expected_gist),
                 "unexpected statement prefix for {}: {}",
                 idx.name,
                 idx.statement
@@ -209,6 +234,8 @@ mod tests {
             "private.academy_course_instructors",
             "public.lecturer_topics",
             "public.invitation_requests",
+            "private.work_tasks",
+            "private.work_task_history",
         ] {
             assert!(tables.contains(table), "missing DBA index for {table}");
         }

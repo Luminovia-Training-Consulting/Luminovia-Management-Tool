@@ -13,7 +13,7 @@ fn response(status: u16, body: Value) -> Response {
 }
 
 fn invalid_client() -> Response {
-    response(400, json!({"error":"invalid_client_metadata"}))
+    super::lti_http::problem(400, "invalid_client_metadata")
 }
 
 pub(super) fn valid_base(base: &str, issuer: &str, origin: &str) -> bool {
@@ -40,7 +40,7 @@ pub(super) async fn handle(
     request: Request<Incoming>,
 ) -> Response {
     if !valid_base(base, issuer, origin) {
-        return response(503, json!({"error":"temporarily_unavailable"}));
+        return super::lti_http::problem(503, "temporarily_unavailable");
     }
     let path = request.uri().path();
     if path == "/functions/v1/learning-lti/registration/configuration" && request.method() == "GET"
@@ -51,15 +51,15 @@ pub(super) async fn handle(
         );
         return match projected {
             Some(value) => response(200, value),
-            None => response(503, json!({"error":"temporarily_unavailable"})),
+            None => super::lti_http::problem(503, "temporarily_unavailable"),
         };
     }
     if path != "/functions/v1/learning-lti/registration" || request.method() != "POST" {
-        return response(404, json!({"error":"not_found"}));
+        return super::lti_http::problem(404, "not_found");
     }
     let token = super::lti_http::token(request.headers()).map(str::to_owned);
     let Some(token) = token else {
-        let mut response = response(401, json!({"error":"invalid_token"}));
+        let mut response = super::lti_http::problem(401, "invalid_token");
         response
             .headers_mut()
             .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
@@ -77,10 +77,10 @@ pub(super) async fn handle(
     }
     let bytes = match Limited::new(request.into_body(), 16_385).collect().await {
         Ok(body) => body.to_bytes(),
-        Err(_) => return response(413, json!({"error":"invalid_client_metadata"})),
+        Err(_) => return super::lti_http::problem(413, "invalid_client_metadata"),
     };
     if bytes.len() > 16_384 {
-        return response(413, json!({"error":"invalid_client_metadata"}));
+        return super::lti_http::problem(413, "invalid_client_metadata");
     }
     let metadata: Value = match serde_json::from_slice::<Value>(&bytes) {
         Ok(value) if value.is_object() => value,
@@ -113,7 +113,7 @@ pub(super) async fn handle(
                 || configuration["target_link_uri"] != target
                 || !scopes.is_some_and(|s| reply["scope"] == s.join(" "))
             {
-                return response(503, json!({"error":"temporarily_unavailable"}));
+                return super::lti_http::problem(503, "temporarily_unavailable");
             }
             response(201, reply.clone())
         }

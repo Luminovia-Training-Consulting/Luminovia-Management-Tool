@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { defaultJobFilters, jobStatus, type JobFilters } from '~/lib/jobs'
 import { financeCurrencies } from '~/lib/finance'
 import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
-defineProps<{ invalid: boolean }>()
-defineEmits<{ reset: [] }>()
+import { jobFiltersSchema } from '../../../shared/jobs/discovery-schema'
+
+const props = defineProps<{ invalid: boolean }>()
+const emit = defineEmits<{ reset: []; apply: [] }>()
 const filters = defineModel<JobFilters>({ required: true })
+const rootEl = ref<HTMLElement>()
+
 function field<K extends keyof JobFilters>(key: K) {
   return computed({
     get: () => filters.value[key],
@@ -76,12 +80,42 @@ const unitItems = [
   ...Object.entries(unitLabels).map(([value, label]) => selectItem(label, value)),
 ]
 const sortItems = Object.entries(sortLabels).map(([value, label]) => ({ value, label }))
+const validationMessage = computed(() => {
+  const parsed = jobFiltersSchema.safeParse({
+    ...filters.value,
+    customer: filters.value.customer.trim(),
+  })
+  if (parsed.success) {
+    return props.invalid
+      ? 'Datumsbereich, Zeitzone und Grenzen prüfen. Beträge erfordern eine Währung, Sätze auch die Abrechnungseinheit.'
+      : ''
+  }
+  const issues = new Set(parsed.error.issues.map((issue) => issue.message))
+  const parts: string[] = []
+  if (issues.has('currencyRequired'))
+    parts.push('Beträge und betragsbezogene Sortierung erfordern eine Währung.')
+  if (issues.has('unitRequired'))
+    parts.push('Sätze und satzbezogene Sortierung erfordern eine Abrechnungseinheit.')
+  if (issues.has('rangeInvalid')) parts.push('Datumsbereich, Grenzen oder Themenauswahl sind ungültig.')
+  if (parsed.error.issues.some((issue) => issue.path[0] === 'zone'))
+    parts.push('Bitte eine gültige IANA-Zeitzone eingeben.')
+  return (
+    parts.join(' ') ||
+    'Datumsbereich, Zeitzone und Grenzen prüfen. Beträge erfordern eine Währung, Sätze auch die Abrechnungseinheit.'
+  )
+})
 const activeChips = computed(() => {
   const f = filters.value
   const chips: { key: keyof JobFilters; label: string }[] = []
   if (f.customer.trim()) chips.push({ key: 'customer', label: `Auftraggeber: ${f.customer.trim()}` })
   if (f.from) chips.push({ key: 'from', label: `Ab: ${f.from}` })
   if (f.to) chips.push({ key: 'to', label: `Bis: ${f.to}` })
+  if (f.topic_ids.length) {
+    chips.push({
+      key: 'topic_ids',
+      label: f.topic_ids.length === 1 ? 'Thema: 1 ausgewählt' : `Themen: ${f.topic_ids.length} ausgewählt`,
+    })
+  }
   if (f.delivery) chips.push({ key: 'delivery', label: deliveryLabels[f.delivery] ?? f.delivery })
   if (f.status)
     chips.push({
@@ -99,15 +133,35 @@ const activeChips = computed(() => {
   if (f.available_only) chips.push({ key: 'available_only', label: 'Nur verfügbar' })
   return chips
 })
+function triggerLoadIfValid(nextFilters: JobFilters) {
+  const valid = jobFiltersSchema.safeParse({
+    ...nextFilters,
+    customer: nextFilters.customer.trim(),
+  }).success
+  if (!valid) return
+  void nextTick(() => {
+    emit('apply')
+    const formEl = rootEl.value?.closest('form')
+    if (formEl) formEl.requestSubmit()
+  })
+}
 function clearFilter(key: keyof JobFilters) {
-  filters.value = { ...filters.value, [key]: defaultJobFilters[key] }
+  const fallback = key === 'topic_ids' ? [] : defaultJobFilters[key]
+  const nextFilters = { ...filters.value, [key]: fallback }
+  filters.value = nextFilters
+  triggerLoadIfValid(nextFilters)
+}
+function handleReset() {
+  filters.value = { ...defaultJobFilters, topic_ids: [] }
+  emit('reset')
+  triggerLoadIfValid(filters.value)
 }
 function amount(key: keyof typeof bounds, raw: unknown) {
   filters.value = { ...filters.value, [key]: String(raw ?? '').trim() === '' ? null : Number(raw) }
 }
 </script>
 <template>
-  <div class="grid min-w-0 gap-2">
+  <div ref="rootEl" class="grid min-w-0 gap-2">
     <div v-if="activeChips.length" class="flex flex-wrap items-center gap-1.5" aria-label="Aktive Filter">
       <UButton
         v-for="chip in activeChips"
@@ -123,7 +177,18 @@ function amount(key: keyof typeof bounds, raw: unknown) {
         <span class="min-w-0 truncate">{{ chip.label }}</span>
         <UIcon name="i-lucide-x" class="size-3 shrink-0" aria-hidden="true" />
       </UButton>
+      <UButton
+        type="button"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        class="h-7 rounded-full px-2.5 text-xs"
+        @click="handleReset"
+      >
+        Zurücksetzen
+      </UButton>
     </div>
+    <UAlert v-if="invalid" color="error" variant="subtle" role="alert" :description="validationMessage" />
     <PortalDisclosure
       class="w-full min-w-0 text-sm"
       trigger-class="font-medium"
@@ -189,24 +254,23 @@ function amount(key: keyof typeof bounds, raw: unknown) {
             :model-value="filters[key] === null ? '' : String(filters[key])"
             @update:model-value="amount(key, $event)"
         /></label>
-        <label class="grid min-w-0 gap-1">Zeitzone<UInput v-model="zone" required /></label>
+        <label class="grid min-w-0 gap-1"
+          >Zeitzone<UInput v-model="zone" :aria-invalid="invalid" required
+        /></label>
         <label class="grid min-w-0 gap-1"
           >Sortierung<USelect v-model="sort" :items="sortItems" value-key="value" label-key="label"
         /></label>
       </div>
-      <p v-if="invalid" role="alert" class="mt-2 text-danger wrap-anywhere">
-        Datumsbereich, Zeitzone und Grenzen prüfen. Beträge erfordern eine Währung, Sätze auch die
-        Abrechnungseinheit.
-      </p>
       <div class="mt-3 flex flex-wrap gap-2">
         <UButton
+          type="button"
           color="neutral"
           :variant="available ? 'soft' : 'outline'"
           :aria-pressed="available"
           @click="available = !available"
           >Nur verfügbare Aufträge</UButton
         >
-        <UButton color="neutral" variant="ghost" @click="$emit('reset')">Zurücksetzen</UButton>
+        <UButton type="button" color="neutral" variant="ghost" @click="handleReset">Zurücksetzen</UButton>
         <UButton type="submit" :disabled="invalid">Filter anwenden</UButton>
       </div>
     </PortalDisclosure>

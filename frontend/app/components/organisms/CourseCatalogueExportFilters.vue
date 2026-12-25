@@ -113,7 +113,7 @@ function update<K extends keyof CourseCatalogueExportFilters>(
     </div>
 
     <div class="grid gap-1 border-y border-hairline py-2">
-      <p class="text-xs font-medium text-muted-foreground">Exportumfang</p>
+      <p class="text-xs font-medium text-muted">Exportumfang</p>
       <UCheckbox
         :model-value="filters.includeCourses"
         label="Kurse / Durchführungen"
@@ -174,7 +174,7 @@ function update<K extends keyof CourseCatalogueExportFilters>(
       </div>
 
       <div v-if="filters.includeCourses" class="grid gap-2">
-        <h3 class="text-xs font-semibold text-muted-foreground">Kurse ({{ scope.runs.length }})</h3>
+        <h3 class="text-xs font-semibold text-muted">Kurse ({{ scope.runs.length }})</h3>
         <div
           v-if="scope.runs.length"
           class="grid max-h-48 gap-1 overflow-y-auto rounded-lg border border-hairline p-2"
@@ -194,13 +194,11 @@ function update<K extends keyof CourseCatalogueExportFilters>(
             </template>
           </UCheckbox>
         </div>
-        <p v-else class="text-xs text-muted-foreground">Keine exportierbaren Kurse vorhanden.</p>
+        <p v-else class="text-xs text-muted">Keine exportierbaren Kurse vorhanden.</p>
       </div>
 
       <div v-if="allowTemplates && filters.includeTemplates" class="grid gap-2">
-        <h3 class="text-xs font-semibold text-muted-foreground">
-          Kursvorlagen ({{ scope.templates.length }})
-        </h3>
+        <h3 class="text-xs font-semibold text-muted">Kursvorlagen ({{ scope.templates.length }})</h3>
         <div
           v-if="scope.templates.length"
           class="grid max-h-40 gap-1 overflow-y-auto rounded-lg border border-hairline p-2"
@@ -218,7 +216,7 @@ function update<K extends keyof CourseCatalogueExportFilters>(
             </template>
           </UCheckbox>
         </div>
-        <p v-else class="text-xs text-muted-foreground">Keine exportierbaren Vorlagen vorhanden.</p>
+        <p v-else class="text-xs text-muted">Keine exportierbaren Vorlagen vorhanden.</p>
       </div>
     </section>
   </div>

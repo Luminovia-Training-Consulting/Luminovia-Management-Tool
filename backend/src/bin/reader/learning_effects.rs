@@ -365,7 +365,7 @@ fn effect_commands_bind_exact_wiki_revision_and_quiz_attempt() {
     let accepted = view("accepted_quiz_draft");
     assert!(accepted.contains("'accepted-v1'"));
     assert!(accepted.contains("luminovia.quiz_effect_request"));
-    assert!(accepted.contains(r#""user_id" = auth.uid()"#));
+    assert!(accepted.contains(r#""user_id" = (SELECT auth.uid())"#));
     let superseded = view("superseded_quiz_drafts");
     assert!(superseded.contains("/rpc/course_question_bank_action"));
     assert!(superseded.contains(r#""quiz_version" < "#));

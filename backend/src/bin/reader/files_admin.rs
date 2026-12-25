@@ -885,7 +885,9 @@ mod tests {
     fn discovery_labels_belong_to_visible_document_and_session_user() {
         let sql = catalogue::filing_search().to_string(PostgresQueryBuilder);
         assert!(sql.contains(r#"LEFT JOIN "private"."document_organisation" AS "o""#));
-        assert!(sql.contains(r#""o"."document_id" = "d"."id" AND "o"."user_id" = auth.uid()"#));
+        assert!(
+            sql.contains(r#""o"."document_id" = "d"."id" AND "o"."user_id" = (SELECT auth.uid())"#)
+        );
         assert!(sql.contains(r#"AS "personal_version""#));
     }
 

@@ -17,7 +17,7 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 </script>
 <template>
   <div class="grid min-w-0 gap-3">
-    <p class="text-xs text-muted-foreground">Ortszeit · {{ timeZone ?? zone }}</p>
+    <p class="text-xs text-muted">Ortszeit · {{ timeZone ?? zone }}</p>
     <fieldset
       v-for="(slot, index) in slots"
       :key="slot.original?.id ?? index"
@@ -25,8 +25,7 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
       class="grid min-w-0 gap-2 rounded-lg border border-hairline p-3"
     >
       <legend class="px-1 font-medium">Termin {{ index + 1 }}</legend>
-      <label class="grid min-w-0 gap-1"
-        >Beginn
+      <UFormField label="Beginn" class="min-w-0" required>
         <UInput
           type="datetime-local"
           required
@@ -34,9 +33,8 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
           class="w-full"
           @update:model-value="edit(index, 'start', String($event ?? ''))"
         />
-      </label>
-      <label class="grid min-w-0 gap-1"
-        >Ende
+      </UFormField>
+      <UFormField label="Ende" class="min-w-0" required>
         <UInput
           type="datetime-local"
           required
@@ -44,7 +42,7 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
           class="w-full"
           @update:model-value="edit(index, 'end', String($event ?? ''))"
         />
-      </label>
+      </UFormField>
       <UButton
         v-if="slots.length > 1"
         color="neutral"

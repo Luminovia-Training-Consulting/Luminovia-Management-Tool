@@ -227,7 +227,7 @@ async function assign() {
               <UBadge color="neutral" variant="outline" class="tabular-nums"
                 >{{ selectedIds.length }} ausgewählt</UBadge
               >
-              <span class="text-muted-foreground tabular-nums">
+              <span class="text-muted tabular-nums">
                 {{ people.length }} geladen ({{ offset }} / {{ total }} Konten geprüft)
               </span>
             </div>

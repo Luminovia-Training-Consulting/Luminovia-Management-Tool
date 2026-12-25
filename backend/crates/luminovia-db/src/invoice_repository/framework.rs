@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) mod commercial;
 mod dao;
-pub(super) mod evaluation;
+pub(crate) mod evaluation;
 pub(crate) mod feedback;
 mod finance_dao;
 pub(crate) mod invoice_cases;

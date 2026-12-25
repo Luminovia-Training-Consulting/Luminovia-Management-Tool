@@ -157,6 +157,24 @@ function emitExport(file: SettlementJournalFile) {
   emit('export', { ...filters }, file, selectedItems.value.map(itemKey), search.value.trim())
 }
 
+function journalDatevAccounts(kind: SettlementJournal['items'][number]['kind']) {
+  // SKR03 mapping (never use revenue account 8400 for cash payouts/refunds):
+  // - customer_credit: Soll 8736 (Erlösschmälerungen) / Haben 10000 (Debitor)
+  // - customer_refund: Soll 10000 (Debitor) / Haben 1200 (Bank)
+  // - lecturer_repayment: Soll 1200 (Bank) / Haben 70000 (Kreditor)
+  // - expense_reimbursement: Soll 70000 (Kreditor) / Haben 1200 (Bank)
+  switch (kind) {
+    case 'customer_credit':
+      return { account: '8736', contraAccount: '10000' }
+    case 'customer_refund':
+      return { account: '10000', contraAccount: '1200' }
+    case 'lecturer_repayment':
+      return { account: '1200', contraAccount: '70000' }
+    case 'expense_reimbursement':
+      return { account: '70000', contraAccount: '1200' }
+  }
+}
+
 function exportDatev() {
   const targets = selectedItems.value.length ? selectedItems.value : filteredItems.value
   if (!targets.length) return
@@ -169,8 +187,7 @@ function exportDatev() {
       documentDate: item.effective_on,
       reference: item.reference,
       bookingText: `${kindLabels[item.kind]} ${item.reference}`.trim(),
-      account: item.kind === 'expense_reimbursement' ? '4660' : '8400',
-      contraAccount: item.kind === 'customer_credit' || item.kind === 'customer_refund' ? '10000' : '70000',
+      ...journalDatevAccounts(item.kind),
     })),
     {
       periodStart: from.value,
@@ -231,7 +248,7 @@ const journalColumns: TableColumn<JournalItem>[] = [
     meta: {
       class: {
         th: 'px-4 py-2.5 text-left',
-        td: 'px-4 py-2.5 whitespace-nowrap tabular-nums text-foreground',
+        td: 'px-4 py-2.5 whitespace-nowrap tabular-nums text-default',
       },
     },
   },
@@ -241,7 +258,7 @@ const journalColumns: TableColumn<JournalItem>[] = [
     meta: {
       class: {
         th: 'px-4 py-2.5 text-left',
-        td: 'px-4 py-2.5 whitespace-nowrap text-foreground',
+        td: 'px-4 py-2.5 whitespace-nowrap text-default',
       },
     },
   },
@@ -251,7 +268,7 @@ const journalColumns: TableColumn<JournalItem>[] = [
     meta: {
       class: {
         th: 'px-4 py-2.5 text-left',
-        td: 'px-4 py-2.5 whitespace-normal wrap-anywhere text-foreground',
+        td: 'px-4 py-2.5 whitespace-normal wrap-anywhere text-default',
       },
     },
   },
@@ -271,7 +288,7 @@ const journalColumns: TableColumn<JournalItem>[] = [
     meta: {
       class: {
         th: 'px-4 py-2.5 text-right',
-        td: 'px-4 py-2.5 text-right font-medium whitespace-nowrap tabular-nums text-foreground',
+        td: 'px-4 py-2.5 text-right font-medium whitespace-nowrap tabular-nums text-default',
       },
     },
   },
@@ -281,19 +298,19 @@ const journalColumns: TableColumn<JournalItem>[] = [
     meta: {
       class: {
         th: 'px-4 py-2.5 text-left',
-        td: 'px-4 py-2.5 font-mono text-xs text-muted-foreground',
+        td: 'px-4 py-2.5 font-mono text-xs text-muted',
       },
     },
   },
 ]
 
 const tableUi = {
-  root: 'w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-card shadow-2xs',
+  root: 'w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-default shadow-2xs',
   base: 'w-full border-collapse text-left text-sm',
   thead: 'bg-surface-muted/60',
   tbody: 'divide-y divide-hairline/70 [&>tr]:transition-colors [&>tr:hover]:bg-surface-muted/40',
-  th: 'px-4 py-2.5 font-display text-xs font-semibold tracking-wider text-muted-foreground uppercase',
-  td: 'px-4 py-2.5 text-sm text-foreground',
+  th: 'px-4 py-2.5 font-display text-xs font-semibold tracking-wider text-muted uppercase',
+  td: 'px-4 py-2.5 text-sm text-default',
 }
 </script>
 
@@ -302,7 +319,7 @@ const tableUi = {
     <header class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0 space-y-0.5">
         <h3 class="font-display text-lg font-semibold tracking-tight">Abrechnungsjournal</h3>
-        <p class="text-sm text-muted-foreground">
+        <p class="text-sm text-muted">
           Buchungen für Gutschriften, Erstattungen, Auslagenerstattungen und Honorarrückzahlungen im gewählten
           Zeitraum.
         </p>
@@ -366,15 +383,15 @@ const tableUi = {
       class="grid gap-3 sm:grid-cols-2 lg:grid-cols-[10rem_10rem_11rem_7.5rem_9.5rem_1fr_auto] lg:items-end"
       @submit.prevent="emit('load')"
     >
-      <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+      <label class="grid gap-1 text-xs font-medium text-muted">
         Von
         <UInput v-model="from" type="date" required :disabled="loading" />
       </label>
-      <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+      <label class="grid gap-1 text-xs font-medium text-muted">
         Bis
         <UInput v-model="to" type="date" required :disabled="loading" />
       </label>
-      <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+      <label class="grid gap-1 text-xs font-medium text-muted">
         Vorgang
         <USelect
           aria-label="Vorgang"
@@ -386,7 +403,7 @@ const tableUi = {
           @update:model-value="onKindChange"
         />
       </label>
-      <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+      <label class="grid gap-1 text-xs font-medium text-muted">
         Währung
         <USelect
           aria-label="Währung"
@@ -398,7 +415,7 @@ const tableUi = {
           @update:model-value="onCurrencyChange"
         />
       </label>
-      <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+      <label class="grid gap-1 text-xs font-medium text-muted">
         Buchung
         <USelect
           aria-label="Buchung"
@@ -410,7 +427,7 @@ const tableUi = {
           @update:model-value="onPostingChange"
         />
       </label>
-      <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+      <label class="grid gap-1 text-xs font-medium text-muted">
         Suche
         <UInput
           v-model="search"

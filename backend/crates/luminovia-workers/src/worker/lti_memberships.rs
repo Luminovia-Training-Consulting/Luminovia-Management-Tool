@@ -19,20 +19,20 @@ pub(super) async fn handle(
     request: Request<Incoming>,
 ) -> Response<Body> {
     if request.uri().authority().is_some() || request.uri().scheme().is_some() {
-        return super::lti_http::json(404, json!({"error":"not_found"}));
+        return super::lti_http::problem(404, "not_found");
     }
     let path = request.uri().path();
     let Some(deployment) = path.strip_prefix("/functions/v1/learning-lti/memberships/") else {
-        return super::lti_http::json(404, json!({"error":"not_found"}));
+        return super::lti_http::problem(404, "not_found");
     };
     if !valid_uuid(deployment) {
-        return super::lti_http::json(404, json!({"error":"not_found"}));
+        return super::lti_http::problem(404, "not_found");
     }
     if request.method() != hyper::Method::GET {
-        return super::lti_http::json(405, json!({"error":"method_not_allowed"}));
+        return super::lti_http::problem(405, "method_not_allowed");
     }
     let Some(mut canonical) = endpoint(base, deployment) else {
-        return super::lti_http::json(503, json!({"error":"service_unavailable"}));
+        return super::lti_http::problem(503, "service_unavailable");
     };
     let Some(credential) = super::lti_http::token(request.headers()) else {
         return unauthorized();
@@ -43,7 +43,7 @@ pub(super) async fn handle(
         .collect::<Vec<_>>();
     let Some(fields) = luminovia_db::invoice_repository::launch_worker::parse_roster_query(&pairs)
     else {
-        return super::lti_http::json(400, json!({"error":"invalid_request"}));
+        return super::lti_http::problem(400, "invalid_request");
     };
     let request = luminovia_db::invoice_repository::launch_worker::ResourceMemberships {
         deployment: deployment.to_owned(),
@@ -55,21 +55,21 @@ pub(super) async fn handle(
     };
     let roster = match worker.resource_memberships(request).await {
         Ok(Value::Null) => {
-            return super::lti_http::json(403, json!({"error":"invalid_resource_link"}));
+            return super::lti_http::problem(403, "invalid_resource_link");
         }
         Ok(value) => value,
         Err("42501") => return unauthorized(),
-        Err("22023") => return super::lti_http::json(400, json!({"error":"invalid_request"})),
-        Err(_) => return super::lti_http::json(503, json!({"error":"service_unavailable"})),
+        Err("22023") => return super::lti_http::problem(400, "invalid_request"),
+        Err(_) => return super::lti_http::problem(503, "service_unavailable"),
     };
     let Some(roster) = roster.as_object() else {
-        return super::lti_http::json(503, json!({"error":"service_unavailable"}));
+        return super::lti_http::problem(503, "service_unavailable");
     };
     let Some(context_id) = roster.get("context_id").and_then(Value::as_str) else {
-        return super::lti_http::json(503, json!({"error":"service_unavailable"}));
+        return super::lti_http::problem(503, "service_unavailable");
     };
     let Some(members) = roster.get("members").and_then(Value::as_array) else {
-        return super::lti_http::json(503, json!({"error":"service_unavailable"}));
+        return super::lti_http::problem(503, "service_unavailable");
     };
     let limit = fields.limit as usize;
     let cursor = roster.get("next_after");
@@ -90,7 +90,7 @@ pub(super) async fn handle(
                 .get("message")
                 .is_some_and(|message| message.as_array().is_some_and(|array| array.len() == 1)))
     {
-        return super::lti_http::json(503, json!({"error":"service_unavailable"}));
+        return super::lti_http::problem(503, "service_unavailable");
     }
 
     if let Some(role) = fields.role_name {
@@ -101,7 +101,7 @@ pub(super) async fn handle(
     }
     let mut headers = axum::http::HeaderMap::new();
     let Ok(content_type) = HeaderValue::from_str(MEMBERSHIP_TYPE) else {
-        return super::lti_http::json(503, json!({"error":"service_unavailable"}));
+        return super::lti_http::problem(503, "service_unavailable");
     };
     headers.insert(header::CONTENT_TYPE, content_type);
     if let Some(after) = cursor.and_then(Value::as_str) {
@@ -110,13 +110,13 @@ pub(super) async fn handle(
             .append_pair("limit", &limit.to_string())
             .append_pair("after", after);
         let Ok(link) = HeaderValue::from_str(&format!("<{}>; rel=\"next\"", next.as_str())) else {
-            return super::lti_http::json(503, json!({"error":"service_unavailable"}));
+            return super::lti_http::problem(503, "service_unavailable");
         };
         headers.insert(header::LINK, link);
     }
     let members = if fields.rlid.is_some() {
         let Some(message) = roster.get("message") else {
-            return super::lti_http::json(503, json!({"error":"service_unavailable"}));
+            return super::lti_http::problem(503, "service_unavailable");
         };
         members
             .iter()
@@ -162,7 +162,7 @@ fn endpoint(base: &str, deployment: &str) -> Option<Url> {
 }
 
 fn unauthorized() -> Response<Body> {
-    let mut response = super::lti_http::json(401, json!({"error":"invalid_token"}));
+    let mut response = super::lti_http::problem(401, "invalid_token");
     response
         .headers_mut()
         .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));

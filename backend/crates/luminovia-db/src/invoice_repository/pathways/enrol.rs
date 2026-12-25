@@ -1,15 +1,22 @@
 use super::*;
 use crate::invoice_repository::enrolment_pins;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "EnrolLearningProgramInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Enrol {
+pub(crate) struct Enrol {
     p_program_id: String,
     p_user_id: String,
     p_expected_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "StartLearningProgramCourseInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Start {
+pub(crate) struct Start {
     p_program_id: String,
     p_course_id: String,
 }

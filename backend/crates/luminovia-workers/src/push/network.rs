@@ -72,53 +72,96 @@ fn receipt(status: u16, header: Option<&reqwest::header::HeaderValue>, now: Syst
     }
 }
 
-pub async fn transmit(url: reqwest::Url, authorization: String, body: Vec<u8>) -> Outcome {
-    let Some(host) = url.host_str() else {
-        return ("failed", Some("endpoint_or_keys_invalid"), None);
-    };
-    let address = match tokio::time::timeout(
-        Duration::from_secs(15),
-        tokio::net::lookup_host((host, 443)),
-    )
-    .await
-    {
-        Ok(Ok(found)) => match destination(found) {
-            Ok(addr) => addr,
-            Err(outcome) => return outcome,
-        },
-        _ => return ("retry", Some("provider_resolution"), None),
-    };
-    let client = match reqwest::Client::builder()
-        .no_proxy()
-        .retry(reqwest::retry::never())
-        .https_only(true)
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(15))
-        .resolve(host, address)
-        .build()
-    {
-        Ok(client) => client,
-        Err(_) => return ("retry", Some("provider_connection"), None),
-    };
-    let response = client
-        .post(url)
-        .header(reqwest::header::AUTHORIZATION, authorization)
-        .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-        .header(reqwest::header::CONTENT_ENCODING, "aes128gcm")
-        .header("TTL", "300")
-        .header("Urgency", "normal")
-        .body(body)
-        .send()
-        .await;
-    match response {
-        Err(error) if error.is_connect() => ("retry", Some("provider_connection"), None),
-        Err(_) => ("uncertain", Some("provider_acceptance_unknown"), None),
-        Ok(response) => receipt(
-            response.status().as_u16(),
-            response.headers().get(reqwest::header::RETRY_AFTER),
-            SystemTime::now(),
-        ),
+use std::collections::BTreeMap;
+
+const MAX_CLIENTS: usize = 32;
+
+#[derive(Default)]
+pub(super) struct ClientPool {
+    clients: BTreeMap<(String, SocketAddr), reqwest::Client>,
+}
+
+impl ClientPool {
+    fn get_or_build(&mut self, host: &str, address: SocketAddr) -> Result<reqwest::Client, ()> {
+        let key = (host.to_owned(), address);
+        if let Some(client) = self.clients.get(&key) {
+            return Ok(client.clone());
+        }
+        if self.clients.len() >= MAX_CLIENTS {
+            self.clients.clear();
+        }
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .retry(reqwest::retry::never())
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(15))
+            .resolve(host, address)
+            .build()
+            .map_err(|_| ())?;
+        self.clients.insert(key, client.clone());
+        Ok(client)
     }
+
+    pub(super) async fn transmit(
+        &mut self,
+        url: reqwest::Url,
+        authorization: String,
+        body: Vec<u8>,
+    ) -> Outcome {
+        let Some(host) = url.host_str() else {
+            return ("failed", Some("endpoint_or_keys_invalid"), None);
+        };
+        let address = match tokio::time::timeout(
+            Duration::from_secs(15),
+            tokio::net::lookup_host((host, 443)),
+        )
+        .await
+        {
+            Ok(Ok(found)) => match destination(found) {
+                Ok(addr) => addr,
+                Err(outcome) => return outcome,
+            },
+            _ => return ("retry", Some("provider_resolution"), None),
+        };
+        let Ok(client) = self.get_or_build(host, address) else {
+            return ("retry", Some("provider_connection"), None);
+        };
+        let response = client
+            .post(url)
+            .header(reqwest::header::AUTHORIZATION, authorization)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .header(reqwest::header::CONTENT_ENCODING, "aes128gcm")
+            .header("TTL", "300")
+            .header("Urgency", "normal")
+            .body(body)
+            .send()
+            .await;
+        match response {
+            Err(error) if error.is_connect() => ("retry", Some("provider_connection"), None),
+            Err(_) => ("uncertain", Some("provider_acceptance_unknown"), None),
+            Ok(response) => receipt(
+                response.status().as_u16(),
+                response.headers().get(reqwest::header::RETRY_AFTER),
+                SystemTime::now(),
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn client_pool_reuses_and_bounds_pinned_clients() {
+    let mut pool = ClientPool::default();
+    let addr: SocketAddr = "8.8.8.8:443".parse().unwrap();
+    assert!(pool.get_or_build("fcm.googleapis.com", addr).is_ok());
+    assert!(pool.get_or_build("fcm.googleapis.com", addr).is_ok());
+    assert_eq!(pool.clients.len(), 1);
+    for i in 0..MAX_CLIENTS {
+        let next = SocketAddr::from(([8, 8, 8, (i as u8).wrapping_add(1)], 443));
+        assert!(pool.get_or_build("fcm.googleapis.com", next).is_ok());
+    }
+    assert!(pool.clients.len() <= MAX_CLIENTS);
 }
 
 #[cfg(test)]

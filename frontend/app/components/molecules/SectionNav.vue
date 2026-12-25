@@ -39,11 +39,11 @@ const props = defineProps<{
       :aria-current="item.current ? 'page' : undefined"
       :class="
         cn(
-          'group inline-flex min-h-10 max-w-full min-w-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          'group inline-flex min-h-11 max-w-full min-w-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:min-h-10',
           toneClass[item.tone ?? 'blue'],
           item.current
             ? 'bg-tone/15 text-foreground shadow-xs ring-1 ring-tone/45 ring-inset'
-            : 'text-muted-foreground hover:bg-card hover:text-foreground',
+            : 'text-muted hover:bg-default hover:text-foreground',
         )
       "
     >
@@ -58,10 +58,13 @@ const props = defineProps<{
         ><UIcon :name="item.icon" class="size-4" aria-hidden="true"
       /></span>
       <span class="truncate">{{ item.label }}</span>
-      <span
+      <UBadge
         v-if="item.count !== undefined"
-        class="rounded-full bg-card px-2 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground"
-        >{{ item.count }}</span
+        color="neutral"
+        variant="soft"
+        size="sm"
+        class="bg-default px-2 py-0.5 text-xs font-semibold text-muted tabular-nums"
+        >{{ item.count }}</UBadge
       >
     </NuxtLink>
     <span v-if="$slots.default" class="ml-auto flex flex-wrap items-center gap-2"><slot /></span>

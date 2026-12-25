@@ -1,7 +1,7 @@
 //! Bound catalogue premium settings locks and request history writes.
 use crate::invoice_repository::activity_dao::{business, business_write, wire};
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Query, WithQuery};
+use sea_query::{Expr, ExprTrait, LockType, Query, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 
@@ -90,7 +90,7 @@ pub(super) async fn event(db: &mut PgConnection, event: EventArgs<'_>) -> Result
                 "result",
             ])
             .values_panic([
-                Expr::from(Func::cust("auth.uid")),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(event.key),
                 uuid(event.req),
                 Expr::val(event.old),
@@ -127,7 +127,7 @@ fn update_settings_statement(
         .table(("private", view))
         .value(column, enabled)
         .value("version", next)
-        .value("updated_by", Func::cust("auth.uid"))
+        .value("updated_by", crate::invoice_repository::builder::auth_uid())
         .value(
             "updated_at",
             Expr::val(at).cast_as("text").cast_as("timestamptz"),

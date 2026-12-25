@@ -292,7 +292,7 @@ async function download() {
         size="sm"
         color="primary"
         variant="solid"
-        class="min-h-9"
+        class="min-h-11 lg:min-h-9"
         :disabled="saving"
         @click="applyTopic"
       >
@@ -302,14 +302,14 @@ async function download() {
         size="sm"
         color="neutral"
         variant="outline"
-        class="min-h-9"
+        class="min-h-11 lg:min-h-9"
         :disabled="saving"
         @click="proposal = ''"
       >
         Abbrechen
       </UButton>
     </template>
-    <p v-else-if="!topics.length" class="text-muted-foreground">Keine Qualifikationen hinterlegt.</p>
+    <p v-else-if="!topics.length" class="text-muted">Keine Qualifikationen hinterlegt.</p>
     <template v-else>
       <div class="flex flex-wrap items-center gap-2">
         <USelect
@@ -329,7 +329,7 @@ async function download() {
           color="neutral"
           variant="outline"
           icon="i-lucide-history"
-          class="min-h-9 rounded-full"
+          class="min-h-11 lg:min-h-9 rounded-full"
           :disabled="historyLoading"
           @click="openHistory(topic)"
         >
@@ -359,7 +359,6 @@ async function download() {
     />
     <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
     <UModal
-      v-if="historyOpen"
       :open="historyOpen"
       title="Qualifikationsverlauf"
       :description="historyTopicTitle"
@@ -388,16 +387,16 @@ async function download() {
                   >
                     {{ actionLabels[entry.action] ?? entry.action }}
                   </UBadge>
-                  <span class="text-xs text-muted-foreground tabular-nums">v{{ entry.version }}</span>
+                  <span class="text-xs text-muted tabular-nums">v{{ entry.version }}</span>
                 </div>
-                <time class="text-xs text-muted-foreground tabular-nums" :datetime="entry.created_at">
+                <time class="text-xs text-muted tabular-nums" :datetime="entry.created_at">
                   {{ formatDateTimeDe(entry.created_at) }}
                 </time>
               </div>
-              <p v-if="entry.actor_name" class="text-xs text-muted-foreground wrap-anywhere">
+              <p v-if="entry.actor_name" class="text-xs text-muted wrap-anywhere">
                 Durch: {{ entry.actor_name }}
               </p>
-              <p v-if="entry.valid_until" class="text-xs text-muted-foreground tabular-nums">
+              <p v-if="entry.valid_until" class="text-xs text-muted tabular-nums">
                 Gültig bis: {{ formatDateTimeDe(entry.valid_until) }}
               </p>
               <p v-if="entry.basis" class="text-xs wrap-anywhere">{{ entry.basis }}</p>
@@ -416,7 +415,7 @@ async function download() {
             color="neutral"
             variant="outline"
             size="sm"
-            class="min-h-9 justify-self-start rounded-full"
+            class="min-h-11 lg:min-h-9 justify-self-start rounded-full"
             :disabled="historyLoading"
             @click="loadHistory(true)"
           >

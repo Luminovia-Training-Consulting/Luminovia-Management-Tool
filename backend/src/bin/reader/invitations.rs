@@ -188,7 +188,7 @@ fn replies_are_scoped_to_the_current_recipients_revision() {
         .unwrap()
         .0;
     for condition in [
-        r#""recipient_id" = auth.uid()"#,
+        r#""recipient_id" = (SELECT auth.uid())"#,
         r#"NOT "withdrawn""#,
         r#""e"."id" = "global_event_invitations"."event_id""#,
         r#""e"."version" = "global_event_invitations"."event_version""#,

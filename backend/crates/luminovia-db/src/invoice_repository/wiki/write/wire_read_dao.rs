@@ -1,6 +1,6 @@
 use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, OnConflict, Query, UnionType};
+use sea_query::{Expr, ExprTrait, OnConflict, Query, UnionType};
 use sqlx::PgConnection;
 
 pub(super) async fn remove(db: &mut PgConnection, version: String) -> super::super::Result<()> {
@@ -27,7 +27,7 @@ pub(super) async fn attach(
                 uuid(&page),
                 Expr::val(revision),
                 uuid(&version),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
             ])
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );

@@ -217,10 +217,8 @@ onMounted(() => {
       </template>
     </UAlert>
     <UAlert v-if="bulkNotice" color="warning" variant="subtle" role="status" :description="bulkNotice" />
-    <p v-if="!entries.length" class="text-muted-foreground">Keine gespeicherten Entwürfe.</p>
-    <p v-else-if="!filteredEntries.length" class="text-muted-foreground">
-      Keine Entwürfe entsprechen den Filtern.
-    </p>
+    <p v-if="!entries.length" class="text-muted">Keine gespeicherten Entwürfe.</p>
+    <p v-else-if="!filteredEntries.length" class="text-muted">Keine Entwürfe entsprechen den Filtern.</p>
     <article v-for="row in filteredEntries" :key="row.id" class="grid gap-2 border-t border-hairline/80 pt-3">
       <div class="flex flex-wrap items-start justify-between gap-2">
         <div class="flex min-w-0 items-start gap-2">
@@ -234,7 +232,7 @@ onMounted(() => {
           />
           <div class="min-w-0">
             <h3 class="wrap-anywhere font-semibold">{{ row.title || 'Ohne Titel' }}</h3>
-            <p class="text-xs text-muted-foreground tabular-nums">
+            <p class="text-xs text-muted tabular-nums">
               {{ row.from_enquiry ? 'Anfrage · ' : '' }}{{ new Date(row.updated_at).toLocaleString('de-DE') }}
             </p>
           </div>

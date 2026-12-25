@@ -191,7 +191,7 @@ function onMarkExam(checked: boolean) {
           color="neutral"
           variant="outline"
           size="sm"
-          class="min-h-9 justify-self-start rounded-full"
+          class="min-h-11 lg:min-h-9 justify-self-start rounded-full"
           :disabled="busy || !!warning"
           @click="change({ kind: 'instructions', confirmed: false })"
         >
@@ -262,10 +262,7 @@ function onMarkExam(checked: boolean) {
             label="Klausur erstellt / Prüfung vorbereitet"
             @update:model-value="(checked) => onMarkExam(checked === true)"
           />
-          <p
-            v-if="examMarked && row.exam_decision.state !== 'prepared'"
-            class="text-xs text-muted-foreground"
-          >
+          <p v-if="examMarked && row.exam_decision.state !== 'prepared'" class="text-xs text-muted">
             Vorbereitung vermerkt. Falls eine schriftliche/zeitgesteuerte Klausur erforderlich ist, lege sie
             zusätzlich
             <NuxtLink :to="{ path: '/lms', query: { run: id } }" class="underline">im Kursraum</NuxtLink> ab.
@@ -276,7 +273,7 @@ function onMarkExam(checked: boolean) {
               color="neutral"
               variant="outline"
               size="sm"
-              class="min-h-9 justify-self-start rounded-full"
+              class="min-h-11 lg:min-h-9 justify-self-start rounded-full"
               :disabled="busy || !!warning"
               @click="confirm = true"
             >
@@ -287,7 +284,7 @@ function onMarkExam(checked: boolean) {
                 size="sm"
                 color="primary"
                 variant="solid"
-                class="min-h-9 rounded-full"
+                class="min-h-11 lg:min-h-9 rounded-full"
                 :disabled="busy || !!warning"
                 @click="change({ kind: 'noExam' })"
               >
@@ -297,7 +294,7 @@ function onMarkExam(checked: boolean) {
                 color="neutral"
                 variant="outline"
                 size="sm"
-                class="min-h-9 rounded-full"
+                class="min-h-11 lg:min-h-9 rounded-full"
                 @click="confirm = false"
               >
                 Abbrechen

@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Query};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 
 fn target(user: &str, topic: &str) -> sea_query::Condition {
@@ -50,7 +50,7 @@ pub(super) async fn request(
             .into_table(("private", "skill_write_requests"))
             .columns(["actor_id", "request_id", "request_hash"])
             .values_panic([
-                Expr::from(Func::cust("auth.uid")),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(token),
                 Expr::val(hash),
             ]),
@@ -90,7 +90,7 @@ pub(super) async fn proof(
             .into_table(("private", "skill_write_proof"))
             .columns(["user_id", "topic_id", "document_version_id", "sha256"])
             .values_panic([
-                Expr::from(Func::cust("auth.uid")),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(topic),
                 uuid(key),
                 Expr::val(checksum),
@@ -197,7 +197,7 @@ pub(super) async fn attestation_event(
             .values_panic([
                 uuid(event.user),
                 uuid(event.topic),
-                Expr::from(Func::cust("auth.uid")),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::Constant("attest".into()),
                 Expr::val(event.version),
                 Expr::val(event.proof).cast_as("text").cast_as("uuid"),

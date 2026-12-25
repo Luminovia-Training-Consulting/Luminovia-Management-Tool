@@ -98,7 +98,7 @@ function itemTone(item: Appointment) {
             <h2 class="font-display text-lg font-semibold tracking-tight wrap-anywhere">
               {{ dayLabel || 'Ausgewählter Tag' }}
             </h2>
-            <p class="mt-0.5 text-xs text-muted-foreground tabular-nums">
+            <p class="mt-0.5 text-xs text-muted tabular-nums">
               {{ (dayItems?.length ?? 0) === 1 ? '1 Termin' : `${dayItems?.length ?? 0} Termine` }}
             </p>
           </div>
@@ -118,14 +118,14 @@ function itemTone(item: Appointment) {
       </template>
       <p
         v-if="!dayItems?.length"
-        class="rounded-xl border border-dashed border-hairline p-4 text-sm text-muted-foreground"
+        class="rounded-xl border border-dashed border-hairline p-4 text-sm text-muted"
       >
         Keine passenden Termine an diesem Tag.
       </p>
       <article
         v-for="item in dayItems"
         :key="itemKey(item)"
-        class="overflow-hidden rounded-xl border bg-card transition-colors"
+        class="overflow-hidden rounded-xl border bg-default transition-colors"
         :class="isSelected(item) ? 'border-primary/50 ring-1 ring-primary/30' : 'border-hairline'"
       >
         <div
@@ -138,15 +138,15 @@ function itemTone(item: Appointment) {
               <UBadge color="neutral" variant="subtle" class="px-2 py-0 text-[0.65rem]">{{
                 kindLabel(item)
               }}</UBadge>
-              <span class="text-xs text-muted-foreground tabular-nums">{{ itemTime(item) }}</span>
+              <span class="text-xs text-muted tabular-nums">{{ itemTime(item) }}</span>
             </div>
             <NuxtLink
               :to="{ path: '/courses', query: { run: item.run, view: 'course' } }"
-              class="font-medium leading-snug text-foreground hover:text-primary hover:underline wrap-anywhere"
+              class="font-medium leading-snug text-default hover:text-primary hover:underline wrap-anywhere"
             >
               {{ item.title }}
             </NuxtLink>
-            <span v-if="item.context && !isSelected(item)" class="truncate text-xs text-muted-foreground">{{
+            <span v-if="item.context && !isSelected(item)" class="truncate text-xs text-muted">{{
               item.context
             }}</span>
           </div>
@@ -163,7 +163,7 @@ function itemTone(item: Appointment) {
           >
             <UIcon
               name="i-lucide-chevron-down"
-              class="size-4 text-muted-foreground transition-transform duration-150"
+              class="size-4 text-muted transition-transform duration-150"
               :class="isSelected(item) ? 'rotate-180' : ''"
               aria-hidden="true"
             />
@@ -184,16 +184,16 @@ function itemTone(item: Appointment) {
               <UBadge color="neutral" variant="subtle" class="px-2 py-0 text-[0.65rem]">{{
                 kindLabel(item)
               }}</UBadge>
-              <span class="text-xs text-muted-foreground tabular-nums">{{ itemTime(item) }}</span>
+              <span class="text-xs text-muted tabular-nums">{{ itemTime(item) }}</span>
             </span>
-            <span class="font-medium leading-snug wrap-anywhere text-foreground">{{ item.title }}</span>
-            <span v-if="item.context && !isSelected(item)" class="truncate text-xs text-muted-foreground">{{
+            <span class="font-medium leading-snug wrap-anywhere text-default">{{ item.title }}</span>
+            <span v-if="item.context && !isSelected(item)" class="truncate text-xs text-muted">{{
               item.context
             }}</span>
           </span>
           <UIcon
             name="i-lucide-chevron-down"
-            class="mt-1 size-4 shrink-0 text-muted-foreground transition-transform duration-150"
+            class="mt-1 size-4 shrink-0 text-muted transition-transform duration-150"
             :class="isSelected(item) ? 'rotate-180' : ''"
             aria-hidden="true"
           />
@@ -202,10 +202,10 @@ function itemTone(item: Appointment) {
           v-if="isSelected(item)"
           class="grid gap-2.5 border-t border-hairline/80 bg-surface-muted/25 p-3.5 text-sm"
         >
-          <p class="text-xs text-muted-foreground tabular-nums">{{ itemRange(item) }}</p>
+          <p class="text-xs text-muted tabular-nums">{{ itemRange(item) }}</p>
           <p v-if="item.description" class="whitespace-pre-line wrap-anywhere">{{ item.description }}</p>
-          <p v-if="item.context" class="text-muted-foreground wrap-anywhere">{{ item.context }}</p>
-          <p v-if="item.topics?.length" class="text-xs text-muted-foreground wrap-anywhere">
+          <p v-if="item.context" class="text-muted wrap-anywhere">{{ item.context }}</p>
+          <p v-if="item.topics?.length" class="text-xs text-muted wrap-anywhere">
             {{ item.topics.join(' · ') }}
           </p>
           <div class="grid gap-2 pt-1">
@@ -331,8 +331,8 @@ function itemTone(item: Appointment) {
     <div v-if="selected" class="grid gap-3 text-sm">
       <p>{{ rangeLabel }}</p>
       <p v-if="selected.description" class="whitespace-pre-line wrap-anywhere">{{ selected.description }}</p>
-      <p v-if="selected.context" class="text-muted-foreground wrap-anywhere">{{ selected.context }}</p>
-      <p v-if="selected.topics?.length" class="text-muted-foreground wrap-anywhere">
+      <p v-if="selected.context" class="text-muted wrap-anywhere">{{ selected.context }}</p>
+      <p v-if="selected.topics?.length" class="text-muted wrap-anywhere">
         {{ selected.topics.join(' · ') }}
       </p>
       <UButton

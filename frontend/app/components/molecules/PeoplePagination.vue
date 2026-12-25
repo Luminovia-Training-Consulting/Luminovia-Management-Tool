@@ -25,7 +25,7 @@ defineEmits<{
       @click="$emit('page', Math.max(0, offset - accountLimit))"
       >Zurück</UButton
     >
-    <span class="text-xs text-muted-foreground tabular-nums">
+    <span class="text-xs text-muted tabular-nums">
       {{ total ? `${offset + 1}–${offset + rowCount} von ${total}` : '0 Einträge' }}
     </span>
     <UButton

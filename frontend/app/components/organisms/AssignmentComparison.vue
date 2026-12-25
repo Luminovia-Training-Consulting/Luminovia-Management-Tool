@@ -33,9 +33,7 @@ const eventLabels: Record<string, string> = {
       <UBadge v-if="item.review_mode === 'management'" color="neutral" variant="outline"
         >Unternehmensanfrage</UBadge
       >
-      <span class="text-sm text-muted-foreground"
-        >Stand {{ item.version }} · {{ shortInstant(item.updated_at) }}</span
-      >
+      <span class="text-sm text-muted">Stand {{ item.version }} · {{ shortInstant(item.updated_at) }}</span>
     </div>
     <h2 class="font-display text-lg font-semibold">{{ item.original.title }}</h2>
     <p v-if="item.lecturer_name">{{ item.lecturer_name }}</p>
@@ -48,7 +46,7 @@ const eventLabels: Record<string, string> = {
       Gemeinsamer Termin · {{ item.shared_schedule.accepted }} von
       {{ item.shared_schedule.required }} Zustimmungen
     </p>
-    <p v-if="internal" class="text-sm text-muted-foreground">
+    <p v-if="internal" class="text-sm text-muted">
       Management · {{ item.manager_approved ? 'Zugestimmt' : 'Offen' }} · Lehrkraft ·
       {{ item.lecturer_approved ? 'Zugestimmt' : 'Offen' }}
     </p>
@@ -101,9 +99,7 @@ const eventLabels: Record<string, string> = {
       <li v-for="(event, index) in item.events" :key="index" class="grid gap-1 py-3 wrap-anywhere">
         <strong class="text-sm">{{ eventLabels[event.action] || 'Änderung' }}</strong>
         <p v-if="event.note" class="whitespace-pre-wrap">{{ event.note }}</p>
-        <span class="text-sm text-muted-foreground"
-          >{{ event.actor_name }} · {{ shortInstant(event.created_at) }}</span
-        >
+        <span class="text-sm text-muted">{{ event.actor_name }} · {{ shortInstant(event.created_at) }}</span>
       </li>
     </ol></UCard
   >

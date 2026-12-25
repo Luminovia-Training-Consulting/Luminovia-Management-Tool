@@ -37,7 +37,7 @@ function statusColor(status: SeriesStatus): 'success' | 'error' | 'info' | 'neut
         <h3 class="font-display font-semibold tracking-tight">
           {{ state.earning?.title }} · {{ state.earning?.lecturer_name }}
         </h3>
-        <p class="tabular-nums text-muted-foreground">
+        <p class="tabular-nums text-muted">
           Obergrenze {{ money(state.options.ceiling, state.options.currency) }} · Angerechnet
           {{ money(state.options.credited, state.options.currency) }}
         </p>
@@ -80,7 +80,7 @@ function statusColor(status: SeriesStatus): 'success' | 'error' | 'info' | 'neut
         </h3>
         <UBadge :color="statusColor(entry.state)" variant="subtle">{{ statuses[entry.state] }}</UBadge>
       </div>
-      <p class="text-muted-foreground">Vertrag {{ entry.contract_version }} · {{ entry.invoice_number }}</p>
+      <p class="text-muted">Vertrag {{ entry.contract_version }} · {{ entry.invoice_number }}</p>
       <p class="tabular-nums">
         {{ money(entry.gross_amount, entry.currency) }} abzüglich
         {{ money(entry.credit_amount, entry.currency) }} · Fällig {{ invoiceDate(entry.due_on) }}
@@ -132,9 +132,7 @@ function statusColor(status: SeriesStatus): 'success' | 'error' | 'info' | 'neut
         <h3 class="font-display font-semibold tracking-tight">{{ entry.title }} · Korrektur</h3>
         <UBadge :color="statusColor(entry.state)" variant="subtle">{{ statuses[entry.state] }}</UBadge>
       </div>
-      <p class="text-muted-foreground">
-        Fällig {{ invoiceDate(entry.due_on) }} · Vertrag {{ entry.contract_version }}
-      </p>
+      <p class="text-muted">Fällig {{ invoiceDate(entry.due_on) }} · Vertrag {{ entry.contract_version }}</p>
       <p class="tabular-nums">
         Geprüft {{ money(entry.reviewed_total, entry.currency) }} · Angerechnet
         {{ money(entry.credited, entry.currency) }} · Saldo {{ money(entry.balance, entry.currency) }}
@@ -158,7 +156,7 @@ function statusColor(status: SeriesStatus): 'success' | 'error' | 'info' | 'neut
           {{ invoiceDate(payment.received_on) }} · {{ money(payment.amount, entry.currency) }} ·
           {{ payment.reference }}
         </p>
-        <p v-if="payment.voided_at" class="text-muted-foreground">Storniert · {{ payment.void_note }}</p>
+        <p v-if="payment.voided_at" class="text-muted">Storniert · {{ payment.void_note }}</p>
         <UButton
           v-else-if="state.canCorrect"
           color="primary"

@@ -8,9 +8,10 @@ export type BulkDeletePreviewItem = {
   title: string
   plan: DeletionPlan | null
   status: 'pending' | 'deleted' | 'blocked' | 'denied' | 'failed'
+  reason?: string
 }
 
-defineProps<{
+const props = defineProps<{
   open: boolean
   loading: boolean
   error: string
@@ -29,6 +30,11 @@ const emit = defineEmits<{
   'update:ack': [value: boolean]
   'update:confirmText': [value: string]
 }>()
+
+const hasExecutionResults = () =>
+  props.items.some(
+    (item) => item.status === 'deleted' || item.status === 'failed' || item.status === 'denied',
+  )
 
 const countFormatter = getNumberFormatter('de-DE', { maximumFractionDigits: 0 })
 
@@ -132,10 +138,7 @@ function humanizeDependency(table: string): string {
                   }}
                 </UBadge>
               </div>
-              <p
-                v-if="item.plan && Object.keys(item.plan.counts).length"
-                class="text-xs text-muted-foreground"
-              >
+              <p v-if="item.plan && Object.keys(item.plan.counts).length" class="text-xs text-muted">
                 Betroffene Einträge:
                 {{
                   Object.entries(item.plan.counts)
@@ -151,6 +154,9 @@ function humanizeDependency(table: string): string {
                     .join(', ')
                 }}
               </p>
+              <p v-if="item.reason" class="text-xs text-danger">
+                {{ item.reason }}
+              </p>
             </li>
           </ul>
           <div v-if="confirmableCount" class="grid gap-3">
@@ -165,7 +171,7 @@ function humanizeDependency(table: string): string {
               :disabled="busy"
               @update:model-value="emit('update:ack', $event === true)"
             />
-            <label class="grid gap-1 text-xs text-muted-foreground">
+            <label class="grid gap-1 text-xs text-muted">
               Zur Bestätigung DELETE eingeben
               <UInput
                 :model-value="confirmText"
@@ -180,7 +186,7 @@ function humanizeDependency(table: string): string {
             </label>
           </div>
           <UAlert
-            v-else
+            v-else-if="!hasExecutionResults()"
             color="info"
             variant="subtle"
             description="Keine der ausgewählten Durchführungen ist derzeit löschbar."

@@ -1,9 +1,9 @@
 //! Preserve the deletion login's target predicates on every read.
 use super::{LIMIT, PgConnection, Result, checked};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, JoinType, Query};
+use sea_query::{Expr, ExprTrait, JoinType, Query};
 fn actor() -> Expr {
-    Func::cust("auth.uid").into()
+    crate::invoice_repository::builder::auth_uid()
 }
 pub(super) async fn roles(db: &mut PgConnection, target: &str) -> Result<Vec<(bool, String)>> {
     let (sql, args) = statement(

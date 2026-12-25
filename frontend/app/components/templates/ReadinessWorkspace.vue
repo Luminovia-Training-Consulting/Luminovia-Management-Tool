@@ -27,7 +27,7 @@ const id = computed(() => z.uuid().safeParse(target.value).data?.toLowerCase())
           variant="outline"
           size="sm"
           icon="i-lucide-arrow-left"
-          class="min-h-9 rounded-full"
+          class="min-h-11 lg:min-h-9 rounded-full"
         >
           Alle Kurse
         </UButton>

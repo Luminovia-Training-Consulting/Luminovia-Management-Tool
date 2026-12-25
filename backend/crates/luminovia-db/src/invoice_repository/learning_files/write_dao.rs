@@ -3,7 +3,7 @@ use crate::invoice_repository::{
     builder::{statement, text, uuid},
     period::write_time,
 };
-use sea_query::{Expr, ExprTrait, Func, JoinType, Query, WithQuery};
+use sea_query::{Expr, ExprTrait, JoinType, Query, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 const EVENT: &str = "course.resources_changed";
@@ -63,7 +63,7 @@ fn publish_query(
             uuid(version),
             Expr::val(audience.to_owned()),
             Expr::val(category.to_owned()),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::val(kind.to_owned()),
         ])
         .returning(Query::returning().columns(["run_id", "id"]))

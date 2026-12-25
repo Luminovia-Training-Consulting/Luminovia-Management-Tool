@@ -105,7 +105,7 @@ function statusBadgeProps(status: string): {
       </div>
     </div>
     <p v-if="manager" class="font-medium wrap-anywhere">{{ contract.user_name }}</p>
-    <p class="text-muted-foreground tabular-nums">
+    <p class="text-muted tabular-nums">
       {{ contract.kind === 'master' ? 'Hauptvertrag' : 'Nachtrag' }} · Version {{ contract.version }} ·
       {{ display(contract.effective_from) }}
       {{ contract.expires_at ? 'bis ' + display(contract.expires_at) : '· unbefristet' }}
@@ -113,7 +113,7 @@ function statusBadgeProps(status: string): {
     <PortalDisclosure v-if="contract.sha256" label="SHA-256">
       <code class="wrap-anywhere">{{ contract.sha256 }}</code>
     </PortalDisclosure>
-    <p v-if="contract.acknowledged_at" class="text-muted-foreground tabular-nums">
+    <p v-if="contract.acknowledged_at" class="text-muted tabular-nums">
       Empfang bestätigt am {{ display(contract.acknowledged_at) }}
     </p>
     <div class="flex flex-wrap gap-2">

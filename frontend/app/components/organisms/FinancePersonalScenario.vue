@@ -79,23 +79,23 @@ const scenarioColumns: TableColumn<ScenarioTableRow>[] = [
   {
     accessorKey: 'month',
     header: 'Monat',
-    meta: { class: { th: 'px-3 py-2 text-left', td: 'px-3 py-2 font-medium text-foreground' } },
+    meta: { class: { th: 'px-3 py-2 text-left', td: 'px-3 py-2 font-medium text-default' } },
   },
   {
     accessorKey: 'confirmed',
     header: 'Bestätigt',
-    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-foreground' } },
+    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-default' } },
   },
   {
     accessorKey: 'extra',
     header: 'Zusatzannahme',
-    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-foreground' } },
+    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-default' } },
   },
   {
     accessorKey: 'estimate',
     header: 'Prognose gesamt',
     meta: {
-      class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right font-medium text-foreground' },
+      class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right font-medium text-default' },
     },
   },
 ]
@@ -111,12 +111,12 @@ const scenarioRows = computed<ScenarioTableRow[]>(() =>
 )
 
 const tableUi = {
-  root: 'w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-card shadow-2xs',
+  root: 'w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-default shadow-2xs',
   base: 'w-full border-collapse text-left text-sm tabular-nums',
   thead: 'bg-surface-muted/60',
   tbody: 'divide-y divide-hairline [&>tr]:transition-colors [&>tr:hover]:bg-surface-muted/40',
-  th: 'px-3 py-2 font-display text-xs font-semibold tracking-wider text-muted-foreground uppercase',
-  td: 'px-3 py-2 text-sm text-foreground',
+  th: 'px-3 py-2 font-display text-xs font-semibold tracking-wider text-muted uppercase',
+  td: 'px-3 py-2 text-sm text-default',
 }
 </script>
 
@@ -137,7 +137,7 @@ const tableUi = {
         {{ showTable ? 'Als Diagramm anzeigen' : 'Als Tabelle anzeigen' }}
       </UButton>
     </div>
-    <p class="text-sm text-muted-foreground">
+    <p class="text-sm text-muted">
       Lokale Planungshilfe ohne Speicherung oder Übertragung. Die Zusatzannahme gilt nur für vollständige
       zukünftige Monate im gewählten Berichtszeitraum.
     </p>
@@ -160,7 +160,7 @@ const tableUi = {
           :aria-invalid="!scenario.valid"
         />
       </label>
-      <p v-else class="text-sm text-muted-foreground">
+      <p v-else class="text-sm text-muted">
         Im gewählten Zeitraum liegt kein vollständiger zukünftiger Monat.
       </p>
       <UAlert
@@ -193,7 +193,7 @@ const tableUi = {
         :format="fmt"
       />
     </template>
-    <p v-else class="text-sm text-muted-foreground">
+    <p v-else class="text-sm text-muted">
       Keine bestätigten zukünftigen Honorare in {{ currency }} im gewählten Zeitraum.
     </p>
   </UCard>

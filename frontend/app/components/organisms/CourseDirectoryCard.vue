@@ -41,6 +41,7 @@ const props = defineProps<{
   more: boolean
   failure?: CourseFailure
   canPlan: boolean
+  canArchive?: boolean
   showActions?: boolean
   lecturers: string[]
   companies: string[]
@@ -441,12 +442,15 @@ const emit = defineEmits<{
       description="Durchführungen filtern, planen und direkt in den Kursraum wechseln."
     >
       <template #actions>
-        <span
-          class="rounded-full bg-card/80 px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground ring-1 ring-hairline/80"
+        <UBadge
+          as="span"
+          color="neutral"
+          variant="soft"
+          class="rounded-full bg-default/80 px-3 py-1.5 text-xs font-semibold tabular-nums text-muted ring-1 ring-hairline/80"
           aria-live="polite"
         >
           {{ filtered.length }} von {{ total }} geladenen Kursen
-        </span>
+        </UBadge>
         <UButton
           v-if="canPlan && !failure"
           :color="selectionMode ? 'primary' : 'neutral'"
@@ -456,7 +460,7 @@ const emit = defineEmits<{
           class="shrink-0 rounded-full"
           :class="
             selectionMode &&
-            'bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
+            'btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
           "
           :disabled="bulkBusy"
           :aria-pressed="selectionMode"
@@ -514,7 +518,7 @@ const emit = defineEmits<{
           class="shrink-0 rounded-full"
           :class="
             mine &&
-            'bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
+            'btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
           "
           :aria-pressed="mine"
           @click="mine = !mine"
@@ -557,7 +561,7 @@ const emit = defineEmits<{
                   Zurücksetzen
                 </UButton>
               </div>
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              <label class="grid gap-1 text-xs font-medium text-muted">
                 Dozent
                 <USelect
                   :model-value="lecturer"
@@ -567,7 +571,7 @@ const emit = defineEmits<{
                   @update:model-value="lecturer = fromSelectValue($event)"
                 />
               </label>
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              <label class="grid gap-1 text-xs font-medium text-muted">
                 Unternehmen
                 <USelect
                   :model-value="company"
@@ -577,7 +581,7 @@ const emit = defineEmits<{
                   @update:model-value="company = fromSelectValue($event)"
                 />
               </label>
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              <label class="grid gap-1 text-xs font-medium text-muted">
                 Phase
                 <USelect
                   :model-value="phase"
@@ -587,7 +591,7 @@ const emit = defineEmits<{
                   @update:model-value="phase = fromSelectValue($event)"
                 />
               </label>
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              <label class="grid gap-1 text-xs font-medium text-muted">
                 Angebotsstatus
                 <USelect
                   :model-value="offer"
@@ -597,7 +601,7 @@ const emit = defineEmits<{
                   @update:model-value="offer = fromSelectValue($event)"
                 />
               </label>
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              <label class="grid gap-1 text-xs font-medium text-muted">
                 Kursstatus
                 <USelect
                   :model-value="status"
@@ -607,7 +611,7 @@ const emit = defineEmits<{
                   @update:model-value="status = fromSelectValue($event)"
                 />
               </label>
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              <label class="grid gap-1 text-xs font-medium text-muted">
                 Sortierung
                 <USelect
                   :model-value="sort"
@@ -618,7 +622,7 @@ const emit = defineEmits<{
                 />
               </label>
               <div class="grid gap-2 border-t border-hairline/70 pt-3">
-                <p class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                <p class="flex items-center gap-1.5 text-xs font-semibold text-muted">
                   <UIcon name="i-lucide-bookmark" class="size-3.5" aria-hidden="true" />
                   Gespeicherte Ansichten
                 </p>
@@ -708,66 +712,65 @@ const emit = defineEmits<{
       @clear="emit('clearSelection')"
       @action="handleBulkMenu"
     >
-      <span v-if="selectedCount > 10" class="text-xs text-muted-foreground">
+      <span v-if="selectedCount > 10" class="text-xs text-muted">
         Endgültiges Löschen ist auf maximal 10 Kurse pro Vorgang begrenzt.
       </span>
     </BulkSelectionBar>
     <div v-if="filtered.length" class="grid gap-5">
-      <section
+      <UCollapsible
         v-for="group in groupedSections"
         :key="group.key"
+        as="section"
+        :open="!collapsed[group.key]"
         class="grid min-w-0 gap-3"
         :aria-label="group.label"
+        @update:open="toggleSection(group.key)"
       >
         <UButton
           type="button"
           color="neutral"
           variant="ghost"
-          class="flex h-auto w-full items-center justify-between gap-2 rounded-xl border border-hairline/70 bg-card/60 px-4 py-2.5 text-left hover:bg-surface-muted/40"
-          :aria-expanded="!collapsed[group.key]"
-          @click="toggleSection(group.key)"
+          class="flex h-auto min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-hairline/70 bg-default/60 px-4 py-2.5 text-left hover:bg-surface-muted/40"
         >
           <span class="flex items-center gap-2.5">
-            <span class="font-display text-sm font-bold tracking-tight text-foreground">{{
-              group.label
-            }}</span>
+            <span class="font-display text-sm font-bold tracking-tight text-default">{{ group.label }}</span>
             <UBadge color="neutral" variant="subtle" class="tabular-nums">{{ group.entries.length }}</UBadge>
           </span>
           <UIcon
             name="i-lucide-chevron-down"
-            class="size-4 shrink-0 text-muted-foreground transition-transform duration-150"
+            class="size-4 shrink-0 text-muted transition-transform duration-150"
             :class="collapsed[group.key] ? '-rotate-90' : ''"
             aria-hidden="true"
           />
         </UButton>
-        <ul
-          v-if="!collapsed[group.key] && group.entries.length"
-          class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4"
-        >
-          <li v-for="entry in group.entries" :key="entry.row.id" class="flex min-w-0 flex-col">
-            <CourseRow
-              :entry="entry"
-              :active="entry.row.id === selected"
-              :selectable="canPlan && !failure"
-              :selected="!!selectedIds?.has(entry.row.id)"
-              :busy="bulkBusy"
-              @toggle-select="(id, shift) => emit('toggleSelect', id, shift)"
-              @select="selectionMode ? emit('toggleSelect', $event, false) : emit('select', $event)"
-              @duplicate="emit('quickDuplicate', $event)"
-              @toggle-publish="(id, publish) => emit('quickPublish', id, publish)"
-              @toggle-archive="(id, archive) => emit('quickArchive', id, archive)"
-              @edit-course="emit('quickEdit', $event)"
-              @delete-course="emit('quickDelete', $event)"
-            />
-          </li>
-        </ul>
-        <p
-          v-else-if="!collapsed[group.key]"
-          class="rounded-xl border border-dashed border-hairline px-4 py-3 text-xs text-muted-foreground"
-        >
-          Keine Kurse in diesem Bereich.
-        </p>
-      </section>
+        <template #content>
+          <ul
+            v-if="group.entries.length"
+            class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4"
+          >
+            <li v-for="entry in group.entries" :key="entry.row.id" class="flex min-w-0 flex-col">
+              <CourseRow
+                :entry="entry"
+                :active="entry.row.id === selected"
+                :selectable="canPlan && !failure"
+                :can-archive="Boolean(canArchive)"
+                :selected="!!selectedIds?.has(entry.row.id)"
+                :busy="bulkBusy"
+                @toggle-select="(id, shift) => emit('toggleSelect', id, shift)"
+                @select="selectionMode ? emit('toggleSelect', $event, false) : emit('select', $event)"
+                @duplicate="emit('quickDuplicate', $event)"
+                @toggle-publish="(id, publish) => emit('quickPublish', id, publish)"
+                @toggle-archive="(id, archive) => emit('quickArchive', id, archive)"
+                @edit-course="emit('quickEdit', $event)"
+                @delete-course="emit('quickDelete', $event)"
+              />
+            </li>
+          </ul>
+          <p v-else class="rounded-xl border border-dashed border-hairline px-4 py-3 text-xs text-muted">
+            Keine Kurse in diesem Bereich.
+          </p>
+        </template>
+      </UCollapsible>
     </div>
     <AsyncState v-if="failure" :state="failure" @retry="emit('retry')" />
     <AsyncState v-else-if="loading" state="loading" :variant="filtered.length ? 'inline' : 'cards'" />

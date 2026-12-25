@@ -225,6 +225,7 @@ const report = shallowRef<ControlCenter>(),
   finance = shallowRef<Awaited<ReturnType<typeof confirmedFinance>>>()
 const financePeriodKey = ref('')
 const startPlanCount = ref<number>()
+const refreshTick = ref(0)
 const error = ref<'unavailable' | 'denied'>(),
   financeError = ref(false),
   refreshing = ref(false),
@@ -383,11 +384,19 @@ async function loadFinance(
   }
 }
 
+function refreshFinance() {
+  if (!controller) {
+    void refresh(true)
+    return
+  }
+  void loadFinance(period.value, controller.signal, true)
+}
+
 watch(
   () => sectionOpen.value.finance,
   (isOpen) => {
     const key = `${period.value.from}:${period.value.until}`
-    if (isOpen && report.value && showFinanceSection.value && financePeriodKey.value !== key && controller) {
+    if (isOpen && showFinanceSection.value && financePeriodKey.value !== key && controller) {
       void loadFinance(period.value, controller.signal)
     }
   },
@@ -406,6 +415,7 @@ async function refresh(force = false) {
   const reportCacheKey = portalDomainKey(props.ctx.session.user.id, `control-center:report:${periodKey}`)
   if (force) {
     invalidatePortalQueriesForUser(props.ctx.session.user.id, `control-center:report:${periodKey}`)
+    refreshTick.value++
   } else {
     const cached = peekPortalQuery<ControlCenter>(reportCacheKey)
     if (cached) {
@@ -435,25 +445,22 @@ async function refresh(force = false) {
       onlyActiveSections.value = hasActive
     }
   }
-  const tasks: Promise<unknown>[] = [
-    swrPortalQuery(
-      reportCacheKey,
-      CONTROL_SWR_TTL_MS,
-      (reqSignal) => controlReport({ ...ctx, signal: AbortSignal.any([ctx.signal, reqSignal]) }, nextPeriod),
-      applyReport,
-      ctx.signal,
-    ).then(applyReport),
-  ]
-  if (showFinanceSection.value && sectionOpen.value.finance) {
-    tasks.push(loadFinance(nextPeriod, ctx.signal, force))
+  const reportTask = swrPortalQuery(
+    reportCacheKey,
+    CONTROL_SWR_TTL_MS,
+    (reqSignal) => controlReport({ ...ctx, signal: AbortSignal.any([ctx.signal, reqSignal]) }, nextPeriod),
+    applyReport,
+    ctx.signal,
+  ).then(applyReport)
+  const financeTask =
+    showFinanceSection.value && sectionOpen.value.finance
+      ? loadFinance(nextPeriod, ctx.signal, force)
+      : Promise.resolve()
+  const [reportResult] = await Promise.allSettled([reportTask, financeTask])
+  if (reportResult.status === 'rejected' && !ctx.signal.aborted) {
+    error.value = adminFailure(reportResult.reason)
   }
-  try {
-    await Promise.all(tasks)
-  } catch (e) {
-    if (!ctx.signal.aborted) error.value = adminFailure(e)
-  } finally {
-    if (controller === current && !ctx.signal.aborted) refreshing.value = false
-  }
+  if (controller === current) refreshing.value = false
 }
 async function download() {
   if (exporting.value || !controller) return
@@ -551,7 +558,7 @@ void refresh()
         description="Aktualisierung fehlgeschlagen. Der zuletzt geladene Stand bleibt sichtbar."
       />
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <p class="text-sm text-muted-foreground">
+        <p class="text-sm text-muted">
           {{ invoiceDate(report.from) }} bis vor {{ invoiceDate(report.until) }} · {{ report.time_zone
           }}<span v-if="refreshing"> · Aktualisiere …</span>
         </p>
@@ -626,7 +633,7 @@ void refresh()
             Nur aktive Rubriken
           </UButton>
         </div>
-        <p v-if="!showRequestsSection && !filteredGroups.length" class="text-sm text-muted-foreground">
+        <p v-if="!showRequestsSection && !filteredGroups.length" class="text-sm text-muted">
           Keine aktiven Rubriken für diesen Filter gefunden.
         </p>
         <div v-else class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
@@ -651,7 +658,7 @@ void refresh()
         </div>
         <div
           v-if="hiddenEmptyQueues.length"
-          class="flex flex-wrap items-center gap-1.5 border-t border-hairline/70 pt-3 text-xs text-muted-foreground"
+          class="flex flex-wrap items-center gap-1.5 border-t border-hairline/70 pt-3 text-xs text-muted"
         >
           <span>Ohne Einträge ({{ hiddenEmptyQueues.length }}):</span>
           <UButton
@@ -661,124 +668,131 @@ void refresh()
             color="neutral"
             variant="ghost"
             size="sm"
-            class="min-h-6 rounded-full px-2 text-xs text-muted-foreground"
+            class="min-h-6 rounded-full px-2 text-xs text-muted"
             @click="showAllSectionsFromPill"
           >
             {{ label }} (0)
           </UButton>
         </div>
       </PortalDisclosure>
-      <PortalDisclosure
-        v-if="showTrainingSection"
-        v-model:open="sectionOpen.training"
-        class="rounded-2xl"
-        trigger-class="rounded-2xl px-5 py-4"
-        content-class="p-5"
-      >
-        <template #summary>
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="font-display text-lg font-semibold tracking-tight">Trainingssteuerung</h2>
-            <UBadge color="neutral" variant="outline">{{
-              sectionOpen.training ? 'Geöffnet' : 'Minimiert'
-            }}</UBadge>
-          </div>
-        </template>
-        <TrainingIndicators v-if="sectionOpen.training" :period="period" :ctx="ctx" :embedded="true" />
-      </PortalDisclosure>
-      <PortalDisclosure
-        v-if="showFinanceSection"
-        v-model:open="sectionOpen.finance"
-        class="rounded-2xl"
-        trigger-class="rounded-2xl px-5 py-4"
-        content-class="grid gap-3 p-5 text-sm"
-      >
-        <template #summary>
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="font-display text-lg font-semibold tracking-tight">
-              Bestätigte Aufträge &amp; Zahlungen
-            </h2>
-            <UBadge
-              :color="financeError ? 'error' : finance ? 'success' : 'neutral'"
-              :variant="financeError || finance ? 'subtle' : 'outline'"
-              class="tabular-nums"
-            >
-              {{
-                financeError
-                  ? 'Fehler'
-                  : finance
-                    ? `${finance.months.length} Monate`
-                    : sectionOpen.finance
-                      ? 'Lädt …'
-                      : 'Minimiert'
-              }}
-            </UBadge>
-          </div>
-        </template>
-        <template v-if="sectionOpen.finance">
-          <div v-if="finance?.months.length" class="flex justify-end">
-            <ExportButton format="csv" :disabled="exporting" :loading="exporting" @click="download"
-              >CSV exportieren</ExportButton
-            >
-          </div>
-          <AsyncState v-if="financeError" state="unavailable" @retry="refresh" />
-          <AsyncState v-else-if="!finance" state="loading" />
-          <p v-else-if="!finance.months.length" class="text-muted-foreground">Keine Buchungen.</p>
-          <template v-else
-            ><div
-              v-for="month in finance.months"
-              :key="month.month + month.currency"
-              class="grid gap-2 border-t border-hairline/80 pt-2 tabular-nums md:grid-cols-2 xl:grid-cols-5"
-            >
-              <strong>{{ formatMonth(month.month) }} · {{ month.currency }}</strong>
-              <span>Honorare {{ money(month.accepted_lecturer_cost, month.currency) }}</span>
-              <span>Zahlungen {{ money(month.lecturer_invoice_payments, month.currency) }}</span>
-              <template v-if="finance.gross_authorized"
-                ><span
-                  >Umsatz
-                  {{
-                    month.accepted_gross_known !== null
-                      ? money(month.accepted_gross_known, month.currency)
-                      : 'unbekannt'
-                  }}
-                  {{ month.unknown_gross_claims ? '(' + month.unknown_gross_claims + ' offen)' : '' }}</span
-                ><span
-                  >Marge
-                  {{
-                    month.accepted_margin_known !== null
-                      ? money(month.accepted_margin_known, month.currency)
-                      : 'unbekannt'
-                  }}</span
-                ></template
-              >
-            </div></template
-          >
-        </template>
-      </PortalDisclosure>
-      <PortalDisclosure
-        v-if="showStartSection"
-        v-model:open="sectionOpen.startPlanning"
-        class="rounded-2xl"
-        trigger-class="rounded-2xl px-5 py-4"
-        content-class="p-5"
-      >
-        <template #summary>
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="font-display text-lg font-semibold tracking-tight">Kursstart &amp; Zuständigkeiten</h2>
-            <UBadge v-if="startPlanCount !== undefined" color="info" variant="subtle" class="tabular-nums">
-              {{ startPlanCount }}
-            </UBadge>
-            <UBadge v-else color="neutral" variant="outline">{{
-              sectionOpen.startPlanning ? 'Lädt …' : 'Minimiert'
-            }}</UBadge>
-          </div>
-        </template>
-        <StartPlanning
-          v-if="sectionOpen.startPlanning"
-          :ctx="ctx"
-          :embedded="true"
-          @loaded="startPlanCount = $event"
-        />
-      </PortalDisclosure>
     </template>
+    <PortalDisclosure
+      v-if="showTrainingSection"
+      v-model:open="sectionOpen.training"
+      class="rounded-2xl"
+      trigger-class="rounded-2xl px-5 py-4"
+      content-class="p-5"
+    >
+      <template #summary>
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="font-display text-lg font-semibold tracking-tight">Trainingssteuerung</h2>
+          <UBadge color="neutral" variant="outline">{{
+            sectionOpen.training ? 'Geöffnet' : 'Minimiert'
+          }}</UBadge>
+        </div>
+      </template>
+      <TrainingIndicators
+        v-if="sectionOpen.training"
+        :period="period"
+        :ctx="ctx"
+        :embedded="true"
+        :refresh-tick="refreshTick"
+      />
+    </PortalDisclosure>
+    <PortalDisclosure
+      v-if="showFinanceSection"
+      v-model:open="sectionOpen.finance"
+      class="rounded-2xl"
+      trigger-class="rounded-2xl px-5 py-4"
+      content-class="grid gap-3 p-5 text-sm"
+    >
+      <template #summary>
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="font-display text-lg font-semibold tracking-tight">
+            Bestätigte Aufträge &amp; Zahlungen
+          </h2>
+          <UBadge
+            :color="financeError ? 'error' : finance ? 'success' : 'neutral'"
+            :variant="financeError || finance ? 'subtle' : 'outline'"
+            class="tabular-nums"
+          >
+            {{
+              financeError
+                ? 'Fehler'
+                : finance
+                  ? `${finance.months.length} Monate`
+                  : sectionOpen.finance
+                    ? 'Lädt …'
+                    : 'Minimiert'
+            }}
+          </UBadge>
+        </div>
+      </template>
+      <template v-if="sectionOpen.finance">
+        <div v-if="finance?.months.length" class="flex justify-end">
+          <ExportButton format="csv" :disabled="exporting" :loading="exporting" @click="download"
+            >CSV exportieren</ExportButton
+          >
+        </div>
+        <AsyncState v-if="financeError" state="unavailable" @retry="refreshFinance" />
+        <AsyncState v-else-if="!finance" state="loading" />
+        <p v-else-if="!finance.months.length" class="text-muted">Keine Buchungen.</p>
+        <template v-else
+          ><div
+            v-for="month in finance.months"
+            :key="month.month + month.currency"
+            class="grid gap-2 border-t border-hairline/80 pt-2 tabular-nums md:grid-cols-2 xl:grid-cols-5"
+          >
+            <strong>{{ formatMonth(month.month) }} · {{ month.currency }}</strong>
+            <span>Honorare {{ money(month.accepted_lecturer_cost, month.currency) }}</span>
+            <span>Zahlungen {{ money(month.lecturer_invoice_payments, month.currency) }}</span>
+            <template v-if="finance.gross_authorized"
+              ><span
+                >Umsatz
+                {{
+                  month.accepted_gross_known !== null
+                    ? money(month.accepted_gross_known, month.currency)
+                    : 'unbekannt'
+                }}
+                {{ month.unknown_gross_claims ? '(' + month.unknown_gross_claims + ' offen)' : '' }}</span
+              ><span
+                >Marge
+                {{
+                  month.accepted_margin_known !== null
+                    ? money(month.accepted_margin_known, month.currency)
+                    : 'unbekannt'
+                }}</span
+              ></template
+            >
+          </div></template
+        >
+      </template>
+    </PortalDisclosure>
+    <PortalDisclosure
+      v-if="showStartSection"
+      v-model:open="sectionOpen.startPlanning"
+      class="rounded-2xl"
+      trigger-class="rounded-2xl px-5 py-4"
+      content-class="p-5"
+    >
+      <template #summary>
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="font-display text-lg font-semibold tracking-tight">Kursstart &amp; Zuständigkeiten</h2>
+          <UBadge v-if="startPlanCount !== undefined" color="info" variant="subtle" class="tabular-nums">
+            {{ startPlanCount }}
+          </UBadge>
+          <UBadge v-else color="neutral" variant="outline">{{
+            sectionOpen.startPlanning ? 'Lädt …' : 'Minimiert'
+          }}</UBadge>
+        </div>
+      </template>
+      <StartPlanning
+        v-if="sectionOpen.startPlanning"
+        :ctx="ctx"
+        :embedded="true"
+        :refresh-tick="refreshTick"
+        @loaded="startPlanCount = $event"
+      />
+    </PortalDisclosure>
   </div>
 </template>

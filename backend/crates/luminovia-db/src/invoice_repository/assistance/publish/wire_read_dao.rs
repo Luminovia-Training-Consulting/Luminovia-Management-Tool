@@ -42,12 +42,11 @@ pub(super) async fn prior(
 
 fn create_statement() -> sea_query::WithQuery {
     use crate::invoice_repository::activity_dao::{business, business_write};
-    use sea_query::Func;
 
     let write = Query::insert()
         .into_table(("private", "assist_edit_notices"))
         .columns(["created_by"])
-        .values_panic([Func::cust("auth.uid").into()])
+        .values_panic([crate::invoice_repository::builder::auth_uid()])
         .returning(Query::returning().exprs([Expr::col("id")]))
         .take();
     let events = business("portal_announcements", "created", Expr::col(("c", "id")));
@@ -79,7 +78,6 @@ pub(super) struct RevisionArgs<'a> {
 
 fn revision_statement(revision: RevisionArgs<'_>) -> sea_query::WithQuery {
     use crate::invoice_repository::activity_dao::{business, business_write};
-    use sea_query::Func;
     let write = Query::insert()
         .into_table(("private", "assist_edit_revisions"))
         .columns([
@@ -112,7 +110,7 @@ fn revision_statement(revision: RevisionArgs<'_>) -> sea_query::WithQuery {
                 .cast_as("text")
                 .cast_as("timestamptz"),
             revision.zone.into(),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
         ])
         .returning(Query::returning().exprs([text("id")]))
         .take();
@@ -126,11 +124,10 @@ fn revision_statement(revision: RevisionArgs<'_>) -> sea_query::WithQuery {
 
 fn publication_statement(draft: &str) -> sea_query::WithQuery {
     use crate::invoice_repository::activity_dao::{business, business_write};
-    use sea_query::Func;
     let write = Query::insert()
         .into_table(("private", "assist_edit_publications"))
         .columns(["revision_id", "published_by"])
-        .values_panic([uuid(draft), Func::cust("auth.uid").into()])
+        .values_panic([uuid(draft), crate::invoice_repository::builder::auth_uid()])
         .returning(Query::returning().exprs([Expr::Constant("1".into())]))
         .take();
     let events = business("announcement_publications", "created", uuid(draft));

@@ -14,8 +14,16 @@ import {
   type PreparationId,
   type TeachingDay,
 } from '../../shared/settings/personal-schema'
+import {
+  courseOfferBadge,
+  coursePhase,
+  courseTitle,
+  type CourseOfferBadge,
+  type CourseSummary,
+} from './course-library'
 import { dashboardNextCoursePreparationSchema } from './course-readiness'
 import { financeCurrencies } from './finance'
+import { deCollator } from './format-cache'
 import { invalidatePortalQueriesForUser, portalDomainKey, swrPortalQuery } from './query-client'
 import { type ScopedRpc } from './scoped-rpc'
 
@@ -192,17 +200,86 @@ export function invalidateDashboardCache(
 ): void {
   if (!actor || !target) return
   if (target === 'summary') {
-    invalidatePortalQueriesForUser(actor, 'sr:dashboard:summary:')
+    invalidatePortalQueriesForUser(actor, 'sr:dashboard:summary')
     invalidatePortalQueriesForUser(actor, 'dashboard:job_dashboard:')
     return
   }
   if (target === 'fees') {
-    invalidatePortalQueriesForUser(actor, 'sr:dashboard:fees:')
+    invalidatePortalQueriesForUser(actor, 'sr:dashboard:fees')
     return
   }
   if (target === 'next') {
-    invalidatePortalQueriesForUser(actor, 'sr:dashboard:next:')
+    invalidatePortalQueriesForUser(actor, 'sr:dashboard:next')
     return
   }
-  invalidatePortalQueriesForUser(actor, 'sr:dashboard:teaching-day:')
+  invalidatePortalQueriesForUser(actor, 'sr:dashboard:teaching-day')
+}
+
+export interface OverviewCourseItem {
+  id: string
+  title: string
+  phase: 'running' | 'upcoming' | 'unscheduled'
+  organisationName: string | null
+  nextSessionAt: string | null
+  timeZone: string | null
+  deliveryType: 'online' | 'onsite' | null
+  offerLabel: string
+  offerVariant: CourseOfferBadge['variant']
+  published: boolean
+}
+
+const phaseOrder: Record<OverviewCourseItem['phase'], number> = {
+  running: 0,
+  upcoming: 1,
+  unscheduled: 2,
+}
+
+function nextActiveSessionStart(row: CourseSummary, now: number): string | null {
+  let bestAt: string | null = null
+  let bestMs = Number.POSITIVE_INFINITY
+  for (const slot of row.course_sessions) {
+    const startMs = Date.parse(slot.starts_at)
+    const endMs = Date.parse(slot.ends_at)
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= now) continue
+    if (startMs < bestMs) {
+      bestMs = startMs
+      bestAt = slot.starts_at
+    }
+  }
+  return bestAt
+}
+
+export function upcomingOverviewCourses(
+  rows: readonly CourseSummary[],
+  now = Date.now(),
+  limit = 6,
+): OverviewCourseItem[] {
+  const projected: OverviewCourseItem[] = []
+  for (const row of rows) {
+    if (row.archived_at) continue
+    const phase = coursePhase(row, now)
+    if (phase === 'past') continue
+    const offer = courseOfferBadge(row, now)
+    projected.push({
+      id: row.id,
+      title: courseTitle(row),
+      phase,
+      organisationName: row.organisations?.name?.trim() || null,
+      nextSessionAt: phase === 'unscheduled' ? null : nextActiveSessionStart(row, now),
+      timeZone: row.time_zone,
+      deliveryType: row.delivery_type,
+      offerLabel: offer.label,
+      offerVariant: offer.variant,
+      published: row.published,
+    })
+  }
+  projected.sort((a, b) => {
+    const phaseDiff = phaseOrder[a.phase] - phaseOrder[b.phase]
+    if (phaseDiff !== 0) return phaseDiff
+    const aMs = a.nextSessionAt ? Date.parse(a.nextSessionAt) : Number.POSITIVE_INFINITY
+    const bMs = b.nextSessionAt ? Date.parse(b.nextSessionAt) : Number.POSITIVE_INFINITY
+    if (aMs !== bMs) return aMs - bMs
+    return deCollator.compare(a.title, b.title) || a.id.localeCompare(b.id)
+  })
+  return projected.slice(0, Math.max(0, limit))
 }

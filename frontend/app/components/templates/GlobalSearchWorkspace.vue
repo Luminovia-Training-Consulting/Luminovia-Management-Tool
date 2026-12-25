@@ -292,14 +292,14 @@ watch(
         :allowed-categories="allowedCategories"
         @submit="run(false, true)"
       />
-      <p v-if="showShortTermHint" role="status" class="mt-2.5 text-xs text-muted-foreground">
+      <p v-if="showShortTermHint" role="status" class="mt-2.5 text-xs text-muted">
         Bitte gib mindestens zwei Zeichen ein, um zu suchen.
       </p>
       <div
         v-if="!participantOnly && category !== ''"
         class="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline/70 pt-3"
       >
-        <span class="text-xs font-medium text-muted-foreground">Aktiver Bereich</span>
+        <span class="text-xs font-medium text-muted">Aktiver Bereich</span>
         <UButton
           type="button"
           color="primary"
@@ -318,7 +318,7 @@ watch(
         role="group"
         aria-label="Letzte Suchen"
       >
-        <span class="text-xs font-medium text-muted-foreground">Letzte Suchen</span>
+        <span class="text-xs font-medium text-muted">Letzte Suchen</span>
         <UButton
           v-for="recent in recentSearches"
           :key="recent"
@@ -388,7 +388,7 @@ watch(
             </span>
           </UButton>
         </div>
-        <span v-else class="text-xs text-muted-foreground tabular-nums">
+        <span v-else class="text-xs text-muted tabular-nums">
           {{ result.items.length }} Treffer geladen
         </span>
         <UButton

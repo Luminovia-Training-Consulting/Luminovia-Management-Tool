@@ -247,7 +247,7 @@ fn browser_inventory_validates_sbom_and_rejects_tampered_notices_or_edition() {
     assert!(!wrong_edition.status.success());
     assert!(String::from_utf8_lossy(&wrong_edition.stderr).contains("differs"));
 
-    let mut tampered = files;
+    let mut tampered = files.clone();
     tampered.insert(
         NOTICES_PATH.to_owned(),
         b"Changed dependency notices".to_vec(),
@@ -260,6 +260,43 @@ fn browser_inventory_validates_sbom_and_rejects_tampered_notices_or_edition() {
         None,
     );
     assert!(!tampered_out.status.success());
+
+    let mut no_wb = files;
+    no_wb.remove(worker);
+    let nuxt_chunk = "assets/02cKvoVk.js";
+    let notices = b"Fictional fixture-ui licence\n".to_vec();
+    no_wb.insert(nuxt_chunk.to_owned(), b"export default 1".to_vec());
+    no_wb.insert("sw.js".to_owned(), b"importScripts('/push-sw.js')".to_vec());
+    no_wb.insert(
+        SBOM_PATH.to_owned(),
+        synthetic_sbom(&revision, edition, &notices, nuxt_chunk),
+    );
+    no_wb.insert(NOTICES_PATH.to_owned(), notices);
+    let no_wb_ok = run_bin(
+        academy_bin(),
+        &["--browser-sbom"],
+        Some(&build_sbom_payload(&no_wb, &revision, edition)),
+        &[],
+        None,
+    );
+    assert!(
+        no_wb_ok.status.success(),
+        "expected workbox-free --browser-sbom success: {}",
+        String::from_utf8_lossy(&no_wb_ok.stderr)
+    );
+
+    no_wb.insert(
+        "sw.js".to_owned(),
+        b"importScripts('/push-sw.js', '/workbox-ab123456.js')".to_vec(),
+    );
+    let wb_missing = run_bin(
+        academy_bin(),
+        &["--browser-sbom"],
+        Some(&build_sbom_payload(&no_wb, &revision, edition)),
+        &[],
+        None,
+    );
+    assert!(!wb_missing.status.success());
 }
 
 #[cfg(unix)]

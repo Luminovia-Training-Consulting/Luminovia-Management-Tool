@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TabsItem } from '@nuxt/ui'
+import { useRoute, useRouter } from '#imports'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -8,7 +9,11 @@ import AccountPanel from '~/components/templates/AccountPanel.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import { authenticatorAvailable, type SettingsContext } from '~/lib/account-settings'
+import { dashboardScope } from '~/lib/dashboard'
+import { hasAdminAccess } from '~/lib/navigation'
+import { hasProfileDocuments } from '~/lib/profile'
 
 const AccountAuthenticator = defineAsyncComponent(
   () => import('~/components/templates/AccountAuthenticator.vue'),
@@ -17,14 +22,46 @@ const AccountLayout = defineAsyncComponent(() => import('~/components/templates/
 const AccountPush = defineAsyncComponent(() => import('~/components/templates/AccountPush.vue'))
 const AccountRetention = defineAsyncComponent(() => import('~/components/templates/AccountRetention.vue'))
 
+const SETTINGS_TABS = new Set(['account', 'security', 'appearance', 'notifications', 'retention'])
+const route = useRoute()
+const router = useRouter()
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
 const { capabilities } = useInstallation()
+const { roles, loaded: rolesLoaded } = useSessionRoles(() =>
+  Boolean(capabilities.value && !capabilities.value.academy),
+)
+const isOperational = computed(
+  () => hasAdminAccess(permissions.value) || (rolesLoaded.value && hasProfileDocuments(roles.value)),
+)
+const isAdminOrOwner = computed(
+  () => rolesLoaded.value && roles.value.some((role) => role === 'admin' || role === 'owner'),
+)
+const appearanceScope = computed(() => {
+  if (!rolesLoaded.value) {
+    return { teaching: false, followups: permissions.value.includes('jobs.manage') }
+  }
+  const scope = dashboardScope(roles.value, permissions.value.includes('jobs.manage'))
+  return { teaching: scope.teaching, followups: scope.company || scope.manage }
+})
 const ctx = shallowRef<SettingsContext>()
 const revision = ref(0)
 const factorCount = ref<number>()
 const authenticatorEnabled = ref(false)
-const activeTab = ref('account')
+const requestedTab = computed(() => {
+  const raw = route.query.tab
+  if (typeof raw === 'string' && SETTINGS_TABS.has(raw)) return raw
+  if (route.path.replace(/\/$/, '') === '/security') return 'security'
+  return undefined
+})
+const userSelectedTab = ref(false)
+const activeTab = ref(requestedTab.value ?? 'account')
+
+const canManageRetention = computed(() =>
+  Boolean(
+    ctx.value && !ctx.value.academy && ctx.value.permissions.includes('users.manage') && isAdminOrOwner.value,
+  ),
+)
 
 const tabItems = computed<TabsItem[]>(() => {
   const active = ctx.value
@@ -34,18 +71,43 @@ const tabItems = computed<TabsItem[]>(() => {
     ...(active.writable && authenticatorEnabled.value
       ? [{ value: 'security', slot: 'security', label: 'Sicherheit' }]
       : []),
-    ...(!active.academy ? [{ value: 'appearance', slot: 'appearance', label: 'Darstellung' }] : []),
-    { value: 'notifications', slot: 'notifications', label: 'Benachrichtigungen' },
-    ...(!active.academy && active.permissions.includes('users.manage')
-      ? [{ value: 'retention', slot: 'retention', label: 'Aufbewahrung' }]
+    ...(!active.academy && isOperational.value
+      ? [{ value: 'appearance', slot: 'appearance', label: 'Darstellung' }]
       : []),
+    ...(active.academy || isOperational.value
+      ? [{ value: 'notifications', slot: 'notifications', label: 'Benachrichtigungen' }]
+      : []),
+    ...(canManageRetention.value ? [{ value: 'retention', slot: 'retention', label: 'Aufbewahrung' }] : []),
   ]
+})
+
+function onTabChange(raw: unknown) {
+  const next = String(raw ?? 'account')
+  userSelectedTab.value = true
+  activeTab.value = next
+  const desired = next === 'account' ? undefined : next
+  if (route.query.tab !== desired) {
+    void router.replace({ query: { ...route.query, tab: desired } })
+  }
+}
+
+watch(requestedTab, (next) => {
+  userSelectedTab.value = false
+  if (next && tabItems.value.some((item) => String(item.value ?? '') === next)) {
+    activeTab.value = next
+  }
 })
 
 watch(
   tabItems,
   (items) => {
-    if (items.length && !items.some((item) => String(item.value ?? '') === activeTab.value)) {
+    if (!items.length) return
+    const target = !userSelectedTab.value ? requestedTab.value : undefined
+    if (target && items.some((item) => String(item.value ?? '') === target)) {
+      activeTab.value = target
+      return
+    }
+    if (!items.some((item) => String(item.value ?? '') === activeTab.value)) {
       activeTab.value = String(items[0]!.value ?? 'account')
     }
   },
@@ -129,7 +191,7 @@ watch(
       aria-label="Einstellungsbereiche"
       class="w-full min-w-0"
       :ui="{ content: 'grid gap-5 pt-2' }"
-      @update:model-value="activeTab = String($event)"
+      @update:model-value="onTabChange"
     >
       <template #account>
         <AccountPanel :ctx="ctx" :factor-count="factorCount" />
@@ -142,16 +204,21 @@ watch(
         />
       </template>
       <template #appearance>
-        <AccountLayout v-if="!ctx.academy" :ctx="ctx" />
+        <AccountLayout
+          v-if="!ctx.academy && isOperational"
+          :ctx="ctx"
+          :show-teaching-day="appearanceScope.teaching"
+          :show-followups="appearanceScope.followups"
+        />
       </template>
       <template #notifications>
-        <div class="grid gap-5">
+        <div v-if="ctx.academy || isOperational" class="grid gap-5">
           <AccountDelivery :ctx="ctx" />
           <AccountPush v-if="!ctx.academy" :ctx="ctx" />
         </div>
       </template>
       <template #retention>
-        <AccountRetention v-if="!ctx.academy && ctx.permissions.includes('users.manage')" :ctx="ctx" />
+        <AccountRetention v-if="canManageRetention" :ctx="ctx" />
       </template>
     </UTabs>
   </section>

@@ -56,7 +56,7 @@ const emit = defineEmits<{
           size="sm"
           :icon="bookmarkedIds?.has(item.id) ? 'i-lucide-bookmark-check' : 'i-lucide-bookmark'"
           class="h-7 gap-1 self-end rounded-full px-2.5 text-xs"
-          :class="bookmarkedIds?.has(item.id) ? 'text-primary' : 'text-muted-foreground'"
+          :class="bookmarkedIds?.has(item.id) ? 'text-primary' : 'text-muted'"
           :aria-pressed="Boolean(bookmarkedIds?.has(item.id))"
           :aria-label="
             bookmarkedIds?.has(item.id) ? `${item.title} aus Lesezeichen entfernen` : `${item.title} merken`

@@ -142,7 +142,7 @@ const responsibleItems = computed(() => {
         />
         <div class="space-y-1">
           <div class="flex flex-wrap items-center gap-2">
-            <p :class="effectiveStatus === 'cancelled' ? 'text-muted-foreground line-through' : ''">
+            <p :class="effectiveStatus === 'cancelled' ? 'text-muted line-through' : ''">
               {{ task.title }}
             </p>
             <UBadge
@@ -153,7 +153,7 @@ const responsibleItems = computed(() => {
             </UBadge>
             <UBadge v-if="task.required" color="neutral" variant="outline">Erforderlich</UBadge>
           </div>
-          <p class="text-muted-foreground tabular-nums">
+          <p class="text-muted tabular-nums">
             {{ task.responsible_name }} {{ task.due_at ? courseTime(task.due_at, timeZone) : '' }}
           </p>
         </div>

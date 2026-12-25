@@ -303,7 +303,7 @@ function onCategoryChange(value: string) {
       {{ selectedIds.size ? `Auswahl als JSON (${selectedIds.size})` : 'JSON exportieren' }}
     </UButton>
     <template v-if="moderator && selectedIds.size">
-      <span class="text-sm text-muted-foreground tabular-nums">{{ selectedIds.size }} ausgewählt</span>
+      <span class="text-sm text-muted tabular-nums">{{ selectedIds.size }} ausgewählt</span>
       <UButton
         color="neutral"
         variant="outline"
@@ -412,7 +412,7 @@ function onCategoryChange(value: string) {
         ]"
         :ui="{ body: 'space-y-2 p-4' }"
       >
-        <div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <div class="flex flex-wrap items-center gap-2 text-sm text-muted">
           <UBadge
             color="neutral"
             :variant="item.archived ? 'outline' : 'soft'"
@@ -424,7 +424,7 @@ function onCategoryChange(value: string) {
           <UIcon
             v-if="item.locked"
             name="i-lucide-lock-keyhole"
-            class="size-4 text-muted-foreground"
+            class="size-4 text-muted"
             aria-label="Gesperrt"
           />
           <UIcon
@@ -435,7 +435,7 @@ function onCategoryChange(value: string) {
           />
         </div>
         <h3 class="font-display text-base font-semibold wrap-anywhere">{{ item.title }}</h3>
-        <p class="text-sm text-muted-foreground tabular-nums">
+        <p class="text-sm text-muted tabular-nums">
           {{ item.owner_name || 'Mitglied' }} · {{ item.post_count }} Beiträge · Letzte Aktivität
           {{ formatDateTimeDe(item.updated_at) }}
         </p>

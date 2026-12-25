@@ -269,3 +269,15 @@ it('sends p_admin_override only for authorized admin/owner direct status transit
     }),
   )
 })
+
+it('stores support drafts in sessionStorage and purges them on clearPortalQueries()', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { resolve } = await import('node:path')
+  const source = readFileSync(
+    resolve(import.meta.dirname, '../app/components/templates/SupportCreate.vue'),
+    'utf8',
+  )
+  expect(source).not.toContain('localStorage')
+  expect(source).toContain('sessionStorage')
+  expect(source).toContain('registerPortalCacheClearHook')
+})

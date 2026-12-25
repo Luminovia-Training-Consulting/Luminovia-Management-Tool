@@ -254,7 +254,7 @@ function onReviewDeleted() {
         <section
           v-for="summary in value.summaries"
           :key="summary.lecturerId"
-          class="space-y-2 rounded-xl border border-hairline/80 bg-card/80 p-3"
+          class="space-y-2 rounded-xl border border-hairline/80 bg-default/80 p-3"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="font-medium wrap-anywhere">{{ summary.displayName }}</p>
@@ -267,7 +267,7 @@ function onReviewDeleted() {
             <li v-for="item in summary.reviews" :key="item.id" class="grid gap-1.5 py-2 first:pt-0 last:pb-0">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-xs text-muted-foreground">{{ item.source }}</span>
+                  <span class="text-xs text-muted">{{ item.source }}</span>
                   <UBadge v-if="item.hidden" color="warning" variant="subtle">Ausgeblendet</UBadge>
                 </div>
                 <UBadge color="neutral" variant="outline" class="tabular-nums">{{ item.score }} / 5</UBadge>
@@ -319,23 +319,23 @@ function onReviewDeleted() {
           @change="submitOwnReview(row, $event)"
         />
       </div>
-      <p v-if="!value.summaries.length && !value.ownReviews.length" class="text-xs text-muted-foreground">
+      <p v-if="!value.summaries.length && !value.ownReviews.length" class="text-xs text-muted">
         Noch keine Bewertungen für diesen Kurs vorhanden.
       </p>
     </template>
     <UModal
-      v-if="moderatingReview"
       :open="!!moderatingReview"
       title="Bewertung wiederherstellen / freigeben"
-      :description="`Bewertung (${moderatingReview.score} / 5) wird mit Begründung freigegeben.`"
+      :description="
+        moderatingReview
+          ? `Bewertung (${moderatingReview.score} / 5) wird mit Begründung freigegeben.`
+          : 'Bewertung mit Begründung freigeben.'
+      "
       @update:open="!$event && closeModeration()"
     >
       <template #body>
-        <form class="grid gap-3 text-sm" @submit.prevent="submitModeration">
-          <div class="grid gap-1.5">
-            <label for="course-review-moderation-reason" class="text-sm font-medium leading-none">
-              Begründung
-            </label>
+        <form v-if="moderatingReview" class="grid gap-3 text-sm" @submit.prevent="submitModeration">
+          <UFormField label="Begründung" name="course-review-moderation-reason" required>
             <UTextarea
               id="course-review-moderation-reason"
               v-model="moderationReason"
@@ -346,7 +346,7 @@ function onReviewDeleted() {
               placeholder="z. B. Prüfung abgeschlossen, Bewertung ist zulässig."
               :disabled="busy"
             />
-          </div>
+          </UFormField>
           <UAlert
             v-if="moderationError"
             color="error"

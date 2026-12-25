@@ -56,7 +56,7 @@ const keyScopeItems = Object.entries(INTEGRATION_SCOPE_LABELS).map(([value, labe
   <div class="grid gap-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
-        <UIcon name="i-lucide-key-round" class="size-4 text-muted-foreground" aria-hidden="true" />
+        <UIcon name="i-lucide-key-round" class="size-4 text-muted" aria-hidden="true" />
         <h4 class="font-semibold">API-Schlüssel</h4>
       </div>
       <PortalToggleGroup
@@ -175,7 +175,7 @@ const keyScopeItems = Object.entries(INTEGRATION_SCOPE_LABELS).map(([value, labe
             </UButton>
           </div>
         </div>
-        <p class="text-xs text-muted-foreground tabular-nums">
+        <p class="text-xs text-muted tabular-nums">
           Erstellt: {{ formatDateTimeDe(item.created_at) }}
           <span v-if="item.expires_at"> · Gültig bis: {{ formatDateTimeDe(item.expires_at) }}</span>
           <span v-else> · Unbefristet</span>

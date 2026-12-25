@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
-import { useRuntimeConfig } from '#app'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
+import { useRuntimeConfig } from '#imports'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -32,6 +32,38 @@ const state = useCourseH5pPlayback({
   allowAssessment: computed(() => props.allowAssessment),
   existingOnly: computed(() => props.existingOnly),
 })
+
+const expanded = ref(false)
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && expanded.value) {
+    event.stopPropagation()
+    expanded.value = false
+  }
+}
+watch(
+  () => state.launch.value,
+  (next) => {
+    if (!next) expanded.value = false
+  },
+)
+watch(expanded, (isExpanded, _, onCleanup) => {
+  if (!isExpanded || typeof window === 'undefined') return
+  window.addEventListener('keydown', onKeydown)
+  onCleanup(() => window.removeEventListener('keydown', onKeydown))
+})
+onBeforeUnmount(() => {
+  expanded.value = false
+})
+
+function openWithdraw(pkg: NonNullable<typeof state.withdrawing.value>) {
+  state.error.value = ''
+  state.withdrawing.value = pkg
+}
+function closeWithdraw() {
+  if (state.busy.value) return
+  state.withdrawing.value = null
+  state.error.value = ''
+}
 </script>
 
 <template>
@@ -124,18 +156,45 @@ const state = useCourseH5pPlayback({
         :busy="state.busy.value"
         :loading-launch="state.loadingLaunch.value"
         @open="state.openPackage"
-        @withdraw="state.withdrawing.value = $event"
+        @withdraw="openWithdraw"
       />
 
       <AsyncState v-if="state.loadingLaunch.value" state="loading" variant="detail" :count="2" />
-      <H5pRuntimeFrame
+      <div
         v-if="state.launch.value"
-        :key="state.launch.value.sessionId"
-        :launch="state.launch.value"
-        :can-complete="state.catalogue.value.can_complete"
-        @progress="state.reportProgress"
-        @close="state.closeLaunch"
-      />
+        :class="
+          expanded
+            ? 'fixed inset-3 z-50 flex flex-col gap-3 overflow-y-auto rounded-2xl border border-default bg-default p-4 shadow-2xl [&_iframe]:h-[calc(100dvh-10rem)]'
+            : 'grid min-w-0 gap-2'
+        "
+      >
+        <div class="flex flex-wrap justify-end gap-2">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :icon="expanded ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+            class="rounded-full"
+            :aria-pressed="expanded"
+            @click="expanded = !expanded"
+          >
+            {{ expanded ? 'Normale Ansicht' : 'Große Lektionsansicht' }}
+          </UButton>
+        </div>
+        <H5pRuntimeFrame
+          :key="state.launch.value.sessionId"
+          :launch="state.launch.value"
+          :can-complete="state.catalogue.value.can_complete"
+          @progress="state.reportProgress"
+          @close="
+            () => {
+              expanded = false
+              state.closeLaunch()
+            }
+          "
+        />
+      </div>
     </template>
 
     <UAlert
@@ -146,7 +205,7 @@ const state = useCourseH5pPlayback({
       :description="state.notice.value"
     />
     <UAlert
-      v-if="state.error.value"
+      v-if="state.error.value && !state.withdrawing.value"
       color="error"
       variant="subtle"
       role="alert"
@@ -158,12 +217,21 @@ const state = useCourseH5pPlayback({
       title="H5P-Aktivität zurückziehen"
       :description="state.withdrawing.value?.title"
       :dismissible="!state.busy.value"
-      @update:open="!$event && !state.busy.value && (state.withdrawing.value = null)"
+      @update:open="!$event && closeWithdraw()"
     >
       <template #body>
-        <p class="text-sm text-muted">
-          Die H5P-Aktivität wird aus dem Kurs entfernt und kann nicht mehr geöffnet werden.
-        </p>
+        <div class="grid gap-2 text-sm">
+          <p class="text-muted">
+            Die H5P-Aktivität wird aus dem Kurs entfernt und kann nicht mehr geöffnet werden.
+          </p>
+          <UAlert
+            v-if="state.error.value"
+            color="error"
+            variant="subtle"
+            role="alert"
+            :description="state.error.value"
+          />
+        </div>
       </template>
       <template #footer>
         <div class="flex w-full flex-wrap justify-end gap-2">
@@ -172,7 +240,7 @@ const state = useCourseH5pPlayback({
             variant="outline"
             class="rounded-full"
             :disabled="state.busy.value"
-            @click="state.withdrawing.value = null"
+            @click="closeWithdraw"
           >
             Abbrechen
           </UButton>

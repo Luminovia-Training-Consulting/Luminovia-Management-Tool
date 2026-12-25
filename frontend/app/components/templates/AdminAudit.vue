@@ -443,7 +443,7 @@ async function download(format: 'json' | 'csv') {
     <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'p-4' }">
       <form class="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4" @submit.prevent="load([], true)">
         <div class="flex flex-wrap items-center gap-1.5 sm:col-span-2 xl:col-span-4">
-          <span class="me-1 text-xs font-medium text-muted-foreground">Zeitraum:</span>
+          <span class="me-1 text-xs font-medium text-muted">Zeitraum:</span>
           <UButton
             v-for="preset in [
               { label: 'Heute', days: 1 },
@@ -542,9 +542,7 @@ async function download(format: 'json' | 'csv') {
         </div>
       </form>
     </UCard>
-    <p
-      class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground tabular-nums wrap-anywhere"
-    >
+    <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted tabular-nums wrap-anywhere">
       <span>
         {{ applied.from }} – {{ applied.to }} · {{ applied.zone }} ·
         {{ applied.action ? formatAuditAction(applied.action).label : 'Alle Aktionen' }}
@@ -585,7 +583,7 @@ async function download(format: 'json' | 'csv') {
                 {{ formatAuditAction(item.action).category }}
               </UBadge>
               <code
-                class="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
+                class="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-muted"
                 :title="item.action"
                 >{{ item.action }}</code
               >
@@ -593,7 +591,7 @@ async function download(format: 'json' | 'csv') {
             <span class="tabular-nums"
               >{{ item.actor_name || '–' }} · {{ formatTimestamp(item.created_at) }}</span
             >
-            <span v-if="item.resource_id" class="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+            <span v-if="item.resource_id" class="flex flex-wrap items-center gap-1.5 text-muted">
               <span v-if="item.resource_kind">{{ formatResourceKind(item.resource_kind) }}</span>
               <code class="font-mono text-xs tabular-nums">{{ item.resource_id }}</code>
               <UButton
@@ -609,7 +607,7 @@ async function download(format: 'json' | 'csv') {
                 {{ copiedResourceId === item.resource_id ? 'Kopiert' : 'Kopieren' }}
               </UButton>
             </span>
-            <span v-if="item.changed_fields?.length" class="text-xs text-muted-foreground">
+            <span v-if="item.changed_fields?.length" class="text-xs text-muted">
               Geänderte Felder:
               {{
                 item.changed_fields

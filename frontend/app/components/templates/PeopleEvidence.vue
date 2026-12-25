@@ -352,7 +352,7 @@ async function download(file: { id: string; current_version_id: string | null })
           variant="outline"
           size="sm"
           icon="i-lucide-file-text"
-          class="ms-auto min-h-9 rounded-full"
+          class="ms-auto min-h-11 lg:min-h-9 rounded-full"
         >
           Verträge verwalten
         </UButton>
@@ -388,15 +388,13 @@ async function download(file: { id: string; current_version_id: string | null })
           </template>
           <AsyncState v-if="failed[kind]" state="unavailable" @retry="refresh(kind)" />
           <AsyncState v-else-if="!files[kind]" state="loading" />
-          <p v-else-if="!files[kind]?.length" class="text-sm text-muted-foreground">
-            Keine Dateien hinterlegt.
-          </p>
+          <p v-else-if="!files[kind]?.length" class="text-sm text-muted">Keine Dateien hinterlegt.</p>
           <ul v-else class="divide-y divide-hairline rounded-xl border border-hairline bg-elevated px-3">
             <li v-for="file in files[kind]" :key="file.id" class="grid min-w-0 gap-2 py-3">
               <div class="flex min-w-0 items-start gap-2">
                 <UIcon
                   name="i-lucide-file-text"
-                  class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                  class="mt-0.5 size-4 shrink-0 text-muted"
                   aria-hidden="true"
                 />
                 <span class="min-w-0 flex-1 wrap-anywhere font-medium">{{ file.original_name }}</span>
@@ -415,7 +413,7 @@ async function download(file: { id: string; current_version_id: string | null })
                   variant="outline"
                   size="sm"
                   icon="i-lucide-download"
-                  class="min-h-9 rounded-full"
+                  class="min-h-11 lg:min-h-9 rounded-full"
                   :aria-label="file.original_name + ' herunterladen'"
                   :disabled="!!downloading"
                   @click="download(file)"
@@ -428,7 +426,7 @@ async function download(file: { id: string; current_version_id: string | null })
                   variant="outline"
                   size="sm"
                   icon="i-lucide-pencil"
-                  class="min-h-9 rounded-full"
+                  class="min-h-11 lg:min-h-9 rounded-full"
                   :aria-label="file.original_name + ' umbenennen'"
                   :disabled="!!renaming || !!deleting || !!sending"
                   @click="openRenameDialog(file)"
@@ -441,7 +439,7 @@ async function download(file: { id: string; current_version_id: string | null })
                   variant="outline"
                   size="sm"
                   icon="i-lucide-upload"
-                  class="min-h-9 rounded-full"
+                  class="min-h-11 lg:min-h-9 rounded-full"
                   :aria-label="file.original_name + ' ersetzen oder neu hochladen'"
                   :disabled="!!sending || !!renaming || !!deleting"
                   @click="openReplaceDialog(file)"
@@ -454,7 +452,7 @@ async function download(file: { id: string; current_version_id: string | null })
                   variant="outline"
                   size="sm"
                   icon="i-lucide-archive"
-                  class="min-h-9 rounded-full"
+                  class="min-h-11 lg:min-h-9 rounded-full"
                   :aria-label="file.original_name + ' archivieren'"
                   :disabled="!!deleting || !!renaming || !!downloading"
                   @click="openArchiveDialog(file)"
@@ -467,7 +465,7 @@ async function download(file: { id: string; current_version_id: string | null })
                   variant="ghost"
                   size="sm"
                   icon="i-lucide-trash-2"
-                  class="min-h-9 rounded-full"
+                  class="min-h-11 lg:min-h-9 rounded-full"
                   :aria-label="file.original_name + ' endgültig löschen'"
                   :disabled="!!deleting || !!renaming || !!downloading"
                   @click="openPermanentDelete(kind, file)"
@@ -483,10 +481,11 @@ async function download(file: { id: string; current_version_id: string | null })
         </section>
       </div>
       <UModal
-        v-if="renamingFile"
         :open="!!renamingFile"
         title="Dokument umbenennen"
-        :description="'Dateiname für ' + renamingFile.original_name + ' ändern.'"
+        :description="
+          renamingFile ? 'Dateiname für ' + renamingFile.original_name + ' ändern.' : 'Dateiname ändern.'
+        "
         :dismissible="!renaming"
         :ui="{ content: 'w-[min(36rem,calc(100%-2rem))] sm:max-w-none' }"
         @update:open="closeRenameDialog"
@@ -538,19 +537,22 @@ async function download(file: { id: string; current_version_id: string | null })
         </template>
       </UModal>
       <UModal
-        v-if="replacingFile"
         :open="!!replacingFile"
         title="Ersetzen / Neu hochladen"
-        :description="'Neue Datei im Bereich ' + labels[replacingFile.kind] + ' hinterlegen.'"
+        :description="
+          replacingFile
+            ? 'Neue Datei im Bereich ' + labels[replacingFile.kind] + ' hinterlegen.'
+            : 'Neue Datei hinterlegen.'
+        "
         :dismissible="!sending"
         :ui="{ content: 'w-[min(36rem,calc(100%-2rem))] sm:max-w-none' }"
         @update:open="closeReplaceDialog"
       >
         <template #body>
-          <div class="grid gap-4">
-            <p class="text-sm text-muted-foreground">
+          <div v-if="replacingFile" class="grid gap-4">
+            <p class="text-sm text-muted">
               Aktuelle Datei:
-              <strong class="wrap-anywhere text-foreground">{{ replacingFile.original_name }}</strong>
+              <strong class="wrap-anywhere text-default">{{ replacingFile.original_name }}</strong>
             </p>
             <UAlert
               color="info"
@@ -583,7 +585,6 @@ async function download(file: { id: string; current_version_id: string | null })
         </template>
       </UModal>
       <UModal
-        v-if="archivingFile"
         :open="!!archivingFile"
         title="Dokument archivieren"
         description="Die Datei wird aus der aktiven Übersicht entfernt."
@@ -592,10 +593,10 @@ async function download(file: { id: string; current_version_id: string | null })
         @update:open="closeArchiveDialog"
       >
         <template #body>
-          <div class="grid gap-4">
-            <p class="text-sm text-muted-foreground">
+          <div v-if="archivingFile" class="grid gap-4">
+            <p class="text-sm text-muted">
               Möchtest du
-              <strong class="wrap-anywhere text-foreground">{{ archivingFile.original_name }}</strong>
+              <strong class="wrap-anywhere text-default">{{ archivingFile.original_name }}</strong>
               wirklich archivieren? Die Datei ist danach nicht mehr für Lehrkraft oder Kundschaft sichtbar.
             </p>
             <UAlert
@@ -693,11 +694,7 @@ async function download(file: { id: string; current_version_id: string | null })
               class="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2"
             >
               <div class="flex min-w-0 items-center gap-2">
-                <UIcon
-                  name="i-lucide-file-text"
-                  class="size-4 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
+                <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted" aria-hidden="true" />
                 <span class="min-w-0 wrap-anywhere">{{ cert.name }}</span>
               </div>
               <UButton
@@ -705,7 +702,7 @@ async function download(file: { id: string; current_version_id: string | null })
                 variant="outline"
                 size="sm"
                 icon="i-lucide-download"
-                class="min-h-9 rounded-full"
+                class="min-h-11 lg:min-h-9 rounded-full"
                 :aria-label="cert.name + ' herunterladen'"
                 :disabled="!!downloading"
                 @click="download(cert)"

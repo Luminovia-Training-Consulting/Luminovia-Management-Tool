@@ -13,12 +13,19 @@ fn approved_origin_is_exact() {
 }
 #[test]
 fn frontend_module_is_bounded_and_same_origin() {
-    let h=b"<title>Luminovia Portal</title><div id=\"root\"></div><script type=\"module\" src=\"/assets/app-123.js\"></script>";
+    let h = br#"<title>Luminovia</title><div id="__nuxt" class="isolate"></div><script type="module" src="/assets/app-123.js"></script>"#;
     assert_eq!(
         content::frontend("text/html; charset=utf-8", h).as_deref(),
         Some("/assets/app-123.js")
     );
-    for bad in [b"<html></html>".as_slice(),b"<title>Luminovia Portal</title><div id=\"root\"></div><script type=\"module\" src=\"https://wrong.invalid/a.js\"></script>",b"<title>Luminovia Portal</title><div id=\"root\"></div><script data-type=\"module\" src=\"/assets/a.js\"></script>"]{assert!(content::frontend("text/html",bad).is_none());}
+    for bad in [
+        b"<html></html>".as_slice(),
+        b"<title>Luminovia Portal</title><div id=\"root\"></div><script type=\"module\" src=\"/assets/a.js\"></script>",
+        b"<title>Luminovia</title><div id=\"__nuxt\"></div><script type=\"module\" src=\"https://wrong.invalid/a.js\"></script>",
+        b"<title>Luminovia</title><div id=\"__nuxt\"></div><script data-type=\"module\" src=\"/assets/a.js\"></script>",
+    ] {
+        assert!(content::frontend("text/html", bad).is_none());
+    }
     assert!(content::frontend("text/html", &vec![b'a'; 65537]).is_none());
 }
 #[test]
@@ -45,7 +52,7 @@ fn requests_are_limited_to_the_expected_public_paths() {
         let (mime, body) = match (path, head) {
             ("/", false) => (
                 "text/html",
-                r#"<title>Luminovia Portal</title><div id="root"></div><script type="module" src="/assets/main.js"></script>"#,
+                r#"<title>Luminovia</title><div id="__nuxt" class="isolate"></div><script type="module" src="/assets/main.js"></script>"#,
             ),
             ("/assets/main.js", true) => ("text/javascript", ""),
             ("/backend/auth/v1/.well-known/jwks.json", false) => (

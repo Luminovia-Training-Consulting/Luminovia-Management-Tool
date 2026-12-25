@@ -84,6 +84,7 @@ export type BulkDeleteItem = {
   title: string
   plan: DeletionPlan | null
   status: 'pending' | 'deleted' | 'blocked' | 'denied' | 'failed'
+  reason?: string
 }
 
 export interface UseCourseDirectoryPanelOptions {
@@ -1007,14 +1008,25 @@ export function useCourseDirectoryPanel({ props, onRefresh }: UseCourseDirectory
           )
           if (receipt.status === 'completed') {
             item.status = 'deleted'
+            item.reason = undefined
             deletedCount++
             deletedIds.push(item.id)
           } else {
             item.status = 'failed'
+            item.reason = 'Löschvorgang ist noch ausstehend oder wurde nicht abgeschlossen.'
             failedCount++
           }
-        } catch {
-          item.status = 'failed'
+        } catch (err) {
+          const kind = deletionFailure(err)
+          item.status = kind === 'denied' ? 'denied' : 'failed'
+          item.reason =
+            kind === 'session'
+              ? 'Ihre Sitzung ist abgelaufen oder wurde geändert. Bitte erneut anmelden.'
+              : kind === 'denied'
+                ? 'Löschung abgelehnt (fehlende Berechtigung oder eingeschränkter Löschbereich).'
+                : kind === 'changed'
+                  ? 'Die Durchführung wurde inzwischen geändert. Bitte Vorschau neu laden.'
+                  : 'Löschdienst ist nicht erreichbar oder ausgelastet. Bitte erneut versuchen.'
           failedCount++
         }
       }

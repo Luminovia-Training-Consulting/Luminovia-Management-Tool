@@ -12,7 +12,7 @@ use sqlx::{PgConnection, Row};
 use std::collections::BTreeSet;
 pub(super) mod bank;
 mod dao;
-pub(super) mod exam;
+pub(crate) mod exam;
 mod grade;
 pub(super) mod layout {
     //! The assessment reader only sees redacted one-based ordinals. The same
@@ -71,7 +71,7 @@ pub(super) mod layout {
 pub(crate) mod quiz;
 pub(super) use quiz::quiz_slot_signatures;
 mod wire_read_dao;
-mod written;
+pub(crate) mod written;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -303,8 +303,10 @@ async fn questions(db: &mut PgConnection, p: Questions) -> Result<Value> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SubmitCourseExamInput"))]
 #[serde(deny_unknown_fields)]
-struct Submission {
+pub(crate) struct Submission {
     p_run_id: String,
     p_version_id: String,
 }

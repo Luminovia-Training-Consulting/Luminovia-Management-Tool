@@ -189,10 +189,7 @@ const CtxBridge = defineComponent({
               />
             </label>
           </div>
-          <p
-            class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums"
-            aria-live="polite"
-          >
+          <p class="flex flex-wrap items-center gap-2 text-xs text-muted tabular-nums" aria-live="polite">
             <span>{{ filtered.length }} von {{ companies.length }} geladen</span>
             <span v-if="loading && companies.length">· Weitere Unternehmen werden geladen…</span>
           </p>
@@ -201,7 +198,7 @@ const CtxBridge = defineComponent({
             :key="companies.length"
             @visible="loadCompanies()"
           />
-          <p v-if="!filtered.length" class="text-sm text-muted-foreground">
+          <p v-if="!filtered.length" class="text-sm text-muted">
             Keine passenden Unternehmen in der geladenen Auswahl.
           </p>
           <CompanyRoster

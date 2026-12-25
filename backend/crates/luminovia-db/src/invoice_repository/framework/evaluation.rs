@@ -4,13 +4,17 @@ mod wire_read_dao;
 const ROLES: [&str; 3] = ["learner", "company", "lecturer"];
 const KINDS: [&str; 5] = ["lecturer", "company", "class", "course", "participant"];
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseEvaluationsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Run {
+pub(crate) struct Run {
     p_run_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseEvaluationCommentsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Comments {
+pub(crate) struct Comments {
     p_run_id: String,
     p_rater_role: String,
     p_subject_kind: String,
@@ -18,8 +22,10 @@ pub(super) struct Comments {
     p_after: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveCourseEvaluationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_run_id: String,
     p_rater_role: String,
     p_subject_kind: String,

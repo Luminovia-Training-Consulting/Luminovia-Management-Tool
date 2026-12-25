@@ -4,16 +4,20 @@ mod wire_read_dao;
 pub use wire_read_dao::{premium_create_hooks, premium_settings_hooks};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetCompanyLmsActivationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Activation {
+pub(crate) struct Activation {
     p_organisation_id: String,
     p_field: String,
     p_enabled: bool,
     p_expected_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetCompanyPremiumInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Toggle {
+pub(crate) struct Toggle {
     p_organisation_id: String,
     p_enabled: bool,
     p_expected_version: i32,

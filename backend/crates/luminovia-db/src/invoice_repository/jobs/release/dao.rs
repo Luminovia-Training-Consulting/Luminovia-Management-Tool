@@ -8,7 +8,7 @@ fn pending() -> Expr {
     Expr::Constant("pending".into())
 }
 fn actor() -> Expr {
-    Func::cust("auth.uid").into()
+    crate::invoice_repository::builder::auth_uid()
 }
 
 fn item_range(job: Option<&str>, open: bool) -> SelectStatement {

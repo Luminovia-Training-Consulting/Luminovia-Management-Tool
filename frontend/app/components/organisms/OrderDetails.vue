@@ -66,13 +66,11 @@ async function copyOrderSummary() {
 <template>
   <div class="space-y-2">
     <div v-if="allocation.currency && allocation.total_amount !== undefined">
-      <p class="text-xs text-muted-foreground">Vereinbartes Gesamthonorar</p>
+      <p class="text-xs text-muted">Vereinbartes Gesamthonorar</p>
       <p class="text-lg font-semibold">{{ money(allocation.total_amount, allocation.currency) }}</p>
     </div>
     <UBadge color="success" variant="subtle">Bestätigt</UBadge>
-    <p class="text-sm text-muted-foreground">
-      Angenommen am {{ date.format(new Date(allocation.created_at)) }}
-    </p>
+    <p class="text-sm text-muted">Angenommen am {{ date.format(new Date(allocation.created_at)) }}</p>
     <div class="flex flex-wrap items-center gap-3">
       <UButton
         color="neutral"
@@ -118,7 +116,7 @@ async function copyOrderSummary() {
   </div>
   <section class="space-y-2">
     <h3 class="font-semibold">Auftragstermine</h3>
-    <p class="text-xs text-muted-foreground">Ortszeit · {{ date.resolvedOptions().timeZone }}</p>
+    <p class="text-xs text-muted">Ortszeit · {{ date.resolvedOptions().timeZone }}</p>
     <ol class="border-s ps-4">
       <li
         v-for="slot in allocation.assignment_sessions"
@@ -138,14 +136,14 @@ async function copyOrderSummary() {
       @retry="$emit('retry')"
     />
     <AsyncState v-else-if="!files" state="loading" />
-    <p v-else-if="!files.length" class="text-sm text-muted-foreground">Keine Dateien freigegeben.</p>
+    <p v-else-if="!files.length" class="text-sm text-muted">Keine Dateien freigegeben.</p>
     <ul v-else class="divide-y">
       <li v-for="file in files" :key="file.id" class="py-2">
         <div class="flex items-center gap-2">
-          <UIcon name="i-lucide-file-text" aria-hidden="true" class="size-4 shrink-0 text-muted-foreground" />
+          <UIcon name="i-lucide-file-text" aria-hidden="true" class="size-4 shrink-0 text-muted" />
           <div class="min-w-0 flex-1 text-sm wrap-anywhere">
             {{ file.original_name }}
-            <p class="text-xs text-muted-foreground">
+            <p class="text-xs text-muted">
               {{ file.scope === 'job_after' ? 'Nach Auftragsannahme' : 'Vor Auftragsannahme' }}
             </p>
           </div>
@@ -161,7 +159,7 @@ async function copyOrderSummary() {
             :aria-label="file.original_name + ' herunterladen'"
             @click="$emit('download', file)"
           />
-          <span v-else class="text-xs text-muted-foreground">Nicht verfügbar</span>
+          <span v-else class="text-xs text-muted">Nicht verfügbar</span>
         </div>
         <UAlert v-if="failed === file.id" color="error" variant="subtle" role="alert" class="mt-2">
           <template #description>

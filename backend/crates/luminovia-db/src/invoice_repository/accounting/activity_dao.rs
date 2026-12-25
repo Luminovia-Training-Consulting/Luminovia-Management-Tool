@@ -2,7 +2,7 @@
 //! A mutation and its activity insert share a statement and transaction.
 use crate::invoice_repository::activity_dao::{business, business_write};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, JoinType, Query, UpdateStatement, WithQuery};
+use sea_query::{Expr, ExprTrait, JoinType, Query, UpdateStatement, WithQuery};
 use std::sync::LazyLock;
 
 #[derive(Clone, Copy)]
@@ -107,7 +107,10 @@ pub(super) fn status(
         .and_where(Expr::col("status").eq(current.to_owned()));
     if let Some((note, at)) = review {
         q.value("note", note.to_owned())
-            .value("reviewed_by", Func::cust("auth.uid"))
+            .value(
+                "reviewed_by",
+                crate::invoice_repository::builder::auth_uid(),
+            )
             .value("reviewed_at", timestamp(Some(at)));
     }
     Target::Invoice.update(q)
@@ -168,7 +171,7 @@ pub(super) fn submission(key: &str, s: Submission<'_>) -> WithQuery {
         .values_panic([
             uuid(key),
             Expr::val(s.revision),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::val(s.outcome.to_owned()),
             timestamp(s.start),
             timestamp(s.end),

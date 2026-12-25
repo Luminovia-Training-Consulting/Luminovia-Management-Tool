@@ -54,7 +54,7 @@ const emit = defineEmits<{
           </UButton>
           <template #content>
             <div class="grid gap-2.5">
-              <label v-if="hasLecturers" class="grid gap-1 text-xs font-medium text-muted-foreground">
+              <label v-if="hasLecturers" class="grid gap-1 text-xs font-medium text-muted">
                 Dozent
                 <USelect
                   v-model="selectedLecturer"
@@ -65,7 +65,7 @@ const emit = defineEmits<{
                   class="w-full"
                 />
               </label>
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              <label class="grid gap-1 text-xs font-medium text-muted">
                 Spalte
                 <USelect
                   v-model="statusFilter"
@@ -76,7 +76,7 @@ const emit = defineEmits<{
                   class="w-full"
                 />
               </label>
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              <label class="grid gap-1 text-xs font-medium text-muted">
                 Auslastung
                 <USelect
                   v-model="capacityFilter"
@@ -87,7 +87,7 @@ const emit = defineEmits<{
                   class="w-full"
                 />
               </label>
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              <label class="grid gap-1 text-xs font-medium text-muted">
                 Sortierung
                 <USelect
                   v-model="sortBy"
@@ -139,13 +139,16 @@ const emit = defineEmits<{
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <UBadge v-if="refreshing" color="neutral" variant="soft" role="status" label="Wird aktualisiert …" />
-        <span
+        <UBadge
           v-if="paginated"
-          class="rounded-full bg-card/80 px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground ring-1 ring-hairline/80"
+          as="span"
+          color="neutral"
+          variant="soft"
+          class="rounded-full bg-default/80 px-3 py-1.5 text-xs font-semibold tabular-nums text-muted ring-1 ring-hairline/80"
           aria-live="polite"
         >
           {{ loadedCount }} Aufträge geladen{{ hasMore ? ' · weitere beim Scrollen' : '' }}
-        </span>
+        </UBadge>
       </div>
     </div>
     <div v-if="activeFilters.length" class="flex flex-wrap items-center gap-2">

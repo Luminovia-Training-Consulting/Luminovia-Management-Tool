@@ -85,6 +85,31 @@ pub async fn main_with_args(args: &[std::ffi::OsString]) -> i32 {
         }
     }
 }
+const MAX_DRAIN_ROUNDS: usize = 3;
+
+async fn drain_rounds<E>(
+    batch: usize,
+    mut stopped: impl FnMut() -> bool,
+    mut round: impl AsyncFnMut() -> Result<luminovia_db::mail_notice_round::RoundCounts, E>,
+) -> Result<(), E> {
+    for _ in 0..MAX_DRAIN_ROUNDS {
+        if stopped() {
+            break;
+        }
+        let counts = round().await?;
+        let processed = counts
+            .accepted
+            .saturating_add(counts.retry)
+            .saturating_add(counts.failed)
+            .saturating_add(counts.uncertain)
+            .saturating_add(counts.suppressed);
+        if counts.rpc_errors > 0 || (processed as usize) < batch {
+            break;
+        }
+    }
+    Ok(())
+}
+
 async fn execute(run: bool, check: bool, watch: bool, watch_academy: bool) -> io::Result<i32> {
     let uid = tokio::net::UnixStream::pair()
         .map_err(|_| invalid())?
@@ -146,11 +171,14 @@ async fn execute(run: bool, check: bool, watch: bool, watch_academy: bool) -> io
     use tokio::signal::unix::{SignalKind, signal};
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let signal_stop = stop.clone();
     let shutdown = async {
         tokio::select! {
             _ = terminate.recv() => {},
             _ = interrupt.recv() => {},
         }
+        signal_stop.store(true, std::sync::atomic::Ordering::Release);
     };
     tokio::pin!(shutdown);
     let mut mail_seq = 0u64;
@@ -158,42 +186,71 @@ async fn execute(run: bool, check: bool, watch: bool, watch_academy: bool) -> io
         // A signal received during the previous idle wait prevents another
         // lease round from starting. Once a round starts, let it settle every
         // lease it acquired before honoring shutdown.
-        if tokio::select! {
-            biased;
-            _ = &mut shutdown => true,
-            _ = std::future::ready(()) => false,
-        } {
+        if stop.load(std::sync::atomic::Ordering::Acquire)
+            || tokio::select! {
+                biased;
+                _ = &mut shutdown => true,
+                _ = std::future::ready(()) => false,
+            }
+        {
             println!("{{\"status\":\"shutdown\"}}");
             return Ok(0);
         }
-        match run_round(
-            &mut queue,
-            &mut delivery,
-            &TokioClock,
-            edition == Edition::Academy,
-            batch,
-            Duration::from_secs(240),
-            timeout,
-        )
-        .await
-        {
-            Ok(c) => {
-                println!(
-                    "{{\"status\":\"batch_complete\",\"accepted\":{},\"retry\":{},\"failed\":{},\"uncertain\":{},\"suppressed\":{},\"rpc_errors\":{}}}",
-                    c.accepted, c.retry, c.failed, c.uncertain, c.suppressed, c.rpc_errors
-                );
-                if !looping {
+        if !looping {
+            match run_round(
+                &mut queue,
+                &mut delivery,
+                &TokioClock,
+                edition == Edition::Academy,
+                batch,
+                Duration::from_secs(240),
+                timeout,
+            )
+            .await
+            {
+                Ok(c) => {
+                    println!(
+                        "{{\"status\":\"batch_complete\",\"accepted\":{},\"retry\":{},\"failed\":{},\"uncertain\":{},\"suppressed\":{},\"rpc_errors\":{}}}",
+                        c.accepted, c.retry, c.failed, c.uncertain, c.suppressed, c.rpc_errors
+                    );
                     return Ok(i32::from(
                         c.retry + c.failed + c.uncertain + c.rpc_errors > 0,
                     ));
                 }
-            }
-            Err(_) => {
-                eprintln!("{{\"status\":\"rpc_unavailable\"}}");
-                if !looping {
+                Err(_) => {
+                    eprintln!("{{\"status\":\"rpc_unavailable\"}}");
                     return Ok(1);
                 }
             }
+        }
+        let stopped = || stop.load(std::sync::atomic::Ordering::Acquire);
+        if drain_rounds(batch, stopped, async || {
+            let result = run_round(
+                &mut queue,
+                &mut delivery,
+                &TokioClock,
+                edition == Edition::Academy,
+                batch,
+                Duration::from_secs(240),
+                timeout,
+            )
+            .await;
+            if let Ok(c) = &result {
+                println!(
+                    "{{\"status\":\"batch_complete\",\"accepted\":{},\"retry\":{},\"failed\":{},\"uncertain\":{},\"suppressed\":{},\"rpc_errors\":{}}}",
+                    c.accepted, c.retry, c.failed, c.uncertain, c.suppressed, c.rpc_errors
+                );
+            }
+            result
+        })
+        .await
+        .is_err()
+        {
+            eprintln!("{{\"status\":\"rpc_unavailable\"}}");
+        }
+        if stop.load(std::sync::atomic::Ordering::Acquire) {
+            println!("{{\"status\":\"shutdown\"}}");
+            return Ok(0);
         }
         tokio::select! {
             _ = &mut shutdown => {
@@ -215,5 +272,69 @@ async fn execute(run: bool, check: bool, watch: bool, watch_academy: bool) -> io
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use luminovia_db::mail_notice_round::RoundCounts;
+
+    #[tokio::test]
+    async fn notices_drain_caps_at_three_full_rounds_and_stops_on_partial_or_rpc_error() {
+        for (ready, expected) in [(0, 1), (9, 1), (10, 2), (19, 2), (30, 3), (90, 3)] {
+            let mut rounds = 0;
+            let mut remaining = ready;
+            drain_rounds::<()>(
+                10,
+                || false,
+                async || {
+                    rounds += 1;
+                    let accepted = remaining.min(10);
+                    remaining -= accepted;
+                    Ok(RoundCounts {
+                        accepted,
+                        ..Default::default()
+                    })
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(rounds, expected, "ready={ready}");
+        }
+        let mut rounds = 0;
+        drain_rounds::<()>(
+            10,
+            || false,
+            async || {
+                rounds += 1;
+                Ok(RoundCounts {
+                    accepted: 10,
+                    rpc_errors: 1,
+                    ..Default::default()
+                })
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(rounds, 1);
+
+        let stopped = std::cell::Cell::new(false);
+        let mut rounds = 0;
+        drain_rounds::<()>(
+            10,
+            || stopped.get(),
+            async || {
+                stopped.set(true);
+                rounds += 1;
+                Ok(RoundCounts {
+                    accepted: 10,
+                    ..Default::default()
+                })
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(rounds, 1);
     }
 }

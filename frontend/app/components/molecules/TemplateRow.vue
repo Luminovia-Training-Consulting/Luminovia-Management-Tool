@@ -87,7 +87,7 @@ function onToggle() {
         :model-value="Boolean(checked)"
         :disabled="busy"
         :aria-label="templateName(item) + ' auswählen'"
-        class="min-h-8 min-w-8 items-center justify-center rounded-lg bg-card/85 p-1 backdrop-blur-xs"
+        class="min-h-11 min-w-11 items-center justify-center rounded-lg bg-default/85 p-1 backdrop-blur-xs lg:min-h-8 lg:min-w-8"
         @update:model-value="onToggle"
       />
     </div>
@@ -100,7 +100,7 @@ function onToggle() {
           size="sm"
           square
           icon="i-lucide-more-horizontal"
-          class="min-h-8 size-8 rounded-full bg-card/85 backdrop-blur-xs hover:bg-card"
+          class="size-11 min-h-11 rounded-full bg-default/85 backdrop-blur-xs hover:bg-default lg:size-8 lg:min-h-8"
           :disabled="busy"
           :aria-label="'Aktionen für ' + templateName(item)"
         />
@@ -120,7 +120,11 @@ function onToggle() {
       </strong>
       <span
         :class="
-          cn('order-1 flex items-start justify-between gap-2', selectable && 'pl-9', hasActions && 'pr-9')
+          cn(
+            'order-1 flex items-start justify-between gap-2',
+            selectable && 'pl-11 lg:pl-9',
+            hasActions && 'pr-11 lg:pr-9',
+          )
         "
       >
         <span :class="cn('grid size-10 shrink-0 place-items-center rounded-xl', accent.chip)">
@@ -138,7 +142,7 @@ function onToggle() {
         </span>
       </span>
       <span class="order-3 mt-auto flex items-center justify-between gap-2 border-t border-hairline pt-3">
-        <span class="text-xs font-medium text-muted-foreground">Vorlage öffnen</span>
+        <span class="text-xs font-medium text-muted">Vorlage öffnen</span>
         <span
           aria-hidden="true"
           class="grid size-9 shrink-0 place-items-center rounded-full bg-primary/15 text-primary transition-colors duration-200 group-hover:bg-primary group-hover:text-primary-foreground"

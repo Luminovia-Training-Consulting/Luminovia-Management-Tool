@@ -29,7 +29,7 @@ const emit = defineEmits<{
         color="neutral"
         variant="ghost"
         icon="i-lucide-arrow-left"
-        class="-ml-2 rounded-full text-muted-foreground"
+        class="-ml-2 rounded-full text-muted"
         @click="emit('back')"
       >
         Zurück zur Übersicht
@@ -92,7 +92,7 @@ const emit = defineEmits<{
     <UAlert v-if="duplicateError" color="error" variant="subtle" role="alert" :description="duplicateError" />
     <header
       v-if="detail"
-      class="grid gap-4 rounded-3xl border border-hairline/90 bg-linear-to-br from-primary/15 via-card to-card p-6 shadow-xs sm:p-8"
+      class="grid gap-4 rounded-3xl border border-hairline/90 bg-linear-to-br from-primary/15 via-default to-default p-6 shadow-xs sm:p-8"
     >
       <div class="flex flex-wrap items-center gap-2">
         <UBadge
@@ -109,7 +109,7 @@ const emit = defineEmits<{
       <h2 class="font-display text-2xl leading-tight font-bold tracking-tight wrap-anywhere sm:text-3xl">
         {{ detail.title }}
       </h2>
-      <p v-if="jobCustomer(detail)" class="text-sm text-muted-foreground wrap-anywhere">
+      <p v-if="jobCustomer(detail)" class="text-sm text-muted wrap-anywhere">
         Unternehmen: {{ jobCustomer(detail) }}
       </p>
     </header>

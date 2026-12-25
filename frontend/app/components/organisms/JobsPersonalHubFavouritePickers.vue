@@ -28,15 +28,11 @@ const emit = defineEmits<{
   <section class="grid min-w-0 gap-3" aria-label="Themen favorisieren">
     <div class="grid gap-1">
       <h3 class="font-display text-sm font-semibold">Themen hinzufügen oder entfernen</h3>
-      <p class="text-xs text-muted-foreground">
-        Lieblingsthemen werden in deinen Empfehlungen bevorzugt angezeigt.
-      </p>
+      <p class="text-xs text-muted">Lieblingsthemen werden in deinen Empfehlungen bevorzugt angezeigt.</p>
     </div>
     <SearchField v-model="topicSearch" label="Themen suchen" placeholder="Thema suchen …" maxlength="100" />
     <UAlert v-if="topicsError" color="warning" variant="subtle" role="status" :description="topicsError" />
-    <p v-else-if="topicsLoading" class="text-xs text-muted-foreground" role="status">
-      Themen werden geladen …
-    </p>
+    <p v-else-if="topicsLoading" class="text-xs text-muted" role="status">Themen werden geladen …</p>
     <UEmpty
       v-else-if="!filteredTopics.length"
       icon="i-lucide-tag"
@@ -46,10 +42,10 @@ const emit = defineEmits<{
     <ul v-else class="grid min-w-0 gap-2 sm:grid-cols-2">
       <li v-for="topic in filteredTopics" :key="topic.id">
         <div
-          class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-card px-4 py-3"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-default px-4 py-3"
         >
           <span class="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium wrap-anywhere">
-            <UIcon name="i-lucide-tag" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <UIcon name="i-lucide-tag" class="size-4 shrink-0 text-muted" aria-hidden="true" />
             <span class="truncate">{{ topic.label_de || topic.label_en }}</span>
           </span>
           <UButton
@@ -88,7 +84,7 @@ const emit = defineEmits<{
   <section class="grid min-w-0 gap-3" aria-label="Unternehmen favorisieren">
     <div class="grid gap-1">
       <h3 class="font-display text-sm font-semibold">Unternehmen hinzufügen oder entfernen</h3>
-      <p class="text-xs text-muted-foreground">
+      <p class="text-xs text-muted">
         Lieblingsunternehmen erhalten in deinen Empfehlungen eine höhere Priorität.
       </p>
     </div>
@@ -98,9 +94,7 @@ const emit = defineEmits<{
       placeholder="Unternehmen suchen …"
       maxlength="100"
     />
-    <p v-if="orgsSearching" class="text-xs text-muted-foreground" role="status">
-      Unternehmen werden aktualisiert …
-    </p>
+    <p v-if="orgsSearching" class="text-xs text-muted" role="status">Unternehmen werden aktualisiert …</p>
     <UEmpty
       v-else-if="!organisations.length"
       icon="i-lucide-building-2"
@@ -110,14 +104,10 @@ const emit = defineEmits<{
     <ul v-else class="grid min-w-0 gap-2 sm:grid-cols-2">
       <li v-for="org in organisations" :key="org.id">
         <div
-          class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-card px-4 py-3"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-default px-4 py-3"
         >
           <span class="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium wrap-anywhere">
-            <UIcon
-              name="i-lucide-building-2"
-              class="size-4 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
+            <UIcon name="i-lucide-building-2" class="size-4 shrink-0 text-muted" aria-hidden="true" />
             <span class="truncate">{{ org.label }}</span>
           </span>
           <UButton

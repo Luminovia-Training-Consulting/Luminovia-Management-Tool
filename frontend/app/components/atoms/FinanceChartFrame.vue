@@ -30,7 +30,7 @@ const emit = defineEmits<{
 
 <template>
   <figure class="space-y-2" role="group" :aria-label="label">
-    <ul v-if="series.length > 1" class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+    <ul v-if="series.length > 1" class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
       <li v-for="(entry, index) in series" :key="entry.key" class="flex items-center gap-1.5">
         <span :class="['size-2.5 rounded-sm', paletteAt(index).swatch]" aria-hidden="true" />{{ entry.label }}
       </li>
@@ -44,7 +44,7 @@ const emit = defineEmits<{
         <span
           v-for="(entry, seriesIndex) in series"
           :key="entry.key"
-          class="inline-flex items-center gap-1.5 text-muted-foreground"
+          class="inline-flex items-center gap-1.5 text-muted"
         >
           <span :class="['size-2 shrink-0 rounded-xs', paletteAt(seriesIndex).swatch]" aria-hidden="true" />
           <span>{{ entry.label }}:</span>
@@ -53,11 +53,11 @@ const emit = defineEmits<{
           }}</strong>
         </span>
       </template>
-      <span v-else class="text-muted-foreground">Wert per Mauszeiger oder Fokus anzeigen</span>
+      <span v-else class="text-muted">Wert per Mauszeiger oder Fokus anzeigen</span>
     </div>
     <div class="flex gap-2">
       <div
-        class="flex h-40 shrink-0 flex-col justify-between text-right text-[0.65rem] tabular-nums text-muted-foreground"
+        class="flex h-40 shrink-0 flex-col justify-between text-right text-[0.65rem] tabular-nums text-muted"
         aria-hidden="true"
       >
         <span v-for="tick in axis.ticks" :key="tick">{{ compactNumber(tick) }}</span>
@@ -97,7 +97,7 @@ const emit = defineEmits<{
           />
           <slot />
         </svg>
-        <div class="mt-1 flex text-[0.65rem] text-muted-foreground" aria-hidden="true">
+        <div class="mt-1 flex text-[0.65rem] text-muted" aria-hidden="true">
           <span
             v-for="(entry, index) in labels"
             :key="index + ':' + entry"

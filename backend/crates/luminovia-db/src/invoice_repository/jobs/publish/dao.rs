@@ -117,7 +117,7 @@ pub(super) async fn record_action(
             .into_table(("private", "market_write_actions"))
             .columns(["actor_id", "request_id", "payload", "result"])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(worker),
                 Expr::val(payload.to_string())
                     .cast_as("text")
@@ -157,7 +157,7 @@ pub(super) async fn save_plan(
     let cutoff = Expr::val(plan.cutoff)
         .cast_as("text")
         .cast_as("timestamptz");
-    let reviewed = Expr::from(Func::cust("auth.uid"));
+    let reviewed = crate::invoice_repository::builder::auth_uid();
     let (sql, args) = if exists {
         statement(
             Query::update()
@@ -246,7 +246,7 @@ pub(super) async fn set_plan_state(
 }
 
 pub(super) async fn lock_request(db: &mut PgConnection, request: &str) -> Result<()> {
-    let actor = Expr::from(Func::cust("auth.uid")).cast_as("text");
+    let actor = crate::invoice_repository::builder::auth_uid().cast_as("text");
     let lock_key = Expr::val("job-publication:")
         .concatenate(actor)
         .concatenate(request.to_owned());
@@ -383,7 +383,7 @@ pub(super) async fn record_request(
             .into_table(("private", "market_write_requests"))
             .columns(["actor_id", "request_id", "job_id", "input", "receipt"])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(request),
                 uuid(key),
                 Expr::val(input.to_string())

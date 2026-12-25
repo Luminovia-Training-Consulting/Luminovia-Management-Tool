@@ -179,7 +179,7 @@ async function copyPassword() {
           </UButton>
         </div>
       </label>
-      <p class="text-xs text-muted-foreground">
+      <p class="text-xs text-muted">
         Mind. 8 Zeichen mit Groß-/Kleinbuchstaben, Ziffer und Sonderzeichen. Nach der Erstellung wird
         automatisch eine Zugangs-E-Mail zum Setzen des eigenen Passworts versendet.
       </p>

@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   favouritesPayloadSchema,
   leaveJobWaitlist,
+  readJobWaitlist,
   readMyFavourites,
   readMyWaitlist,
   readRecommendedJobs,
   recommendedJobSchema,
+  setJobWaitlist,
   toggleFavourite,
   waitlistEntrySchema,
   type JobInsightsContext,
@@ -239,5 +241,44 @@ describe('job-insights cache and mutations', () => {
 
     await readMyWaitlist(ctx)
     expect(calls.filter((c) => c.name === 'my_job_waitlist')).toHaveLength(2)
+  })
+
+  it('readJobWaitlist caches per job and setJobWaitlist joins and invalidates cache', async () => {
+    const calls: RpcCall[] = []
+    const ctx = makeClient(
+      {
+        job_waitlist: {
+          job_id: JOB_ID,
+          title: 'Kubernetes Praxis',
+          joined: false,
+          available: true,
+          can_join: true,
+        },
+        set_job_waitlist: {
+          job_id: JOB_ID,
+          title: 'Kubernetes Praxis',
+          joined: true,
+          available: true,
+          can_join: false,
+        },
+      },
+      calls,
+    )
+
+    const initial = await readJobWaitlist(ctx, JOB_ID)
+    expect(initial.joined).toBe(false)
+    await readJobWaitlist(ctx, JOB_ID)
+    expect(calls.filter((c) => c.name === 'job_waitlist')).toHaveLength(1)
+    expect(calls.find((c) => c.name === 'job_waitlist')?.args).toEqual({ p_job_id: JOB_ID })
+
+    const joined = await setJobWaitlist(ctx, JOB_ID, true)
+    expect(joined.joined).toBe(true)
+    expect(calls.find((c) => c.name === 'set_job_waitlist')?.args).toEqual({
+      p_job_id: JOB_ID,
+      p_join: true,
+    })
+
+    await readJobWaitlist(ctx, JOB_ID)
+    expect(calls.filter((c) => c.name === 'job_waitlist')).toHaveLength(2)
   })
 })

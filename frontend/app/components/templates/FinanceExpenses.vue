@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
+import { useToast } from '#imports'
 import {
   endOfMonth,
   endOfQuarter,
@@ -42,6 +43,7 @@ import {
 
 const emit = defineEmits<{ editing: [value: boolean]; expanded: [value: boolean] }>()
 const props = withDefaults(defineProps<{ mode: FinanceMode; embedded?: boolean }>(), { embedded: false })
+const toast = useToast()
 const config = useRuntimeConfig().public
 const visible = ref(props.embedded)
 const isOpen = computed(() => props.embedded || visible.value)
@@ -296,6 +298,23 @@ function exportCsv() {
     (text) => saveBlob(new Blob([text], { type: 'text/csv;charset=utf-8' }), 'lecturer-expenses.csv'),
   )
 }
+function expenseDatevAccount(category: Expense['category']): string {
+  // SKR03 expense accounts against creditor 70000 (Soll expense / Haben 70000).
+  switch (category) {
+    case 'travel':
+    case 'parking':
+      return '4660'
+    case 'meals':
+      return '4664'
+    case 'accommodation':
+      return '4666'
+    case 'materials':
+      return '4980'
+    case 'other':
+      return '4900'
+  }
+}
+
 function exportDatev() {
   if (!data.value || !filtersMatchApplied.value) return
   const targets = exportTargets.value
@@ -309,10 +328,10 @@ function exportDatev() {
       documentDate: row.spent_on,
       reference: row.invoice_number ?? row.payment_reference ?? row.id.slice(0, 8),
       bookingText: `${row.title} ${row.lecturer_name}`.trim(),
-      account: '4660',
+      account: expenseDatevAccount(row.category),
       contraAccount: '70000',
     })),
-    { periodStart: form.p_from, periodEnd: form.p_through, description: 'Auslagen' },
+    { periodStart: applied.value.p_from, periodEnd: applied.value.p_through, description: 'Auslagen' },
   )
 }
 function exportJson() {
@@ -341,6 +360,7 @@ function save() {
     },
     () => {
       saved.value = 'Auslage gespeichert.'
+      toast.add({ title: 'Auslage gespeichert', color: 'success' })
       retry.value++
     },
     { invalidate: ['finance:expenses:', 'finance:'] },
@@ -412,8 +432,22 @@ function runBulkExpense(
             : action === 'correction'
               ? 'zur Korrektur angefordert'
               : 'als erstattet markiert'
-      if (succeeded > 0) saved.value = `${succeeded} Auslage(n) ${label}.`
-      if (failed.length) actionError.value = `Nicht aktualisiert: ${failed.join(', ')}.`
+      if (succeeded > 0) {
+        const message = `${succeeded} Auslage(n) ${label}.`
+        saved.value = message
+        toast.add({
+          title: 'Auslagen aktualisiert',
+          description: message,
+          color: failed.length ? 'warning' : 'success',
+        })
+      }
+      if (failed.length) {
+        const message = `Nicht aktualisiert: ${failed.join(', ')}.`
+        actionError.value = message
+        if (!succeeded) {
+          toast.add({ title: 'Aktualisierung fehlgeschlagen', description: message, color: 'error' })
+        }
+      }
       retry.value++
     },
     { invalidate: ['finance:expenses:', 'finance:'] },
@@ -544,9 +578,9 @@ function close() {
         @selection-change="selectedExportRows = $event"
       />
       <UModal
-        v-if="editor"
-        :open="true"
+        :open="!!editor"
         :title="mode === 'staff' ? 'Auslage bearbeiten' : 'Auslage einreichen'"
+        description="Beleg, Betrag und Details der Auslage erfassen oder prüfen."
         :dismissible="!busy"
         :ui="{
           content: 'max-h-[min(92dvh,56rem)] w-[min(52rem,calc(100%-2rem))] max-w-none',
@@ -556,6 +590,7 @@ function close() {
       >
         <template #body>
           <FinanceExpenseEditor
+            v-if="editor"
             v-model="editor"
             :busy="busy"
             :error="error"

@@ -98,7 +98,7 @@ function closePopover() {
       <span
         v-if="unreadCount > 0"
         aria-hidden="true"
-        class="absolute -end-1 -top-1 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-destructive px-1 text-[0.625rem] font-semibold leading-none text-destructive-foreground ring-2 ring-surface tabular-nums"
+        class="absolute -end-1 -top-1 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-error px-1 text-[0.625rem] font-semibold leading-none text-inverted ring-2 ring-surface tabular-nums"
       >
         {{ unreadCount > 99 ? '99+' : unreadCount }}
       </span>
@@ -109,7 +109,7 @@ function closePopover() {
         <div class="grid gap-2.5 bg-surface-muted/40 px-4 py-3">
           <div class="flex items-center justify-between gap-2">
             <div class="flex min-w-0 items-center gap-2">
-              <h2 class="truncate font-display text-sm font-semibold text-foreground">{{ titleText }}</h2>
+              <h2 class="truncate font-display text-sm font-semibold text-default">{{ titleText }}</h2>
               <UBadge v-if="unreadCount > 0" color="primary" variant="subtle" class="tabular-nums">
                 {{ unreadCount > 99 ? '99+' : unreadCount }}
               </UBadge>
@@ -175,14 +175,10 @@ function closePopover() {
         <USeparator />
 
         <div class="max-h-80 overflow-y-auto overscroll-contain">
-          <p
-            v-if="loading && !items.length"
-            role="status"
-            class="px-4 py-6 text-center text-xs text-muted-foreground"
-          >
+          <p v-if="loading && !items.length" role="status" class="px-4 py-6 text-center text-xs text-muted">
             {{ loadingText }}
           </p>
-          <p v-else-if="!items.length" class="px-4 py-6 text-center text-xs text-muted-foreground">
+          <p v-else-if="!items.length" class="px-4 py-6 text-center text-xs text-muted">
             {{ emptyText }}
           </p>
           <ul v-else class="divide-y divide-hairline/70">
@@ -196,29 +192,22 @@ function closePopover() {
                 :name="item.read_at ? 'i-lucide-mail-open' : 'i-lucide-mail'"
                 aria-hidden="true"
                 class="mt-0.5 size-4 shrink-0"
-                :class="item.read_at ? 'text-muted-foreground' : 'text-primary'"
+                :class="item.read_at ? 'text-muted' : 'text-primary'"
               />
               <div class="min-w-0 flex-1 space-y-1 wrap-anywhere">
                 <RouterLink
                   v-if="'href' in item && item.href"
                   :to="item.href"
-                  class="block text-sm leading-snug text-foreground hover:underline focus-visible:outline-none focus-visible:underline"
+                  class="block text-sm leading-snug text-default hover:underline focus-visible:outline-none focus-visible:underline"
                   :class="!item.read_at && 'font-semibold'"
                   @click="onItemLinkClick($event, item)"
                 >
                   {{ item.title || titleText }}
                 </RouterLink>
-                <p
-                  v-else
-                  class="text-sm leading-snug text-foreground"
-                  :class="!item.read_at && 'font-semibold'"
-                >
+                <p v-else class="text-sm leading-snug text-default" :class="!item.read_at && 'font-semibold'">
                   {{ item.title || titleText }}
                 </p>
-                <time
-                  :datetime="item.created_at"
-                  class="block text-[0.6875rem] text-muted-foreground tabular-nums"
-                >
+                <time :datetime="item.created_at" class="block text-[0.6875rem] text-muted tabular-nums">
                   {{ formatTime(item.created_at) }}
                 </time>
               </div>
@@ -230,7 +219,7 @@ function closePopover() {
                 square
                 :icon="item.read_at ? 'i-lucide-mail' : 'i-lucide-check'"
                 :ui="{ leadingIcon: item.read_at ? 'size-3.5' : 'size-3.5 text-primary' }"
-                class="size-9 min-h-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                class="size-9 min-h-9 shrink-0 rounded-full text-muted hover:text-default"
                 :disabled="busy"
                 :aria-label="
                   item.read_at
@@ -268,7 +257,7 @@ function closePopover() {
             square
             icon="i-lucide-settings-2"
             :ui="{ leadingIcon: 'size-4' }"
-            class="size-9 min-h-9 shrink-0 rounded-xl text-muted-foreground"
+            class="size-9 min-h-9 shrink-0 rounded-xl text-muted"
             to="/settings"
             :aria-label="pickText(locale, 'Benachrichtigungseinstellungen', 'Notification settings')"
             :title="pickText(locale, 'Einstellungen', 'Settings')"

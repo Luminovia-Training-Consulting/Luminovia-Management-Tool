@@ -59,6 +59,8 @@ pub(crate) fn fallback_route(path: &str) -> &'static str {
         "human-login"
     } else if path == "/functions/v1/website-enquiry"
         || path.starts_with("/functions/v1/website-enquiry/")
+        || path == "/functions/v1/website-enquiries"
+        || path.starts_with("/functions/v1/website-enquiries/")
     {
         "website-enquiry"
     } else if path == "/functions/v1/invite-lecturer"
@@ -375,6 +377,14 @@ mod tests {
         );
         assert_eq!(
             fallback_route("/functions/v1/website-enquiry"),
+            "website-enquiry"
+        );
+        assert_eq!(
+            fallback_route("/functions/v1/website-enquiries"),
+            "website-enquiry"
+        );
+        assert_eq!(
+            fallback_route("/functions/v1/website-enquiries/123"),
             "website-enquiry"
         );
         assert_eq!(

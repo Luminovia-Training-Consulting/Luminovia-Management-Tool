@@ -178,7 +178,7 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
     </template>
 
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <p class="text-sm text-muted-foreground">
+      <p class="text-sm text-muted">
         Offene Vertretungen übernehmen oder eigene bevorstehende Aufträge zur Vertretung ausschreiben.
       </p>
       <div class="flex flex-wrap items-center gap-2">
@@ -263,8 +263,8 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
               Suchen
             </UButton>
           </div>
-          <p v-if="candidatesBusy" class="text-xs text-muted-foreground">Kandidaten werden geladen …</p>
-          <p v-else-if="candidatesSearched && !candidates.length" class="text-xs text-muted-foreground">
+          <p v-if="candidatesBusy" class="text-xs text-muted">Kandidaten werden geladen …</p>
+          <p v-else-if="candidatesSearched && !candidates.length" class="text-xs text-muted">
             Keine geeigneten Lehrkräfte gefunden.
           </p>
           <div v-else-if="candidates.length" class="flex flex-wrap gap-2">
@@ -284,9 +284,7 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
               {{ person.display_name }}
             </UButton>
           </div>
-          <p class="text-xs text-muted-foreground">
-            {{ invitedUserIds.length }} von maximal 50 Personen ausgewählt
-          </p>
+          <p class="text-xs text-muted">{{ invitedUserIds.length }} von maximal 50 Personen ausgewählt</p>
         </div>
         <UCheckbox v-model="emergency" :disabled="busy" label="Als dringende Vertretung kennzeichnen" />
         <label class="grid gap-1 text-sm">
@@ -334,7 +332,7 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
             <UBadge v-if="offer.emergency" color="error" variant="soft">Dringend</UBadge>
             <UBadge color="neutral" variant="outline">{{ replacementModeLabels[offer.mode] }}</UBadge>
           </div>
-          <div v-if="offer.sessions.length" class="space-y-1 text-muted-foreground">
+          <div v-if="offer.sessions.length" class="space-y-1 text-muted">
             <p v-for="(slot, idx) in offer.sessions" :key="idx">
               {{ formatSession(offer.time_zone, slot.starts_at, slot.ends_at) }}
             </p>

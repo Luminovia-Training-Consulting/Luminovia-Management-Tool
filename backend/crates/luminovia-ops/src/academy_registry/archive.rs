@@ -36,7 +36,11 @@ fn validate(
         {
             return Err("Required customer browser files are missing.");
         }
-        if !files.keys().any(|p| p.starts_with("workbox-"))
+        let needs_workbox = files
+            .get("sw.js")
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .is_some_and(|sw| sw.contains("workbox-"));
+        if (needs_workbox && !files.keys().any(|p| p.starts_with("workbox-")))
             || !files
                 .keys()
                 .any(|p| p.starts_with("assets/") && p.ends_with(".js"))

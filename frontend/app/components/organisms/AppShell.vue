@@ -29,7 +29,6 @@ const props = withDefaults(
     hubRoutes?: readonly HubRouteEntry[]
     recentRoutes?: readonly string[]
     title: string
-    subtitle?: string
     parentLink?: { to: string; label: string } | null
     build: string | number
     brand?: string
@@ -49,8 +48,6 @@ const props = withDefaults(
     showSignOut?: boolean
     signingOut?: boolean
     authNotice?: string
-    /** Render a non-interactive chrome skeleton while initial session state resolves. */
-    booting?: boolean
     searchLive?: (term: string, signal: AbortSignal) => Promise<readonly SearchItem[]>
   }>(),
   {
@@ -70,7 +67,6 @@ const props = withDefaults(
     showSignOut: false,
     signingOut: false,
     authNotice: '',
-    booting: false,
   },
 )
 const emit = defineEmits<{
@@ -281,7 +277,7 @@ function handleOnline() {
 }
 
 function onGlobalKeydown(event: KeyboardEvent) {
-  if (props.booting || event.isComposing) return
+  if (event.isComposing) return
   if (
     !event.altKey &&
     !event.shiftKey &&
@@ -289,7 +285,14 @@ function onGlobalKeydown(event: KeyboardEvent) {
     event.key.toLowerCase() === 'k'
   ) {
     const target = event.target as HTMLElement | null
-    if (target?.isContentEditable || target?.tagName === 'TEXTAREA') return
+    if (
+      target?.isContentEditable ||
+      target?.tagName === 'TEXTAREA' ||
+      (!paletteOpen.value &&
+        (shortcutsOpen.value || props.mobileOpen || document.querySelector('[role="dialog"]')))
+    ) {
+      return
+    }
     clearChord()
     event.preventDefault()
     paletteOpen.value = !paletteOpen.value
@@ -422,9 +425,8 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
 </script>
 
 <template>
-  <div class="flex min-h-dvh overflow-x-clip bg-canvas text-foreground">
+  <div class="flex min-h-dvh overflow-x-clip bg-canvas text-default">
     <UButton
-      v-if="!booting"
       href="#main-content"
       color="primary"
       variant="solid"
@@ -438,7 +440,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       :aria-label="pickText(locale, 'Seitenleiste', 'Sidebar')"
       :class="
         cn(
-          'portal-shell-chrome dark sidebar-surface sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-hairline/60 text-foreground motion-safe:transition-[width] duration-200 lg:flex',
+          'portal-shell-chrome dark sidebar-surface sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-hairline/60 text-default motion-safe:transition-[width] duration-200 lg:flex',
           collapsed ? 'w-20' : 'w-66',
         )
       "
@@ -467,7 +469,6 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           >{{ brand }}</span
         >
         <UButton
-          v-if="!booting"
           type="button"
           color="neutral"
           variant="ghost"
@@ -475,7 +476,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           square
           :icon="collapsed ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close'"
           :ui="{ leadingIcon: 'size-5' }"
-          class="size-11 shrink-0 rounded-xl text-muted-foreground"
+          class="size-11 shrink-0 rounded-xl text-muted"
           :title="
             collapsed
               ? pickText(locale, 'Navigation ausklappen ([ / Strg+B)', 'Expand navigation ([ / Ctrl+B)')
@@ -492,21 +493,10 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           @click="toggleSidebar"
         />
       </div>
-      <div v-if="booting" class="flex-1 space-y-3 px-3 py-4" aria-hidden="true">
-        <div
-          v-for="group in 3"
-          :key="group"
-          class="space-y-2 rounded-2xl border border-hairline/40 bg-surface/25 p-2.5"
-        >
-          <USkeleton v-if="!collapsed" class="h-3 w-24 bg-white/10" />
-          <USkeleton v-for="row in 3" :key="row" :class="cn('h-8 bg-white/10', collapsed && 'w-full')" />
-        </div>
-      </div>
-      <ShellNavigation v-else v-bind="navigation" :collapsed="collapsed" rail @follow="onFollow($event)" />
+      <ShellNavigation v-bind="navigation" :collapsed="collapsed" rail @follow="onFollow($event)" />
     </aside>
 
     <USlideover
-      v-if="!booting"
       :open="mobileOpen"
       :title="brand"
       :description="pickText(locale, 'Hauptnavigation', 'Main navigation')"
@@ -534,7 +524,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             color="neutral"
             variant="outline"
             icon="i-lucide-search"
-            class="w-full justify-start gap-2.5 rounded-full text-muted-foreground hover:text-foreground"
+            class="w-full justify-start gap-2.5 rounded-full text-muted hover:text-default"
             :aria-label="pickText(locale, 'Schnellsuche öffnen', 'Open quick search')"
             @click="openPaletteFromDrawer"
           >
@@ -549,18 +539,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       <header
         class="portal-shell-chrome sticky top-0 z-30 border-b border-hairline bg-surface/90 px-3 pt-[env(safe-area-inset-top)] shadow-2xs backdrop-blur-md sm:px-5 lg:px-6"
       >
-        <div v-if="booting" class="flex min-h-16 items-center justify-between gap-3 py-2" aria-hidden="true">
-          <div class="flex min-w-0 items-center gap-3">
-            <USkeleton class="size-10 shrink-0 rounded-xl" />
-            <USkeleton class="h-5 w-36 rounded-lg" />
-          </div>
-          <div class="flex shrink-0 items-center gap-2">
-            <USkeleton class="hidden h-10 w-56 rounded-full sm:block lg:w-72" />
-            <USkeleton class="size-10 rounded-xl" />
-            <USkeleton class="size-10 rounded-full" />
-          </div>
-        </div>
-        <div v-else class="flex min-h-16 flex-wrap items-center gap-1.5 py-2 sm:flex-nowrap sm:gap-3">
+        <div class="flex min-h-16 flex-wrap items-center gap-1.5 py-2 sm:flex-nowrap sm:gap-3">
           <UButton
             :to="homeTo"
             color="neutral"
@@ -569,7 +548,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             square
             icon="i-lucide-house"
             :ui="{ leadingIcon: 'size-5' }"
-            class="size-11 shrink-0 rounded-xl bg-transparent text-foreground"
+            class="size-11 shrink-0 rounded-xl bg-transparent text-default"
             :aria-label="pickText(locale, 'Startseite', 'Home')"
             :title="pickText(locale, 'Startseite', 'Home')"
           />
@@ -577,7 +556,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             <RouterLink
               v-if="parentLink"
               :to="parentLink.to"
-              class="inline-flex max-w-full items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:underline"
+              class="inline-flex max-w-full items-center gap-0.5 text-xs font-medium text-muted transition-colors hover:text-default focus-visible:outline-none focus-visible:underline"
             >
               <UIcon name="i-lucide-chevron-left" class="size-3.5 shrink-0" aria-hidden="true" />
               <span class="truncate">{{ parentLink.label }}</span>
@@ -588,9 +567,6 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             >
               {{ title }}
             </h1>
-            <p v-if="subtitle" class="mt-0.5 truncate text-sm text-muted-foreground max-lg:sr-only">
-              {{ subtitle }}
-            </p>
           </div>
           <HeaderSearch
             v-if="search"
@@ -613,7 +589,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             variant="outline"
             size="sm"
             icon="i-lucide-search"
-            class="hidden h-10 min-h-10 shrink-0 gap-2 rounded-full text-muted-foreground hover:text-foreground sm:inline-flex"
+            class="hidden h-10 min-h-10 shrink-0 gap-2 rounded-full text-muted hover:text-default sm:inline-flex"
             :aria-label="pickText(locale, 'Schnellsuche öffnen', 'Open quick search')"
             aria-keyshortcuts="Control+K Meta+K"
             :title="pickText(locale, 'Schnellsuche (Strg+K / ⌘K)', 'Quick search (Ctrl+K / ⌘K)')"
@@ -621,7 +597,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           >
             <span>{{ pickText(locale, 'Schnellsuche', 'Quick search') }}</span>
             <kbd
-              class="hidden rounded border border-hairline bg-surface-muted px-1.5 py-0.5 font-sans text-[0.65rem] font-medium text-muted-foreground md:inline"
+              class="hidden rounded border border-hairline bg-surface-muted px-1.5 py-0.5 font-sans text-[0.65rem] font-medium text-muted md:inline"
             >
               ⌘K
             </kbd>
@@ -633,7 +609,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             size="sm"
             square
             icon="i-lucide-keyboard"
-            class="hidden size-9 min-h-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground lg:inline-flex"
+            class="hidden size-9 min-h-9 shrink-0 rounded-full text-muted hover:text-default lg:inline-flex"
             :aria-label="pickText(locale, 'Tastaturkürzel anzeigen', 'Show keyboard shortcuts')"
             aria-keyshortcuts="?"
             :title="pickText(locale, 'Tastaturkürzel (?)', 'Keyboard shortcuts (?)')"
@@ -657,7 +633,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             square
             icon="i-lucide-menu"
             :ui="{ leadingIcon: 'size-6' }"
-            class="size-11 shrink-0 rounded-xl text-foreground lg:hidden"
+            class="size-11 shrink-0 rounded-xl text-default lg:hidden"
             :aria-label="pickText(locale, 'Navigation öffnen', 'Open navigation')"
             aria-haspopup="dialog"
             :aria-expanded="mobileOpen"
@@ -666,41 +642,50 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
         </div>
       </header>
 
-      <div
-        v-if="!booting && (!isOnline || reconnected || authNotice)"
-        class="portal-shell-chrome sticky top-16 z-20 space-y-2 border-b border-hairline bg-canvas/95 px-3 py-2 backdrop-blur-sm sm:px-5 lg:px-6"
-      >
+      <Transition name="portal-banner">
         <div
-          v-if="!isOnline"
-          role="status"
-          class="flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs font-medium text-foreground"
+          v-if="!isOnline || reconnected || authNotice"
+          class="portal-shell-chrome sticky top-16 z-20 space-y-2 border-b border-hairline bg-canvas/95 px-3 py-2 backdrop-blur-sm sm:px-5 lg:px-6"
         >
-          <UIcon name="i-lucide-wifi-off" class="size-4 shrink-0 text-warning" aria-hidden="true" />
-          <span>{{
-            pickText(
-              locale,
-              'Keine Internetverbindung – gespeicherte Inhalte bleiben sichtbar.',
-              'No internet connection – cached content remains visible.',
-            )
-          }}</span>
+          <Transition name="portal-banner" mode="out-in">
+            <div
+              v-if="!isOnline"
+              key="offline"
+              role="status"
+              class="flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs font-medium text-default"
+            >
+              <UIcon name="i-lucide-wifi-off" class="size-4 shrink-0 text-warning" aria-hidden="true" />
+              <span>{{
+                pickText(
+                  locale,
+                  'Keine Internetverbindung – gespeicherte Inhalte bleiben sichtbar.',
+                  'No internet connection – cached content remains visible.',
+                )
+              }}</span>
+            </div>
+            <div
+              v-else-if="reconnected"
+              key="reconnected"
+              role="status"
+              class="flex items-center gap-2 rounded-xl border border-success/40 bg-success/10 px-3 py-2 text-xs font-medium text-default"
+            >
+              <UIcon name="i-lucide-wifi" class="size-4 shrink-0 text-success" aria-hidden="true" />
+              <span>{{ pickText(locale, 'Verbindung wiederhergestellt.', 'Connection restored.') }}</span>
+            </div>
+          </Transition>
+          <Transition name="portal-banner">
+            <UAlert
+              v-if="authNotice"
+              key="auth-notice"
+              color="warning"
+              variant="soft"
+              role="status"
+              :description="authNotice"
+              class="py-2 text-xs"
+            />
+          </Transition>
         </div>
-        <div
-          v-else-if="reconnected"
-          role="status"
-          class="flex items-center gap-2 rounded-xl border border-success/40 bg-success/10 px-3 py-2 text-xs font-medium text-foreground"
-        >
-          <UIcon name="i-lucide-wifi" class="size-4 shrink-0 text-success" aria-hidden="true" />
-          <span>{{ pickText(locale, 'Verbindung wiederhergestellt.', 'Connection restored.') }}</span>
-        </div>
-        <UAlert
-          v-if="authNotice"
-          color="warning"
-          variant="soft"
-          role="status"
-          :description="authNotice"
-          class="py-2 text-xs"
-        />
-      </div>
+      </Transition>
 
       <div
         class="mx-auto flex w-full max-w-[100rem] items-start gap-6 p-4 pb-0 sm:p-6 sm:pb-0 lg:p-8 lg:pb-0"
@@ -718,7 +703,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
     </div>
 
     <nav
-      v-if="!booting && mobileBottomItems.length"
+      v-if="mobileBottomItems.length"
       :aria-label="pickText(locale, 'Schnellnavigation', 'Quick navigation')"
       class="portal-shell-chrome fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-surface/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
     >
@@ -730,7 +715,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             :class="
               cn(
                 'flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[0.6875rem] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                item.active ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
+                item.active ? 'text-primary' : 'text-muted hover:text-default',
               )
             "
             @click="onFollow(item.to)"
@@ -743,7 +728,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
     </nav>
 
     <CommandPalette
-      v-if="!booting && (paletteLoaded || paletteOpen)"
+      v-if="paletteLoaded || paletteOpen"
       v-model:open="paletteOpen"
       :groups="groups"
       :hub-routes="hubRoutes"
@@ -762,7 +747,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       @show-shortcuts="openShortcutsFromPalette"
     />
     <ShortcutsDialog
-      v-if="!booting && shortcutsLoaded"
+      v-if="shortcutsLoaded"
       v-model:open="shortcutsOpen"
       :chord-targets="chordTargets"
       :locale="locale"

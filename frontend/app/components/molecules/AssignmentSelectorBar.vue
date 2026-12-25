@@ -33,8 +33,7 @@ function onChoose(value: unknown) {
 
 <template>
   <div class="flex flex-wrap items-end gap-2">
-    <label v-if="assignments.length" class="grid min-w-0 flex-1 gap-1">
-      Aufgabe auswählen
+    <UFormField v-if="assignments.length" label="Aufgabe auswählen" class="min-w-0 flex-1">
       <USelect
         :model-value="toSelectValue(creating ? '' : selected)"
         :items="assignmentItems"
@@ -44,13 +43,13 @@ function onChoose(value: unknown) {
         class="w-full"
         @update:model-value="onChoose"
       />
-    </label>
+    </UFormField>
     <UButton v-if="canManage" color="neutral" variant="soft" :disabled="disabled" @click="$emit('create')"
       >Neue Aufgabe</UButton
     >
   </div>
 
-  <p v-if="!assignments.length && !creating" class="text-muted-foreground">
+  <p v-if="!assignments.length && !creating" class="text-muted">
     Es sind keine Aufgaben verfügbar.
     {{ canManage ? 'Mit „Neue Aufgabe“ legst du die erste Aufgabe an.' : '' }}
     <NuxtLink to="/help" class="font-medium text-primary underline underline-offset-4"

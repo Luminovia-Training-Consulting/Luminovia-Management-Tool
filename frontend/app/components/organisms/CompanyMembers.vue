@@ -276,12 +276,12 @@ function metaFor(id: string) {
             </template>
           </UBadge>
         </div>
-        <p v-if="metaFor(member.id)?.email" class="text-xs text-muted-foreground wrap-anywhere">
+        <p v-if="metaFor(member.id)?.email" class="text-xs text-muted wrap-anywhere">
           {{ metaFor(member.id)!.email }}
         </p>
         <p
           v-if="metaFor(member.id) && metaFor(member.id)!.last_sign_in_at !== undefined"
-          class="text-xs text-muted-foreground tabular-nums"
+          class="text-xs text-muted tabular-nums"
         >
           {{
             metaFor(member.id)!.last_sign_in_at
@@ -289,7 +289,7 @@ function metaFor(id: string) {
               : 'Noch nicht angemeldet'
           }}
         </p>
-        <p v-if="states[member.id]" role="status" class="text-xs text-muted-foreground">
+        <p v-if="states[member.id]" role="status" class="text-xs text-muted">
           {{ labels[states[member.id]!] }}
         </p>
         <UButton
@@ -352,9 +352,7 @@ function metaFor(id: string) {
     </ul>
     <AsyncState v-if="loading" state="loading" />
     <AsyncState v-else-if="failure" :state="failure" @retry="$emit('load')" />
-    <p v-else-if="!rows.length" class="text-sm text-muted-foreground">
-      Keine Mitarbeitendenkonten verknüpft.
-    </p>
+    <p v-else-if="!rows.length" class="text-sm text-muted">Keine Mitarbeitendenkonten verknüpft.</p>
     <InfiniteSentinel v-else-if="more && !busy" @visible="$emit('load')" />
     <UModal
       :open="!!pendingUnlink"

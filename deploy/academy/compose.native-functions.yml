@@ -1,0 +1,66 @@
+# Apply after compose.override.yml (and compose.native-mail.yml when native
+# mail is active) on a dedicated, provisioned Academy host.
+# Runs the native Rust luminovia-api listener inside api-ingress's network
+# namespace (keeping LUMINOVIA_API_BIND loopback-only on 127.0.0.1:18765) and
+# mounts the host-provisioned read-only Unix socket directories for the
+# least-privilege luminovia-worker HTTP families (entry, files, platform,
+# launch, integration, invite-http). Service-role keys never enter api-ingress
+# or academy-api. Do not name a service "functions" in the native profile.
+x-native-image: &native-image gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+services:
+  academy-api:
+    image: *native-image
+    restart: unless-stopped
+    # Credential files and private env are provisioned for this container UID.
+    user: "10001:10001"
+    entrypoint: ["/app/luminovia-api"]
+    network_mode: "service:api-ingress"
+    read_only: true
+    depends_on:
+      api-ingress:
+        condition: service_started
+      api-gw:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+    env_file:
+      - ${ACADEMY_FUNCTIONS_ENV_FILE:?Set the private academy-api environment file}
+    environment:
+      LUMINOVIA_API_BIND: "127.0.0.1:18765"
+      LUMINOVIA_FINANCE_SUPABASE_URL: ${SUPABASE_PUBLIC_URL:?Set SUPABASE_PUBLIC_URL}
+      LUMINOVIA_FINANCE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?Set SUPABASE_PUBLISHABLE_KEY}
+      LUMINOVIA_PORTAL_ORIGIN: ${PORTAL_APP_ORIGIN:?Set PORTAL_APP_ORIGIN}
+      LUMINOVIA_PORTAL_INSTALLATION_ID: ${ACADEMY_INSTALLATION_ID:?Set ACADEMY_INSTALLATION_ID}
+      LUMINOVIA_MAIL_ADMIN_INVITES: ${PORTAL_INVITES_ENABLED:-false}
+      LUMINOVIA_MAIL_CONTROL_TOKEN_FILE: /run/luminovia-mail-key/control.token
+    volumes:
+      - type: bind
+        source: ${ACADEMY_FUNCTIONS_BINARY_DIR:?Set the verified executable directory}/luminovia-api
+        target: /app/luminovia-api
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${ACADEMY_FUNCTIONS_CREDENTIAL_DIR:?Set the private functions credentials directory}/control.token
+        target: /run/luminovia-mail-key/control.token
+        read_only: true
+        bind: { create_host_path: false }
+    mem_limit: 512m
+    pids_limit: 128
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+  api-ingress:
+    # Merged with compose.override.yml so /etc/envoy/academy-ingress.yml stays
+    # mounted read-only. Each worker directory contains only its http.sock.
+    volumes:
+      - type: bind
+        source: ${ACADEMY_EDGE_SOCKET_DIR:?Set the dedicated edge worker socket directory}
+        target: /run/luminovia-edge
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${ACADEMY_INVITE_SOCKET_DIR:?Set the dedicated invite HTTP socket directory}
+        target: /run/luminovia-invite-http
+        read_only: true
+        bind: { create_host_path: false }

@@ -78,14 +78,13 @@ pub(super) async fn update(db: &mut PgConnection, input: UpdateArgs<'_>) -> Resu
 
 fn certificate_statement(run: &str, snapshot: &str, brand: Option<&str>) -> sea_query::WithQuery {
     use crate::invoice_repository::activity_dao::{business, business_write};
-    use sea_query::Func;
 
     let write = Query::insert()
         .into_table(("private", "ws_edit_cert"))
         .columns(["run_id", "user_id", "snapshot", "academy_pdf_brand"])
         .values_panic([
             uuid(run),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::val(snapshot.to_owned())
                 .cast_as("text")
                 .cast_as("jsonb"),
@@ -144,16 +143,15 @@ pub fn certificate_activity_hooks() -> &'static [ActivityHook] {
 }
 
 fn report_statement(session: &str) -> sea_query::InsertStatement {
-    use sea_query::Func;
     let previous = Query::select()
         .column("user_id")
         .from(("private", "ws_edit_attendance"))
         .and_where(Expr::col("session_id").eq(uuid(session)))
-        .and_where(Expr::col("user_id").eq(Func::cust("auth.uid")))
+        .and_where(Expr::col("user_id").eq(crate::invoice_repository::builder::auth_uid()))
         .take();
     let row = Query::select()
         .expr(uuid(session))
-        .expr(Func::cust("auth.uid"))
+        .expr(crate::invoice_repository::builder::auth_uid())
         .expr(Expr::Constant("reported".into()))
         .and_where(Expr::exists(previous).not())
         .take();
@@ -184,7 +182,7 @@ fn revoke_statement(target: &str, reason: &str, at: String) -> sea_query::WithQu
             "revoked_at",
             Expr::val(at).cast_as("text").cast_as("timestamptz"),
         )
-        .value("revoked_by", sea_query::Func::cust("auth.uid"))
+        .value("revoked_by", crate::invoice_repository::builder::auth_uid())
         .value("revocation_reason", reason.to_owned())
         .and_where(Expr::col("id").eq(uuid(target)))
         .and_where(Expr::col("revoked_at").is_null())

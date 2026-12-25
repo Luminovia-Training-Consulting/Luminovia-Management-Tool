@@ -25,6 +25,7 @@ import {
 import { courseTime } from '~/lib/course-library'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
+import { globalEventCalendarFile } from '../../../shared/calendar/ical'
 const props = defineProps<{ day: string; from: Date; to: Date; zone: string }>()
 const emit = defineEmits<{ changed: [] }>()
 const portal = usePortal()
@@ -157,18 +158,17 @@ function selectAllVisible() {
 function clearSelection() {
   selectedIds.value = []
 }
-function escapeIcs(valueText: string): string {
-  return valueText
-    .replaceAll('\\', '\\\\')
-    .replaceAll(';', '\\;')
-    .replaceAll(',', '\\,')
-    .replace(/\r?\n/g, '\\n')
-}
-function toIcsStamp(iso: string): string {
-  return new Date(iso)
-    .toISOString()
-    .replace(/[-:]/g, '')
-    .replace(/\.\d{3}Z$/, 'Z')
+function mergeGlobalIcs(events: readonly GlobalEvent[], name: string): string {
+  const serialized = events.map((event) => globalEventCalendarFile(event, name))
+  const first = serialized[0]!
+  if (serialized.length === 1) return first
+  const endMarker = 'END:VCALENDAR\r\n'
+  const extra = serialized.slice(1).map((ics) => {
+    const startIdx = ics.indexOf('BEGIN:VEVENT\r\n')
+    const endIdx = ics.lastIndexOf(endMarker)
+    return startIdx >= 0 && endIdx > startIdx ? ics.slice(startIdx, endIdx) : ''
+  })
+  return first.slice(0, first.lastIndexOf(endMarker)) + extra.join('') + endMarker
 }
 function exportEventsCsv(onlySelected = false) {
   const list = onlySelected ? selectedRows.value : filteredItems.value
@@ -187,27 +187,15 @@ function exportEventsCsv(onlySelected = false) {
   )
 }
 function exportEventsIcs(onlySelected = false) {
-  const list = onlySelected ? selectedRows.value : filteredItems.value
-  if (!list.length) return
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Luminovia//Portal Events//DE',
-    ...list.flatMap((row) => [
-      'BEGIN:VEVENT',
-      `UID:${row.id}@luminovia`,
-      `DTSTAMP:${toIcsStamp(new Date().toISOString())}`,
-      `DTSTART:${toIcsStamp(row.starts_at)}`,
-      `DTEND:${toIcsStamp(row.ends_at)}`,
-      `SUMMARY:${escapeIcs(row.title)}`,
-      ...(row.description ? [`DESCRIPTION:${escapeIcs(row.description)}`] : []),
-      ...(row.link_url ? [`URL:${escapeIcs(row.link_url)}`] : []),
-      'END:VEVENT',
-    ]),
-    'END:VCALENDAR',
-  ]
+  const list = (onlySelected ? selectedRows.value : filteredItems.value).filter(
+    (row) => row.published && row.archived_at === null && Date.parse(row.ends_at) > Date.parse(row.starts_at),
+  )
+  if (!list.length) {
+    notice.value = 'Nur veröffentlichte, nicht archivierte Veranstaltungen können als ICS exportiert werden.'
+    return
+  }
   saveBlob(
-    new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' }),
+    new Blob([mergeGlobalIcs(list, 'Veranstaltungen')], { type: 'text/calendar;charset=utf-8' }),
     onlySelected ? 'luminovia-veranstaltungen-auswahl.ics' : 'luminovia-veranstaltungen.ics',
   )
 }
@@ -403,9 +391,7 @@ function replay() {
           role="region"
           aria-label="Sammelaktionen für Veranstaltungen"
         >
-          <span class="font-medium text-muted-foreground tabular-nums"
-            >{{ selectedIds.length }} ausgewählt</span
-          >
+          <span class="font-medium text-muted tabular-nums">{{ selectedIds.length }} ausgewählt</span>
           <UButton
             type="button"
             size="sm"
@@ -514,7 +500,7 @@ function replay() {
               {{ row.archived_at ? 'Archiviert' : row.published ? 'Veröffentlicht' : 'Entwurf' }}
             </UBadge>
           </div>
-          <p class="tabular-nums text-muted-foreground">
+          <p class="tabular-nums text-muted">
             {{ courseTime(row.starts_at, row.time_zone) }} · {{ row.time_zone }}
           </p>
           <div class="flex flex-wrap gap-2">
@@ -601,7 +587,6 @@ function replay() {
       </template>
     </fieldset>
     <UModal
-      v-if="confirmBulkAction"
       :open="!!confirmBulkAction"
       :dismissible="!busy"
       :close="!busy"
@@ -626,7 +611,7 @@ function replay() {
             <li v-for="row in confirmBulkTargets.slice(0, 8)" :key="row.id" class="truncate">
               {{ row.title }}
             </li>
-            <li v-if="confirmBulkTargets.length > 8" class="text-muted-foreground">
+            <li v-if="confirmBulkTargets.length > 8" class="text-muted">
               + {{ confirmBulkTargets.length - 8 }} weitere
             </li>
           </ul>

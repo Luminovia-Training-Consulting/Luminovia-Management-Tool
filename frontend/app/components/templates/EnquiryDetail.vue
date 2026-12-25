@@ -257,14 +257,14 @@ async function submit() {
             :class="[
               'rounded-full',
               action === 'convert' &&
-                'bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110',
+                'btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110',
             ]"
             :disabled="busy"
             @click="open(item, action)"
             >{{ choices[action] }}</UButton
           >
           <div class="mt-2 grid gap-1.5 border-t border-hairline/70 pt-3">
-            <span class="text-xs font-medium text-muted-foreground">Notiz-Vorlagen</span>
+            <span class="text-xs font-medium text-muted">Notiz-Vorlagen</span>
             <div class="flex flex-wrap gap-1.5">
               <UButton
                 v-for="preset in cannedNotes"

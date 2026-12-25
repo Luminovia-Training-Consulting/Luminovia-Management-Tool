@@ -209,7 +209,7 @@ onBeforeUnmount(() => {
         'flex min-w-0 flex-col rounded-2xl border border-t-4 border-hairline/80 bg-surface-muted/40 p-3 transition-colors xl:max-h-[calc(100dvh-16rem)]',
         accent.top,
         target && 'ring-2 ring-ring/50',
-        isDraggedOver && 'bg-accent/20 ring-2 ring-ring',
+        isDraggedOver && 'bg-accented/20 ring-2 ring-ring',
       )
     "
   >
@@ -229,7 +229,7 @@ onBeforeUnmount(() => {
         color="neutral"
         variant="ghost"
         size="xs"
-        class="h-7 min-h-7 rounded-full px-2.5 text-xs font-medium"
+        class="min-h-11 rounded-full px-2.5 text-xs font-medium lg:h-7 lg:min-h-7"
         label="Spalte wählen"
         :disabled="busy"
         @click="emit('selectColumn', status)"
@@ -267,14 +267,14 @@ onBeforeUnmount(() => {
                   v-if="mutable(card)"
                   :ref="(el) => setHandleEl(card.id, el)"
                   aria-hidden="true"
-                  class="shrink-0 cursor-grab text-muted-foreground active:cursor-grabbing"
+                  class="shrink-0 cursor-grab text-muted active:cursor-grabbing"
                 >
                   <UIcon name="i-lucide-grip-vertical" class="size-5" aria-hidden="true" />
                 </span>
                 <UIcon
                   v-else
                   name="i-lucide-lock-keyhole"
-                  class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                  class="mt-0.5 size-4 shrink-0 text-muted"
                   role="img"
                   aria-label="Status gesperrt"
                 />
@@ -285,10 +285,10 @@ onBeforeUnmount(() => {
                 >
               </template>
             </div>
-            <p class="text-xs text-muted-foreground tabular-nums">
+            <p class="text-xs text-muted tabular-nums">
               {{ card.confirmed_count }} von {{ card.capacity }} Plätzen belegt
             </p>
-            <p v-if="assignedNames(card).length" class="text-xs text-muted-foreground wrap-anywhere">
+            <p v-if="assignedNames(card).length" class="text-xs text-muted wrap-anywhere">
               Lehrkräfte: {{ assignedNames(card).join(', ') }}
             </p>
             <div v-if="!bulkMode" class="grid gap-2">
@@ -311,7 +311,7 @@ onBeforeUnmount(() => {
                   variant="ghost"
                   size="xs"
                   icon="i-lucide-pencil"
-                  class="h-7 min-h-7 rounded-full px-2 text-xs"
+                  class="min-h-11 rounded-full px-2 text-xs lg:h-7 lg:min-h-7"
                   label="Bearbeiten"
                   :disabled="busy"
                   :aria-label="`Auftrag bearbeiten: ${card.title}`"
@@ -323,7 +323,7 @@ onBeforeUnmount(() => {
                   variant="ghost"
                   size="xs"
                   icon="i-lucide-copy"
-                  class="h-7 min-h-7 rounded-full px-2 text-xs"
+                  class="min-h-11 rounded-full px-2 text-xs lg:h-7 lg:min-h-7"
                   label="Duplizieren"
                   :disabled="busy"
                   :aria-label="`Auftrag duplizieren: ${card.title}`"
@@ -336,7 +336,7 @@ onBeforeUnmount(() => {
                   variant="ghost"
                   size="xs"
                   icon="i-lucide-trash-2"
-                  class="h-7 min-h-7 rounded-full px-2 text-xs"
+                  class="min-h-11 rounded-full px-2 text-xs lg:h-7 lg:min-h-7"
                   label="Löschen"
                   :disabled="busy"
                   :aria-label="`Auftrag endgültig löschen: ${card.title}`"
@@ -348,7 +348,7 @@ onBeforeUnmount(() => {
         </li>
       </ul>
       <InfiniteSentinel v-if="cards.length > limit" @visible="limit += 24" />
-      <p v-if="!cards.length" class="text-sm text-muted-foreground">Keine Aufträge</p>
+      <p v-if="!cards.length" class="text-sm text-muted">Keine Aufträge</p>
     </div>
   </section>
 </template>

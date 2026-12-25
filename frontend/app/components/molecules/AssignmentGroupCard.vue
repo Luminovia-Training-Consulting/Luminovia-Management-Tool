@@ -18,17 +18,13 @@ defineEmits<{
 <template>
   <article class="grid gap-2 rounded-lg border p-3">
     <strong>{{ group.title }}</strong>
-    <p class="text-muted-foreground">
+    <p class="text-muted">
       {{ memberNames }}
     </p>
-    <p v-if="group.due_at" class="text-xs text-muted-foreground">
-      Teamfrist: {{ courseTime(group.due_at, zone) }}
-    </p>
-    <p v-if="group.max_attempts != null" class="text-xs text-muted-foreground">
-      Versuche: {{ group.max_attempts }}
-    </p>
-    <p v-if="group.rubric" class="text-xs text-muted-foreground">Eigenes Bewertungsraster hinterlegt.</p>
-    <p v-if="group.locked" class="text-xs text-muted-foreground">
+    <p v-if="group.due_at" class="text-xs text-muted">Teamfrist: {{ courseTime(group.due_at, zone) }}</p>
+    <p v-if="group.max_attempts != null" class="text-xs text-muted">Versuche: {{ group.max_attempts }}</p>
+    <p v-if="group.rubric" class="text-xs text-muted">Eigenes Bewertungsraster hinterlegt.</p>
+    <p v-if="group.locked" class="text-xs text-muted">
       Mitglieder sind nach der ersten Abgabe gesperrt. Titel, Frist, Versuche und Bewertungsraster bleiben
       anpassbar.
     </p>

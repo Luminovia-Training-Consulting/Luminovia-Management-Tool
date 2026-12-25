@@ -35,7 +35,7 @@ fn reply(
 }
 
 fn error(status: u16, code: &str) -> Response {
-    let mut response = reply(status, json!({"error":code}), Some("application/json"), &[]);
+    let mut response = super::lti_http::problem(status, code);
     if status == 401 {
         response
             .headers_mut()
@@ -82,12 +82,11 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
             (None, true) => "GET, PUT, DELETE",
             _ => "GET, POST",
         };
-        return reply(
-            405,
-            json!({"error":"method_not_allowed"}),
-            Some("application/json"),
-            &[("Allow", allow.to_owned())],
-        );
+        let mut response = super::lti_http::problem(405, "method_not_allowed");
+        if let Ok(value) = HeaderValue::from_str(allow) {
+            response.headers_mut().insert(header::ALLOW, value);
+        }
+        return response;
     };
     let Some(token) = super::lti_http::token(request.headers()).map(str::to_owned) else {
         return error(401, "invalid_token");

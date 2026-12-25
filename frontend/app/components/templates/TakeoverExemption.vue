@@ -177,7 +177,7 @@ watch(
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2">
         <UIcon name="i-lucide-shield-check" class="size-4 shrink-0 text-primary" aria-hidden="true" />
-        <h3 class="font-display font-semibold text-foreground">{{ copy.heading }}</h3>
+        <h3 class="font-display font-semibold text-default">{{ copy.heading }}</h3>
       </div>
       <UBadge
         v-if="current !== undefined"
@@ -188,15 +188,11 @@ watch(
       </UBadge>
     </div>
 
-    <p class="leading-relaxed text-muted-foreground">
+    <p class="leading-relaxed text-muted">
       {{ copy.explanation }}
     </p>
 
-    <div
-      v-if="loading && current === undefined"
-      class="flex items-center gap-2 text-muted-foreground"
-      role="status"
-    >
+    <div v-if="loading && current === undefined" class="flex items-center gap-2 text-muted" role="status">
       <UIcon name="i-lucide-loader-circle" class="size-4 shrink-0 animate-spin" aria-hidden="true" />
       <span>Status wird geladen…</span>
     </div>
@@ -204,13 +200,13 @@ watch(
     <div v-else-if="current !== undefined" class="flex flex-wrap items-center gap-2">
       <UCheckbox :model-value="current" :disabled="busy" @update:model-value="toggle($event === true)">
         <template #label>
-          <span class="font-medium text-foreground">{{ copy.checkboxLabel }}</span>
+          <span class="font-medium text-default">{{ copy.checkboxLabel }}</span>
         </template>
       </UCheckbox>
       <UIcon
         v-if="busy"
         name="i-lucide-loader-circle"
-        class="size-4 shrink-0 animate-spin text-muted-foreground"
+        class="size-4 shrink-0 animate-spin text-muted"
         aria-hidden="true"
       />
     </div>
@@ -237,7 +233,7 @@ watch(
           color="neutral"
           variant="outline"
           size="sm"
-          class="rounded-full text-foreground"
+          class="rounded-full text-default"
           :disabled="busy || loading"
           @click="load()"
         >

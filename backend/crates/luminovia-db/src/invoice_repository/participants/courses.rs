@@ -6,13 +6,20 @@ fn default_size() -> i32 {
     30
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CompanyParticipantOverviewInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Overview {
+pub(crate) struct Overview {
     p_organisation_id: String,
     p_user_id: String,
     #[serde(default = "default_size")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i32>", optional))]
     p_limit: i32,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i32>", optional))]
     p_offset: i32,
 }
 #[derive(Deserialize)]

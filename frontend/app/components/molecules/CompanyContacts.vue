@@ -5,6 +5,8 @@ import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PortalToggleGroup, { type ToggleGroupChoice } from '~/components/atoms/PortalToggleGroup.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import CompanyContactArchiveModal from '~/components/molecules/CompanyContactArchiveModal.vue'
+import { useSelection } from '~/composables/useSelection'
 import type { CompanyContact } from '~/lib/company-directory'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
@@ -21,7 +23,7 @@ const props = defineProps<{
   canSetDefault?: boolean
   defaultBusy?: boolean
 }>()
-defineEmits<{
+const emit = defineEmits<{
   load: []
   edit: [contact: CompanyContact | null]
   remove: [contact: CompanyContact]
@@ -32,7 +34,9 @@ defineEmits<{
 
 const search = ref('')
 const statusFilter = ref<'active' | 'archived' | 'all'>('all')
-const selectedIds = shallowRef<string[]>([])
+const selection = useSelection()
+const archiveConfirmTargets = shallowRef<CompanyContact[]>([])
+const shiftPressed = ref(false)
 const copiedKey = ref('')
 let copyTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => clearTimeout(copyTimer))
@@ -58,15 +62,16 @@ const filteredRows = computed(() => {
     )
   })
 })
+const filteredIds = computed(() => filteredRows.value.map((row) => row.id))
 
 watch([search, statusFilter, () => props.rows], () => {
-  const allowed = new Set(filteredRows.value.map((row) => row.id))
-  const pruned = selectedIds.value.filter((id) => allowed.has(id))
-  if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
+  const allowed = new Set(filteredIds.value)
+  const pruned = selection.selected.value.filter((id) => allowed.has(id))
+  if (pruned.length !== selection.count.value) selection.setAll(pruned)
 })
 
 const selectedRows = computed(() => {
-  const idSet = new Set(selectedIds.value)
+  const idSet = selection.selectedSet.value
   return filteredRows.value.filter((row) => idSet.has(row.id))
 })
 const selectedActiveRows = computed(() => selectedRows.value.filter((row) => !row.archived_at))
@@ -77,19 +82,33 @@ function onStatusChange(value: unknown) {
 }
 
 function toggleSelect(id: string, checked: boolean) {
-  if (checked) {
-    if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id]
-  } else {
-    selectedIds.value = selectedIds.value.filter((item) => item !== id)
-  }
+  const withShift = shiftPressed.value
+  shiftPressed.value = false
+  selection.toggle(id, { checked, shiftKey: withShift, orderedIds: filteredIds.value })
 }
 
 function selectAllVisible() {
-  selectedIds.value = filteredRows.value.map((row) => row.id)
+  selection.setAll(filteredIds.value)
 }
 
 function clearSelection() {
-  selectedIds.value = []
+  selection.clear()
+}
+
+function requestArchive(contacts: CompanyContact[]) {
+  const active = contacts.filter((row) => !row.archived_at)
+  if (!active.length || props.loading || props.defaultBusy) return
+  archiveConfirmTargets.value = active
+}
+
+function confirmArchive() {
+  const targets = [...archiveConfirmTargets.value]
+  archiveConfirmTargets.value = []
+  if (!targets.length) return
+  emit('bulk-archive', targets)
+  const removeIds = new Set(targets.map((row) => row.id))
+  const remaining = selection.selected.value.filter((id) => !removeIds.has(id))
+  if (remaining.length !== selection.count.value) selection.setAll(remaining)
 }
 
 async function copyField(key: string, value: string) {
@@ -221,7 +240,7 @@ function exportContactsJson() {
         variant="outline"
         class="rounded-full"
         :disabled="loading || defaultBusy"
-        @click="$emit('bulk-archive', selectedActiveRows)"
+        @click="requestArchive(selectedActiveRows)"
       >
         Archivieren ({{ selectedActiveRows.length }})
       </UButton>
@@ -232,7 +251,7 @@ function exportContactsJson() {
         variant="solid"
         class="rounded-full"
         :disabled="loading || defaultBusy"
-        @click="$emit('bulk-delete', selectedRows)"
+        @click="emit('bulk-delete', selectedRows)"
       >
         Löschen ({{ selectedRows.length }})
       </UButton>
@@ -240,13 +259,14 @@ function exportContactsJson() {
     <ul v-if="filteredRows.length" class="divide-y divide-hairline text-sm">
       <li v-for="row in filteredRows" :key="row.id" class="space-y-1 py-3 wrap-anywhere">
         <div class="flex items-start gap-2">
-          <UCheckbox
-            class="mt-0.5 shrink-0"
-            :model-value="selectedIds.includes(row.id)"
-            :disabled="loading || defaultBusy"
-            :aria-label="(row.name || 'Ohne Namen') + ' auswählen'"
-            @update:model-value="toggleSelect(row.id, $event === true)"
-          />
+          <div class="mt-0.5 shrink-0" @pointerdown.capture="shiftPressed = $event.shiftKey">
+            <UCheckbox
+              :model-value="selection.has(row.id)"
+              :disabled="loading || defaultBusy"
+              :aria-label="(row.name || 'Ohne Namen') + ' auswählen'"
+              @update:model-value="toggleSelect(row.id, $event === true)"
+            />
+          </div>
           <div class="min-w-0 flex-1 space-y-1">
             <p class="flex flex-wrap items-center gap-2 font-medium">
               <span>{{ row.name || 'Ohne Namen' }}</span>
@@ -259,7 +279,7 @@ function exportContactsJson() {
               </UBadge>
               <UBadge v-if="row.archived_at" color="neutral" variant="soft">Archiviert</UBadge>
             </p>
-            <p v-if="row.position" class="text-muted-foreground">{{ row.position }}</p>
+            <p v-if="row.position" class="text-muted">{{ row.position }}</p>
             <div v-if="row.email" class="flex flex-wrap items-center gap-1.5">
               <span>{{ row.email }}</span>
               <UButton
@@ -300,7 +320,7 @@ function exportContactsJson() {
                 variant="outline"
                 class="rounded-full"
                 :disabled="loading || defaultBusy"
-                @click="$emit('set-default', row)"
+                @click="emit('set-default', row)"
                 >Als Standardkontakt</UButton
               >
               <UButton
@@ -309,8 +329,18 @@ function exportContactsJson() {
                 variant="ghost"
                 class="rounded-full"
                 :disabled="loading || defaultBusy"
-                @click="$emit('edit', row)"
+                @click="emit('edit', row)"
                 >Kontakt bearbeiten</UButton
+              >
+              <UButton
+                v-if="canArchive && !row.archived_at"
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                class="rounded-full"
+                :disabled="loading || defaultBusy"
+                @click="requestArchive([row])"
+                >Kontakt archivieren</UButton
               >
               <UButton
                 v-if="canDelete"
@@ -319,7 +349,7 @@ function exportContactsJson() {
                 variant="ghost"
                 class="rounded-full text-danger"
                 :disabled="loading || defaultBusy"
-                @click="$emit('remove', row)"
+                @click="emit('remove', row)"
                 >Kontakt löschen</UButton
               >
             </div>
@@ -328,11 +358,18 @@ function exportContactsJson() {
       </li>
     </ul>
     <AsyncState v-if="loading" state="loading" />
-    <AsyncState v-else-if="failure" :state="failure" @retry="$emit('load')" />
-    <p v-else-if="!rows.length" class="text-sm text-muted-foreground">Keine Ansprechpersonen hinterlegt.</p>
-    <p v-else-if="!filteredRows.length" class="text-sm text-muted-foreground">
+    <AsyncState v-else-if="failure" :state="failure" @retry="emit('load')" />
+    <p v-else-if="!rows.length" class="text-sm text-muted">Keine Ansprechpersonen hinterlegt.</p>
+    <p v-else-if="!filteredRows.length" class="text-sm text-muted">
       Keine Ansprechpersonen für diesen Filter gefunden.
     </p>
-    <InfiniteSentinel v-else-if="more" @visible="$emit('load')" />
+    <InfiniteSentinel v-else-if="more" @visible="emit('load')" />
+
+    <CompanyContactArchiveModal
+      :targets="archiveConfirmTargets"
+      :busy="defaultBusy"
+      @close="archiveConfirmTargets = []"
+      @confirm="confirmArchive"
+    />
   </section>
 </template>

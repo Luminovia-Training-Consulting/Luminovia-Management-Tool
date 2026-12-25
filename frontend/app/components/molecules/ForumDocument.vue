@@ -43,7 +43,7 @@ export default defineComponent({
         'div',
         {
           class:
-            'space-y-2 whitespace-pre-wrap [overflow-wrap:anywhere] [&_blockquote]:border-s-2 [&_blockquote]:ps-3 [&_blockquote]:text-muted-foreground [&_ul]:list-disc [&_ol]:list-decimal [&_li]:ms-6 [&_pre]:overflow-auto [&_h2]:font-bold [&_h3]:font-semibold [&_h4]:font-medium',
+            'space-y-2 whitespace-pre-wrap [overflow-wrap:anywhere] [&_blockquote]:border-s-2 [&_blockquote]:ps-3 [&_blockquote]:text-muted [&_ul]:list-disc [&_ol]:list-decimal [&_li]:ms-6 [&_pre]:overflow-auto [&_h2]:font-bold [&_h3]:font-semibold [&_h4]:font-medium',
         },
         [renderNode(props.node)],
       )

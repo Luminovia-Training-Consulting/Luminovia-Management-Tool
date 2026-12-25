@@ -76,7 +76,7 @@ const emit = defineEmits<{
 }>()
 
 const activeGradientClass =
-  'bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
+  'btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
 
 function effectiveTaskStatus(task: ReadinessTask): ReadinessTaskStatus {
   return props.optimisticTasks.get(task.id) ?? taskStatus(task)
@@ -212,12 +212,12 @@ function effectiveTaskStatus(task: ReadinessTask): ReadinessTaskStatus {
         Meine Aufgaben
       </UButton>
     </div>
-    <p v-if="!course.tasks.length" class="border-t border-hairline/80 pt-3 text-muted-foreground">
+    <p v-if="!course.tasks.length" class="border-t border-hairline/80 pt-3 text-muted">
       Noch keine Aufgaben angelegt.
     </p>
     <div
       v-else-if="!filteredTasks.length"
-      class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3 text-muted-foreground"
+      class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3 text-muted"
     >
       <p>Keine Aufgaben entsprechen den aktuellen Filtern.</p>
       <UButton

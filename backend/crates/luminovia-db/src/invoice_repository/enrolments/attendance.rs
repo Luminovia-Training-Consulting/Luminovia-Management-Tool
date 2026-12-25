@@ -5,14 +5,19 @@ use crate::invoice_repository::enrolment_pins;
 use crate::invoice_repository::learning_notices::Notice;
 use jiff::{SignedDuration, Timestamp};
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseEnrolmentCandidatesInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Search {
+pub(crate) struct Search {
     p_course_run_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_search: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ManageCourseEnrolmentInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Change {
+pub(crate) struct Change {
     p_course_run_id: String,
     p_user_id: String,
     p_status: String,

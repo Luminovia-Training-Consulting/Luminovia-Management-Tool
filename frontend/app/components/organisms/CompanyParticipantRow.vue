@@ -124,7 +124,7 @@ function formatStart(value: string | null, timeZone: string) {
           <UBadge v-if="participant.company_reference" color="info" variant="subtle" icon="i-lucide-hash">
             {{ participant.company_reference }}
           </UBadge>
-          <span class="text-xs text-muted-foreground">Beitritt am {{ joinedLabel }}</span>
+          <span class="text-xs text-muted">Beitritt am {{ joinedLabel }}</span>
         </div>
       </div>
       <UButton
@@ -242,10 +242,8 @@ function formatStart(value: string | null, timeZone: string) {
               Suchen
             </UButton>
           </form>
-          <p v-if="!courses.length" class="text-xs text-muted-foreground">
-            Keine weiteren verfügbaren Kurse gefunden.
-          </p>
-          <ul v-else class="divide-y rounded-lg border border-hairline bg-card px-3">
+          <p v-if="!courses.length" class="text-xs text-muted">Keine weiteren verfügbaren Kurse gefunden.</p>
+          <ul v-else class="divide-y rounded-lg border border-hairline bg-default px-3">
             <li v-for="course in courses" :key="course.run_id" class="flex items-start gap-2 py-2">
               <UCheckbox
                 :model-value="selectedRuns.includes(course.run_id)"
@@ -255,7 +253,7 @@ function formatStart(value: string | null, timeZone: string) {
                 <template #label>
                   <span class="grid gap-0.5 text-sm wrap-anywhere">
                     <span class="font-medium">{{ course.title }}</span>
-                    <span v-if="course.starts_at" class="text-xs text-muted-foreground">
+                    <span v-if="course.starts_at" class="text-xs text-muted">
                       {{ formatStart(course.starts_at, course.time_zone) }} · {{ course.time_zone }}
                     </span>
                   </span>
@@ -277,7 +275,7 @@ function formatStart(value: string | null, timeZone: string) {
 
       <div class="flex flex-wrap items-center gap-2 pt-1">
         <template v-if="confirmingRemove">
-          <span class="text-xs text-muted-foreground">
+          <span class="text-xs text-muted">
             Verknüpfung mit {{ participant.display_name }} wirklich aufheben?
           </span>
           <UButton size="sm" color="error" variant="solid" :disabled="busy" @click="emit('remove')">

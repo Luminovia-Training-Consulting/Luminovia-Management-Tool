@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
 import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import FinanceInvoiceRow from '~/components/molecules/FinanceInvoiceRow.vue'
 import FinanceLedgerFilters from '~/components/molecules/FinanceLedgerFilters.vue'
+import { useSelection } from '~/composables/useSelection'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import {
@@ -31,6 +32,7 @@ const props = defineProps<{
   reversing: boolean
   reverseError: boolean
   staff: boolean
+  canDelete?: boolean
   bulkBusy?: boolean
   bulkMessage?: string
   bulkError?: string
@@ -49,10 +51,12 @@ const emit = defineEmits<{
   bulkReview: [invoices: FinanceInvoice[], status: 'approved' | 'rejected' | 'cancelled', note: string]
   bulkPay: [invoices: FinanceInvoice[], paidAt: string, reference: string]
   bulkLabels: [invoices: FinanceInvoice[], labels: string]
+  bulkDelete: [invoices: FinanceInvoice[]]
 }>()
 
-const selectedIds = shallowRef<string[]>([])
-const selectedSet = computed(() => new Set(selectedIds.value))
+const selection = useSelection()
+const shiftPressed = ref(false)
+const selectedSet = computed(() => selection.selectedSet.value)
 const dialogOpen = ref(false)
 const dialogStatus = ref<'approved' | 'rejected' | 'cancelled'>('approved')
 const dialogNote = ref('')
@@ -133,27 +137,29 @@ const canConfirmBulkPay = computed(
 )
 const canConfirmBulkLabels = computed(() => selectedAllInvoices.value.length > 0 && !props.bulkBusy)
 
+const invoiceIds = computed(() => props.invoices.map((invoice) => invoice.id))
+
 watch(
   () => props.invoices,
   (next) => {
     const validIds = new Set(next.map((invoice) => invoice.id))
-    selectedIds.value = selectedIds.value.filter((id) => validIds.has(id))
+    const pruned = selection.selected.value.filter((id) => validIds.has(id))
+    if (pruned.length !== selection.count.value) selection.setAll(pruned)
   },
 )
 
 function toggleSelection(id: string, checked: boolean) {
-  const next = new Set(selectedIds.value)
-  if (checked) next.add(id)
-  else next.delete(id)
-  selectedIds.value = [...next]
+  const withShift = shiftPressed.value
+  shiftPressed.value = false
+  selection.toggle(id, { checked, shiftKey: withShift, orderedIds: invoiceIds.value })
 }
 
 function selectAllLoaded() {
-  selectedIds.value = props.invoices.map((invoice) => invoice.id)
+  selection.setAll(invoiceIds.value)
 }
 
 function clearSelection() {
-  selectedIds.value = []
+  selection.clear()
 }
 
 function openBulkDialog(nextStatus: 'approved' | 'rejected' | 'cancelled') {
@@ -351,6 +357,18 @@ function onExportSelect(format: FinanceExportOption) {
         >
           Als bezahlt markieren ({{ selectedPayableInvoices.length }})
         </UButton>
+        <UButton
+          v-if="staff && canDelete && selectedAllInvoices.length"
+          size="sm"
+          color="error"
+          variant="outline"
+          class="rounded-full"
+          icon="i-lucide-trash-2"
+          :disabled="bulkBusy"
+          @click="emit('bulkDelete', [...selectedAllInvoices])"
+        >
+          Endgültig löschen ({{ selectedAllInvoices.length }})
+        </UButton>
       </template>
     </BulkSelectionBar>
     <UAlert v-if="bulkMessage" color="success" variant="subtle" class="m-3" :description="bulkMessage" />
@@ -364,7 +382,7 @@ function onExportSelect(format: FinanceExportOption) {
     />
     <div class="divide-y" role="list">
       <div v-for="item in invoices" :key="item.id" role="listitem" class="flex items-start gap-2 ps-4">
-        <div class="pt-4">
+        <div class="pt-4" @pointerdown.capture="shiftPressed = $event.shiftKey">
           <UCheckbox
             :model-value="selectedSet.has(item.id)"
             :disabled="bulkBusy"

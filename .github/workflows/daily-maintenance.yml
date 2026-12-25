@@ -23,7 +23,7 @@ jobs:
     # It is never queued for merge and does not update main.
     if: github.event_name == 'workflow_dispatch' && inputs.signature_probe_only && github.repository == 'Luminovia-Training-Consulting/Luminovia-Management-Tool' && github.ref == 'refs/heads/main'
     environment: maintenance-signing
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -71,7 +71,7 @@ jobs:
   discover:
     # Discover candidates from public source without changing main or the VPS.
     if: inputs.signature_probe_only != true
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       base: ${{ steps.scan.outputs.base }}
@@ -107,7 +107,7 @@ jobs:
     # continue-on-error does not authorize promotion of a failed update.
     needs: discover
     if: needs.discover.outputs.has_candidates == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 75
     continue-on-error: true
     strategy:
@@ -181,7 +181,18 @@ jobs:
           key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright-version.outputs.version }}
       - if: steps.apply.outputs.changed == 'true'
         name: Install official backup encryption test dependency
-        run: sudo apt-get update -qq && sudo apt-get install -y age
+        run: &install-age-run |
+          for attempt in 1 2 3; do
+            if sudo apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=60 -o Acquire::http::Timeout=60 update -qq \
+              && sudo apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=60 -o Acquire::http::Timeout=60 install -y --no-install-recommends age; then
+              exit 0
+            fi
+            if test "$attempt" -lt 3; then
+              echo "apt-get install age failed on attempt $attempt; retrying." >&2
+              sleep "$((attempt * 10))"
+            fi
+          done
+          exit 1
       - if: steps.apply.outputs.changed == 'true'
         id: application
         name: Complete candidate application verification
@@ -211,7 +222,7 @@ jobs:
     # Individual passes do not prove combined compatibility; verify the union again.
     if: always() && needs.discover.result == 'success'
     needs: [discover, candidates]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 75
     outputs:
       changed: ${{ steps.assemble.outputs.changed }}
@@ -271,7 +282,7 @@ jobs:
           key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright-version.outputs.version }}
       - if: steps.assemble.outputs.changed == 'true'
         name: Install official backup encryption test dependency
-        run: sudo apt-get update -qq && sudo apt-get install -y age
+        run: *install-age-run
       - if: steps.assemble.outputs.changed == 'true'
         name: Verify assembled application combination
         run: ./portal test
@@ -296,7 +307,7 @@ jobs:
     # plan and verify it again. Never relabel failed results as passes.
     if: always() && needs.discover.result == 'success' && needs.combined.result == 'failure'
     needs: [discover, candidates, combined]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 75
     outputs:
       changed: ${{ steps.assemble.outputs.changed }}
@@ -357,7 +368,7 @@ jobs:
           key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright-version.outputs.version }}
       - if: steps.assemble.outputs.changed == 'true'
         name: Install official backup encryption test dependency
-        run: sudo apt-get update -qq && sudo apt-get install -y age
+        run: *install-age-run
       - if: steps.assemble.outputs.changed == 'true'
         name: Verify the isolated fallback application
         run: ./portal test
@@ -382,7 +393,7 @@ jobs:
     # A no-change scan needs neither a privileged token nor another main CI run.
     if: always() && github.repository == 'Luminovia-Training-Consulting/Luminovia-Management-Tool' && github.ref == 'refs/heads/main' && needs.discover.result == 'success' && ((needs.combined.result == 'success' && needs.combined.outputs.changed == 'true') || (needs.combined.result == 'failure' && needs.fallback.result == 'success' && needs.fallback.outputs.changed == 'true'))
     environment: maintenance-signing
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read

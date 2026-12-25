@@ -4,7 +4,7 @@ use super::{
     activity_dao::{state_write, state_write_for, wire},
     builder::{statement, text, uuid},
 };
-use sea_query::{Expr, ExprTrait, Func, OnConflict, Query, WithQuery};
+use sea_query::{Expr, ExprTrait, OnConflict, Query, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 fn json(s: String) -> Expr {
@@ -30,7 +30,7 @@ fn audit_query(
         .values_panic([
             uuid(session),
             uuid(user),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             json(before),
             json(after),
             Expr::val(reason),
@@ -73,7 +73,10 @@ fn confirm_query(version: i32, next: i32, schedule: &str, staff: String, at: Str
         .value("version", next)
         .value("confirmed_schedule", schedule)
         .value("confirmed_staffing", staff)
-        .value("confirmed_by", Func::cust("auth.uid"))
+        .value(
+            "confirmed_by",
+            crate::invoice_repository::builder::auth_uid(),
+        )
         .value("confirmed_at", now.clone())
         .value("updated_at", now)
         .and_where(Expr::col("version").eq(version))
@@ -124,7 +127,7 @@ fn resource_query(run: &str, version: &str, scope: Resource<'_>) -> WithQuery {
                 uuid(version),
                 Expr::val("client"),
                 Expr::val("report"),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
             ]),
         Resource::Plan { audience, category } | Resource::Import { audience, category } => insert
             .into_table((
@@ -148,7 +151,7 @@ fn resource_query(run: &str, version: &str, scope: Resource<'_>) -> WithQuery {
                 uuid(version),
                 Expr::val(audience),
                 Expr::val(category),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val("staff"),
             ]),
     };

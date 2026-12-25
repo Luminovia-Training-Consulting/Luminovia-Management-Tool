@@ -18,6 +18,7 @@ import type { GlobalEvent } from '../../../shared/calendar/publications-schema'
 import { courseTime } from '~/lib/course-library'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
+import { globalEventCalendarFile } from '../../../shared/calendar/ical'
 const props = defineProps<{ event?: GlobalEvent; direct?: string }>()
 const { permissions } = usePortalAuth()
 const labels: Record<string, string> = {
@@ -234,56 +235,48 @@ function exportCsv() {
     ]),
   )
 }
-function escapeIcs(text: string): string {
-  return text.replaceAll('\\', '\\\\').replaceAll(';', '\\;').replaceAll(',', '\\,').replace(/\r?\n/g, '\\n')
-}
-function toIcsStamp(iso: string): string {
-  return new Date(iso)
-    .toISOString()
-    .replace(/[-:]/g, '')
-    .replace(/\.\d{3}Z$/, 'Z')
+function mergeGlobalIcs(events: readonly GlobalEvent[], name: string): string {
+  const serialized = events.map((event) => globalEventCalendarFile(event, name))
+  const first = serialized[0]!
+  if (serialized.length === 1) return first
+  const endMarker = 'END:VCALENDAR\r\n'
+  const extra = serialized.slice(1).map((ics) => {
+    const startIdx = ics.indexOf('BEGIN:VEVENT\r\n')
+    const endIdx = ics.lastIndexOf(endMarker)
+    return startIdx >= 0 && endIdx > startIdx ? ics.slice(startIdx, endIdx) : ''
+  })
+  return first.slice(0, first.lastIndexOf(endMarker)) + extra.join('') + endMarker
 }
 function exportIcs() {
   if (value.value?.kind === 'manage' && props.event) {
-    const row = props.event
-    const lines = [
-      'BEGIN:VCALENDAR',
-      'VERSION:2.0',
-      'PRODID:-//Luminovia//Portal Invites//DE',
-      'BEGIN:VEVENT',
-      `UID:${row.id}@luminovia`,
-      `DTSTAMP:${toIcsStamp(new Date().toISOString())}`,
-      `DTSTART:${toIcsStamp(row.starts_at)}`,
-      `DTEND:${toIcsStamp(row.ends_at)}`,
-      `SUMMARY:${escapeIcs(row.title)}`,
-      'END:VEVENT',
-      'END:VCALENDAR',
-    ]
+    if (!props.event.published || props.event.archived_at !== null) return
     saveBlob(
-      new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' }),
+      new Blob([globalEventCalendarFile(props.event, props.event.title || 'Einladung')], {
+        type: 'text/calendar;charset=utf-8',
+      }),
       'luminovia-einladung.ics',
     )
     return
   }
-  const list = selectedOwn.value.length ? selectedOwn.value : filteredOwn.value
+  const list = (selectedOwn.value.length ? selectedOwn.value : filteredOwn.value).filter(
+    (row) => Date.parse(row.ends_at) > Date.parse(row.starts_at),
+  )
   if (!list.length) return
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Luminovia//Portal Invites//DE',
-    ...list.flatMap((row) => [
-      'BEGIN:VEVENT',
-      `UID:${row.event_id}@luminovia`,
-      `DTSTAMP:${toIcsStamp(new Date().toISOString())}`,
-      `DTSTART:${toIcsStamp(row.starts_at)}`,
-      `DTEND:${toIcsStamp(row.ends_at)}`,
-      `SUMMARY:${escapeIcs(row.title)}`,
-      'END:VEVENT',
-    ]),
-    'END:VCALENDAR',
-  ]
+  const events: GlobalEvent[] = list.map((row) => ({
+    id: row.event_id,
+    title: row.title,
+    description: '',
+    link_url: '',
+    starts_at: row.starts_at,
+    ends_at: row.ends_at,
+    time_zone: row.time_zone,
+    published: true,
+    archived_at: null,
+    updated_at: row.starts_at,
+    version: 1,
+  }))
   saveBlob(
-    new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' }),
+    new Blob([mergeGlobalIcs(events, 'Einladungen')], { type: 'text/calendar;charset=utf-8' }),
     'luminovia-einladungen.ics',
   )
 }
@@ -393,9 +386,7 @@ function exportIcs() {
           v-if="filteredRoster.length"
           class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/70 bg-surface-muted/30 px-3 py-2 text-xs"
         >
-          <span class="font-medium text-muted-foreground tabular-nums"
-            >{{ selectedIds.length }} ausgewählt</span
-          >
+          <span class="font-medium text-muted tabular-nums">{{ selectedIds.length }} ausgewählt</span>
           <UButton
             type="button"
             size="sm"
@@ -539,9 +530,7 @@ function exportIcs() {
           v-if="filteredOwn.length"
           class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/70 bg-surface-muted/30 px-3 py-2 text-xs"
         >
-          <span class="font-medium text-muted-foreground tabular-nums"
-            >{{ selectedIds.length }} ausgewählt</span
-          >
+          <span class="font-medium text-muted tabular-nums">{{ selectedIds.length }} ausgewählt</span>
           <UButton
             type="button"
             size="sm"
@@ -631,7 +620,7 @@ function exportIcs() {
             </div>
             <UBadge :color="badgeColor(row.response)" variant="subtle">{{ labels[row.response] }}</UBadge>
           </div>
-          <p class="tabular-nums text-muted-foreground">
+          <p class="tabular-nums text-muted">
             {{ courseTime(row.starts_at, row.time_zone) }} – {{ courseTime(row.ends_at, row.time_zone) }} ·
             {{ row.time_zone }}
           </p>

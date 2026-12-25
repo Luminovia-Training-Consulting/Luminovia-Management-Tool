@@ -26,25 +26,23 @@ onScopeDispose(() => clearInterval(refresh))
       <h3 class="font-display font-semibold">
         {{ value.state === 'grace' ? 'Nachfrist bis' : 'Lizenz gültig bis' }}
       </h3>
-      <span class="text-muted-foreground tabular-nums">{{
+      <span class="text-muted tabular-nums">{{
         new Date(value.state === 'grace' ? value.grace_until : value.expires_at).toLocaleDateString('de-DE')
       }}</span>
     </div>
     <div>
       <p class="font-display font-semibold">Belegte Konten</p>
-      <span class="text-muted-foreground tabular-nums"
-        >{{ value.seats.occupied }} von {{ value.seats.limit }}</span
-      >
+      <span class="text-muted tabular-nums">{{ value.seats.occupied }} von {{ value.seats.limit }}</span>
     </div>
     <div>
       <p class="font-display font-semibold">Speicher</p>
-      <span class="text-muted-foreground tabular-nums"
+      <span class="text-muted tabular-nums"
         >{{ fileSize(value.storage.used_bytes) }} von {{ fileSize(value.storage.limit_bytes) }}</span
       >
     </div>
     <div>
       <p class="font-display font-semibold">API-Anfragen</p>
-      <span class="text-muted-foreground tabular-nums">{{ value.api_requests_per_minute }} pro Minute</span>
+      <span class="text-muted tabular-nums">{{ value.api_requests_per_minute }} pro Minute</span>
     </div>
   </UCard>
   <UButton

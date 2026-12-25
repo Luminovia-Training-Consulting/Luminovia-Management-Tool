@@ -16,7 +16,7 @@ withDefaults(
 
 <template>
   <UCard :class="portalCardClass({ accent: tone, surface: 'tile' })" :ui="{ body: 'space-y-1 p-4' }">
-    <p class="text-xs font-medium text-muted-foreground">{{ label }}</p>
+    <p class="text-xs font-medium text-muted">{{ label }}</p>
     <div class="flex flex-wrap items-baseline justify-between gap-2">
       <strong class="block font-display text-xl font-semibold tracking-tight tabular-nums">{{
         value
@@ -33,6 +33,6 @@ withDefaults(
         {{ delta }}
       </UBadge>
     </div>
-    <p v-if="hint" class="text-xs text-muted-foreground tabular-nums">{{ hint }}</p>
+    <p v-if="hint" class="text-xs text-muted tabular-nums">{{ hint }}</p>
   </UCard>
 </template>

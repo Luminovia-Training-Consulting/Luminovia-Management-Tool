@@ -274,7 +274,7 @@ fn create_edit_statement(id: &str, version: i32, recipient: &str) -> sea_query::
             uuid(id),
             Expr::val(version),
             uuid(recipient),
-            Expr::from(sea_query::Func::cust("auth.uid")),
+            crate::invoice_repository::builder::auth_uid(),
         ])
         .returning(Query::returning().column("event_id"))
         .take();

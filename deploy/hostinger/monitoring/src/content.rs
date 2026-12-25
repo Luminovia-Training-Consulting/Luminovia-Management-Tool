@@ -14,10 +14,10 @@ pub fn frontend(mime: &str, body: &[u8]) -> Option<String> {
         return None;
     }
     let html = std::str::from_utf8(body).ok()?;
-    if !Regex::new(r#"(?i)<div\s+id=["']root["'][^>]*>"#)
+    if !Regex::new(r#"(?i)<div\s+id=["']__nuxt["'][^>]*>"#)
         .ok()?
         .is_match(html)
-        || !Regex::new(r"(?i)<title>\s*Luminovia Portal\s*</title>")
+        || !Regex::new(r"(?i)<title>\s*Luminovia\s*</title>")
             .ok()?
             .is_match(html)
     {

@@ -2,8 +2,14 @@
 //! confirming tolerate a lost response without creating another vacancy.
 use super::*;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "TrainingOfferCreatorDraftActionInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Change {
+pub(crate) struct Change {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_course_run_id: Option<String>,
     p_draft_id: String,
     p_expected_revision: i32,

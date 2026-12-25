@@ -12,6 +12,7 @@ import {
   readProfileFiles,
   readQualificationDirectory,
   updateProfile,
+  updateProfileDisplayName,
   type Profile,
 } from '../app/lib/profile'
 
@@ -291,4 +292,22 @@ it('does not send bytes or link evidence after an account switch', async () => {
   )
   expect(send).not.toHaveBeenCalled()
   expect(rpc).not.toHaveBeenCalled()
+})
+
+it('saves display name via save_profile_display_name for guest and participant-only accounts', async () => {
+  const { client, signal, rpc, headers } = fixture('Ada Lovelace')
+  await expect(updateProfileDisplayName(client, session, '  Ada Lovelace  ', signal)).resolves.toBe(
+    'Ada Lovelace',
+  )
+  expect(rpc).toHaveBeenCalledWith('save_profile_display_name', { p_display_name: 'Ada Lovelace' })
+  expect(headers).toHaveBeenCalledWith('Authorization', 'Bearer example')
+
+  await expect(updateProfileDisplayName(client, session, '   ', signal)).rejects.toThrow('profile_invalid')
+  await expect(updateProfileDisplayName(client, session, 'a'.repeat(121), signal)).rejects.toThrow(
+    'profile_invalid',
+  )
+  const mismatch = fixture('Other Name')
+  await expect(
+    updateProfileDisplayName(mismatch.client, session, 'Ada Lovelace', mismatch.signal),
+  ).rejects.toThrow('profile_unconfirmed')
 })

@@ -107,7 +107,11 @@ mod browser_sbom {
                     .is_some_and(|s| s.starts_with("workbox-"))
             });
         }
-        if !has_worker {
+        let needs_workbox = files
+            .get("sw.js")
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .is_some_and(|sw| sw.contains("workbox-"));
+        if needs_workbox && !has_worker {
             return Err("Academy browser inventory omits the delivered worker dependencies.");
         }
         Ok(())
@@ -211,10 +215,11 @@ mod browser_shell {
         {
             return Err("The PWA cache cannot contain runtime-managed branding assets.");
         }
-        if !worker.contains("brand/academy-logo.png")
-            || !worker.contains("icons/icon-512.png")
-            || !worker.contains("push-sw.js")
+        if !worker.contains("push-sw.js")
             || worker.contains("luminovia-logo")
+            || (worker.contains("workbox-")
+                && (!worker.contains("brand/academy-logo.png")
+                    || !worker.contains("icons/icon-512.png")))
         {
             return Err("The PWA cache does not pass edition preflight.");
         }
@@ -817,8 +822,15 @@ mod sbom_workbox {
                 valid.then_some(name)
             })
             .collect::<Vec<_>>();
-        if !worker_names.iter().any(|name| name.starts_with("workbox-")) {
+        let sw_uses_workbox = fs::read_to_string(dist.join("sw.js"))
+            .ok()
+            .is_some_and(|sw| sw.contains("workbox-"));
+        let has_workbox = worker_names.iter().any(|name| name.starts_with("workbox-"));
+        if sw_uses_workbox && !has_workbox {
             return Err("The browser delivery is missing its generated Workbox runtime.".into());
+        }
+        if !sw_uses_workbox && !has_workbox && !dist.join("sw.js.map").exists() {
+            return Ok(Vec::new());
         }
         let mut workers = Vec::new();
         for name in worker_names {

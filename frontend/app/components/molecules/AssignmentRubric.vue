@@ -6,13 +6,15 @@ const rows = defineModel<Task['rubric']>({ required: true })
   <div class="grid gap-3">
     <fieldset v-for="(row, i) in rows" :key="i" class="grid min-w-0 gap-2 rounded-lg border p-3">
       <legend>Kriterium {{ i + 1 }}</legend>
-      <label>Bezeichnung<UInput v-model="row.label" required maxlength="160" class="w-full" /></label>
+      <UFormField label="Bezeichnung" required>
+        <UInput v-model="row.label" required maxlength="160" class="w-full" />
+      </UFormField>
       <div v-for="(level, n) in row.levels" :key="n" class="grid grid-cols-[minmax(0,1fr)_5rem] gap-1">
-        <label
-          >Stufe {{ n + 1 }}<UInput v-model="level.label" required maxlength="160" class="w-full"
-        /></label>
-        <label
-          >Punkte<UInput
+        <UFormField :label="`Stufe ${n + 1}`" required>
+          <UInput v-model="level.label" required maxlength="160" class="w-full" />
+        </UFormField>
+        <UFormField label="Punkte" required>
+          <UInput
             type="number"
             :model-value="String(level.points)"
             :readonly="n === 0"
@@ -21,7 +23,8 @@ const rows = defineModel<Task['rubric']>({ required: true })
             required
             class="w-full"
             @update:model-value="level.points = Number($event)"
-        /></label>
+          />
+        </UFormField>
       </div>
       <div class="flex flex-wrap gap-2">
         <UButton

@@ -54,10 +54,16 @@ pub(crate) fn candidate_database_command(command: Option<&[String]>) -> Option<V
                     ) {
                         return "log_min_messages=log".to_owned();
                     }
-                    if argument == "shared_buffers=1GB" {
+                    if matches!(
+                        argument.as_str(),
+                        "shared_buffers=1GB" | "shared_buffers=1536MB"
+                    ) {
                         return "shared_buffers=256MB".to_owned();
                     }
-                    if argument == "effective_cache_size=3GB" {
+                    if matches!(
+                        argument.as_str(),
+                        "effective_cache_size=3GB" | "effective_cache_size=4GB"
+                    ) {
                         return "effective_cache_size=1GB".to_owned();
                     }
                     if let Some(val) = argument.strip_prefix("max_connections=")

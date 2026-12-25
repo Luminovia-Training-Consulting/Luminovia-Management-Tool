@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, onScopeDispose, ref, watch } from 'vue'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import PortalToggleGroup from '~/components/atoms/PortalToggleGroup.vue'
 import OrdersWorkspaceDetailModal from '~/components/organisms/OrdersWorkspaceDetailModal.vue'
 import OrdersWorkspaceListCard from '~/components/organisms/OrdersWorkspaceListCard.vue'
 import OrdersWorkspaceSubstitutionModals from '~/components/organisms/OrdersWorkspaceSubstitutionModals.vue'
 import { useOrdersWorkspaceController } from '~/composables/orders/useOrdersWorkspace'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { readJob } from '~/lib/jobs'
+import { validZone } from '../../../shared/courses/dates'
 
 const InternalCoursePricesCard = defineAsyncComponent(
   () => import('~/components/templates/InternalCoursePricesCard.vue'),
@@ -128,6 +132,58 @@ const {
   searchCandidates,
   submitProposal,
 } = useOrdersWorkspaceController()
+
+const portal = usePortal()
+const { session } = usePortalAuth()
+const allocationJobZone = ref('')
+let zoneAbort: AbortController | undefined
+onScopeDispose(() => zoneAbort?.abort())
+
+watch(
+  [
+    () => allocation.value?.job_id,
+    () => selectedJobDetail.value?.id,
+    () => selectedJobDetail.value?.time_zone,
+  ],
+  async ([jobId, detailId, detailZone]) => {
+    zoneAbort?.abort()
+    zoneAbort = undefined
+    if (!jobId) {
+      allocationJobZone.value = ''
+      return
+    }
+    if (detailId === jobId && detailZone && validZone(detailZone)) {
+      allocationJobZone.value = detailZone
+      return
+    }
+    if (!portal || !session.value) {
+      allocationJobZone.value = ''
+      return
+    }
+    const ctrl = new AbortController()
+    zoneAbort = ctrl
+    try {
+      const detail = await readJob(portal, session.value, jobId, ctrl.signal)
+      if (!ctrl.signal.aborted && allocation.value?.job_id === jobId) {
+        allocationJobZone.value = validZone(detail.time_zone) ? detail.time_zone : ''
+      }
+    } catch {
+      if (!ctrl.signal.aborted && allocation.value?.job_id === jobId) {
+        allocationJobZone.value = ''
+      }
+    } finally {
+      if (zoneAbort === ctrl) zoneAbort = undefined
+    }
+  },
+  { immediate: true },
+)
+
+const activeSickDayZone = computed(() => {
+  if (allocationJobZone.value && validZone(allocationJobZone.value)) return allocationJobZone.value
+  const detailZone = selectedJobDetail.value?.time_zone
+  if (detailZone && validZone(detailZone)) return detailZone
+  return localZone || 'UTC'
+})
 </script>
 
 <template>
@@ -297,7 +353,7 @@ const {
         <JobLinks :job="jobId" :lms="capabilities?.lms === true" />
       </template>
       <template #allocation-sick-day="{ allocation: current }">
-        <JobSickDay :assignment="current" :zone="localZone" @released="released" />
+        <JobSickDay :assignment="current" :zone="activeSickDayZone" @released="released" />
       </template>
       <template #allocation-compensation="{ allocation: current }">
         <AssignmentCompensation :key="current.id" :claim="current.id" />

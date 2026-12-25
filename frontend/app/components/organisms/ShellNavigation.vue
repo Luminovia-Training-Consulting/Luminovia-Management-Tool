@@ -154,9 +154,9 @@ onMounted(() => {
             :title="collapsed ? item.label : undefined"
             :class="
               cn(
-                'relative min-h-10 w-full justify-start gap-2.5 rounded-xl px-2.5 text-sm font-medium text-foreground/85 hover:bg-tone/12 hover:text-foreground',
+                'relative min-h-10 w-full justify-start gap-2.5 rounded-xl px-2.5 text-sm font-medium text-default/85 hover:bg-tone/12 hover:text-default',
                 item.active &&
-                  'bg-linear-110 from-brand to-brand-deep font-semibold text-white shadow-md shadow-brand/25 hover:bg-transparent hover:text-white hover:brightness-110',
+                  'btn-brand-gradient font-semibold text-white shadow-md shadow-brand/25 hover:bg-transparent hover:text-white hover:brightness-110',
                 collapsed && 'justify-center px-0',
               )
             "
@@ -194,7 +194,7 @@ onMounted(() => {
       </ul>
       <p
         :title="'Build ' + build"
-        :class="collapsed ? 'sr-only' : 'truncate text-center font-mono text-xs text-muted-foreground/90'"
+        :class="collapsed ? 'sr-only' : 'truncate text-center font-mono text-xs text-muted/90'"
       >
         Build {{ build }}
       </p>

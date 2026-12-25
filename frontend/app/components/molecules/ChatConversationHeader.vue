@@ -56,7 +56,7 @@ const kindBadge: Record<string, { label: string; color: 'primary' | 'success' | 
           {{ kindBadge[room.kind]!.label }}
         </UBadge>
       </div>
-      <p class="truncate text-xs text-muted-foreground">
+      <p class="truncate text-xs text-muted">
         {{ chatKinds[room.kind] }}{{ connected ? '' : ' · Live-Verbindung ausstehend'
         }}{{ room.archived ? ' · Archiv' : '' }}
       </p>

@@ -238,18 +238,6 @@ mod linux {
         };
         resolver.check(alias).await
     }
-    fn poll_seconds() -> io::Result<u64> {
-        let raw = match env::var("PORTAL_WEBHOOK_POLL_SECONDS") {
-            Ok(value) => value,
-            Err(env::VarError::NotPresent) => return Ok(60),
-            Err(_) => return Err(denied()),
-        };
-        let value = raw.parse::<u64>().map_err(|_| denied())?;
-        if !(15..=3600).contains(&value) {
-            return Err(denied());
-        }
-        Ok(value)
-    }
     fn sweep_seconds() -> io::Result<Duration> {
         let raw = match env::var("PORTAL_WORKER_SWEEP_SECONDS") {
             Ok(value) => value,
@@ -308,11 +296,8 @@ mod linux {
         }
         let aliases: Vec<String> = targets.keys().cloned().collect();
         let mut resolver = network::Resolver::new(targets)?;
-        let mut sender = network::Sender;
+        let mut sender = network::Sender::default();
         let mut queue = CompanyWebhookQueue::new(&key, Path::new(SOCKET), uid).map_err(|_| ())?;
-        if watch || check {
-            let _ = poll_seconds().map_err(|_| ())?;
-        }
         let sweep = sweep_seconds().map_err(|_| ())?;
         if check {
             println!(

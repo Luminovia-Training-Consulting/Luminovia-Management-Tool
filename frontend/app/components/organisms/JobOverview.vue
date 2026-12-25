@@ -130,7 +130,7 @@ const about = featureAccent('lilac')
 const dates = featureAccent('yellow')
 const sectionTitle = 'flex items-center gap-2.5 font-display text-lg font-bold tracking-tight'
 const iconChip = 'grid size-8 shrink-0 place-items-center rounded-xl'
-const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase'
+const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted uppercase'
 </script>
 
 <template>
@@ -215,9 +215,7 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
         content-class="grid gap-2 pt-2"
         @toggle="onDeliveryToggle"
       >
-        <p v-if="deliveryLoading" class="text-muted-foreground" role="status">
-          Durchführungsdetails werden geladen …
-        </p>
+        <p v-if="deliveryLoading" class="text-muted" role="status">Durchführungsdetails werden geladen …</p>
         <p v-else-if="deliveryError" class="text-danger">
           Durchführungsdetails konnten nicht geladen werden.
         </p>
@@ -225,7 +223,7 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
           <p v-if="delivery.mode" class="font-medium">
             Modus: {{ modeLabels[delivery.mode] ?? delivery.mode }}
           </p>
-          <ul v-if="delivery.locations?.length" class="grid min-w-0 gap-1 text-muted-foreground">
+          <ul v-if="delivery.locations?.length" class="grid min-w-0 gap-1 text-muted">
             <li
               v-for="(loc, idx) in delivery.locations"
               :key="idx"
@@ -235,9 +233,9 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
               <span>{{ [loc.city, loc.country].filter(Boolean).join(', ') || 'Ort offen' }}</span>
             </li>
           </ul>
-          <p v-else class="text-muted-foreground">Keine zusätzlichen Durchführungsorte hinterlegt.</p>
+          <p v-else class="text-muted">Keine zusätzlichen Durchführungsorte hinterlegt.</p>
         </template>
-        <p v-else class="text-muted-foreground">Keine Durchführungsdetails verfügbar.</p>
+        <p v-else class="text-muted">Keine Durchführungsdetails verfügbar.</p>
       </PortalDisclosure>
     </UCard>
 
@@ -255,7 +253,7 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
       <dl v-if="verified && fee" class="grid gap-1">
         <dt :class="label">Gesamthonorar</dt>
         <dd class="font-display text-3xl font-bold tracking-tight tabular-nums">{{ fee }}</dd>
-        <dd v-if="rate" class="text-xs text-muted-foreground tabular-nums">{{ rate }}</dd>
+        <dd v-if="rate" class="text-xs text-muted tabular-nums">{{ rate }}</dd>
       </dl>
       <section v-if="showTerms" class="grid gap-2 border-t border-hairline/80 pt-4">
         <h4 class="font-semibold">Bedingungen</h4>
@@ -282,7 +280,7 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
         </span>
         Beschreibung
       </h3>
-      <p v-if="job.dispatch_only" class="text-muted-foreground">
+      <p v-if="job.dispatch_only" class="text-muted">
         Für diesen Auftrag sind nur Dispositionsdaten freigegeben.
       </p>
       <p v-else class="leading-relaxed whitespace-pre-line">{{ job.description }}</p>
@@ -311,7 +309,7 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
         <p :class="label">Durchführungszeitraum</p>
         <p class="font-medium tabular-nums">{{ span }}</p>
       </div>
-      <p class="text-xs text-muted-foreground">Zeitzone: {{ job.time_zone }}</p>
+      <p class="text-xs text-muted">Zeitzone: {{ job.time_zone }}</p>
       <ul
         v-if="slots.length"
         class="max-h-96 divide-y divide-hairline/80 overflow-y-auto rounded-xl border border-hairline/80 bg-surface-muted/30 tabular-nums"
@@ -331,7 +329,7 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
           }}</span>
         </li>
       </ul>
-      <p v-else class="text-muted-foreground">Noch keine Termine geplant.</p>
+      <p v-else class="text-muted">Noch keine Termine geplant.</p>
     </UCard>
   </div>
 </template>

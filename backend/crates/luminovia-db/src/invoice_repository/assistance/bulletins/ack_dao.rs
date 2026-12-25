@@ -1,13 +1,13 @@
 use super::super::Result;
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
+use sea_query::{Expr, ExprTrait, OnConflict, Query};
 use sqlx::PgConnection;
 
 fn receipt_insert(key: &str) -> sea_query::InsertStatement {
     Query::insert()
         .into_table(("private", "assist_ack_receipts"))
         .columns(["user_id", "revision_id"])
-        .values_panic([Expr::from(Func::cust("auth.uid")), uuid(key)])
+        .values_panic([crate::invoice_repository::builder::auth_uid(), uuid(key)])
         .on_conflict(OnConflict::new().do_nothing().to_owned())
         .to_owned()
 }

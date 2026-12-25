@@ -8,7 +8,7 @@ use sea_query::{Expr, ExprTrait, Func, JoinType, LockType, Order, Query};
 use sqlx::{Row, postgres::PgRow};
 use std::collections::{BTreeSet, HashMap};
 fn actor() -> Expr {
-    Func::cust("auth.uid").into()
+    crate::invoice_repository::builder::auth_uid()
 }
 pub(super) async fn clear(db: &mut PgConnection) -> Result<()> {
     let (sql, args) = statement(

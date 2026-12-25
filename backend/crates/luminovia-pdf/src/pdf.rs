@@ -231,7 +231,8 @@ mod input {
             }
             Some(_) => return None,
         };
-        if lines.len() > 10_000
+        let max_lines = 10_000 + usize::from(brand.is_some());
+        if lines.len() > max_lines
             || lines
                 .iter()
                 .any(|line| line.encode_utf16().count() > 20_000)
@@ -413,6 +414,23 @@ mod layout {
 mod metadata {
     use krilla::metadata::{DateTime, Metadata};
 
+    pub(super) fn parse_issued_at(issued_at: Option<&str>) -> Option<jiff::civil::DateTime> {
+        let Some(value) = issued_at else {
+            return "2000-01-01T00:00:00Z"
+                .parse::<jiff::Timestamp>()
+                .ok()
+                .map(|instant| jiff::tz::TimeZone::UTC.to_datetime(instant));
+        };
+        let normalized = value.replace(' ', "T");
+        if let Ok(instant) = normalized.parse::<jiff::Timestamp>() {
+            return Some(jiff::tz::TimeZone::UTC.to_datetime(instant));
+        }
+        value
+            .parse::<jiff::civil::Date>()
+            .ok()
+            .map(|date| date.to_datetime(jiff::civil::Time::midnight()))
+    }
+
     /// Apply the same user-facing metadata as the TypeScript PDF renderer.
     pub(super) fn set(
         doc: &mut krilla::Document,
@@ -420,14 +438,7 @@ mod metadata {
         brand: Option<&str>,
         issued_at: Option<&str>,
     ) -> Option<()> {
-        let instant = match issued_at {
-            Some(value) => {
-                let normalized = value.replace(' ', "T");
-                normalized.parse::<jiff::Timestamp>().ok()?
-            }
-            None => "2000-01-01T00:00:00Z".parse::<jiff::Timestamp>().ok()?,
-        };
-        let utc = jiff::tz::TimeZone::UTC.to_datetime(instant);
+        let utc = parse_issued_at(issued_at)?;
         let date = DateTime::new(utc.year().try_into().ok()?)
             .month(utc.month() as u8)
             .day(utc.day() as u8)
@@ -556,4 +567,61 @@ fn render(input: &input::Input, face: &rustybuzz::Face<'_>) -> Option<Vec<u8>> {
     }
     draw::draw(&mut document, font, heading, footer, input.accent, &lines)?;
     document.finish().ok().filter(|pdf| pdf.len() <= MAX_PDF)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn issued_at_accepts_timestamp_and_civil_date_fallback() {
+        let ts = metadata::parse_issued_at(Some("2026-12-25T10:20:30Z")).unwrap();
+        assert_eq!(
+            (ts.year(), ts.month(), ts.day(), ts.hour()),
+            (2026, 12, 25, 10)
+        );
+        let spaced = metadata::parse_issued_at(Some("2026-12-25 10:20:30Z")).unwrap();
+        assert_eq!(spaced, ts);
+        let date_only = metadata::parse_issued_at(Some("2026-12-25")).unwrap();
+        assert_eq!(
+            (
+                date_only.year(),
+                date_only.month(),
+                date_only.day(),
+                date_only.hour()
+            ),
+            (2026, 12, 25, 0)
+        );
+        let default = metadata::parse_issued_at(None).unwrap();
+        assert_eq!(
+            (default.year(), default.month(), default.day()),
+            (2000, 1, 1)
+        );
+        assert!(metadata::parse_issued_at(Some("not-a-date")).is_none());
+    }
+
+    #[test]
+    fn branded_pdf_allows_10000_caller_lines_plus_issuer_header() {
+        let brand = json!({
+            "name": "Example Academy",
+            "short_name": "Academy",
+            "theme_color": "#1747b5"
+        });
+        let exact = json!({
+            "kind": "attendance",
+            "render_lines": vec!["row"; 10_000],
+            "academy_pdf_brand": brand
+        });
+        let parsed = input::parse_value(&exact).expect("10,000 branded lines must fit");
+        assert_eq!(parsed.lines.len(), 10_001);
+        assert_eq!(parsed.lines[0], "Herausgeber / Issuer: Example Academy");
+
+        let too_many = json!({
+            "kind": "attendance",
+            "render_lines": vec!["row"; 10_001],
+            "academy_pdf_brand": brand
+        });
+        assert!(input::parse_value(&too_many).is_none());
+    }
 }

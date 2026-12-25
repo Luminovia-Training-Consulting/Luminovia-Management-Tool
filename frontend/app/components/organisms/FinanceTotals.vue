@@ -97,7 +97,7 @@ function onSliceSelect(_index: number, slice: DonutSlice, currency: CurrencyGrou
       :key="entry.currency"
       :class="[portalCardClass({ accent: 'yellow' }), 'rounded-2xl']"
     >
-      <h3 class="mb-4 text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+      <h3 class="mb-4 text-xs font-semibold tracking-[0.14em] text-muted uppercase">
         Gesamt · {{ entry.currency }}
       </h3>
       <div class="grid gap-3 md:grid-cols-3">
@@ -126,7 +126,7 @@ function onSliceSelect(_index: number, slice: DonutSlice, currency: CurrencyGrou
         />
       </div>
     </UCard>
-    <p v-if="overview.totals.length" class="text-xs text-muted-foreground">
+    <p v-if="overview.totals.length" class="text-xs text-muted">
       Die Summen berücksichtigen alle Zeiträume und bleiben beim Filtern unverändert.
     </p>
     <div v-for="entry in currencyViews" :key="'charts-' + entry.currency" class="grid gap-4 lg:grid-cols-3">
@@ -177,9 +177,9 @@ function onSliceSelect(_index: number, slice: DonutSlice, currency: CurrencyGrou
           :format="entry.format"
           @select-slice="(index, slice) => onSliceSelect(index, slice, entry.currency)"
         />
-        <p class="text-xs text-muted-foreground tabular-nums">
+        <p class="text-xs text-muted tabular-nums">
           Einzugsquote ({{ entry.currency }}):
-          <strong class="font-semibold text-foreground">{{ entry.rate }} %</strong>
+          <strong class="font-semibold text-default">{{ entry.rate }} %</strong>
           ({{ money(entry.group.paid, entry.currency) }} von
           {{ money(entry.group.invoiced, entry.currency) }})
         </p>
@@ -198,7 +198,7 @@ function onSliceSelect(_index: number, slice: DonutSlice, currency: CurrencyGrou
         >
           <strong>{{ group.month.split('-').reverse().join('.') }} · {{ group.currency }}</strong>
           <div v-for="(label, field) in names" :key="field" class="tabular-nums">
-            <p class="text-xs text-muted-foreground">{{ label }}</p>
+            <p class="text-xs text-muted">{{ label }}</p>
             {{ money(group[field], group.currency) }}
           </div>
         </li>

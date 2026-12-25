@@ -7,18 +7,29 @@ fn supplied<'de, D: serde::Deserializer<'de>>(
     Value::deserialize(d).map(Some)
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseExamStateInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Request {
+pub(crate) struct Request {
     p_run_id: String,
     #[serde(default, deserialize_with = "supplied")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_projection: Option<Value>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "PublishedCourseExamResultsInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Results {
+pub(crate) struct Results {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_user_id: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_organisation_id: Option<String>,
     #[serde(default, deserialize_with = "supplied")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_run_id: Option<Value>,
 }
 

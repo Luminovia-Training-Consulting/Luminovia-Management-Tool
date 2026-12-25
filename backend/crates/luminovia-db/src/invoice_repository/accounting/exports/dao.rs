@@ -1,6 +1,6 @@
 use super::{DENIED, PgConnection, PgRow, Result, Source, Value};
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
-use sea_query::{Expr, ExprTrait, Func, Order, Query};
+use sea_query::{Expr, ExprTrait, Order, Query};
 
 pub(super) async fn snapshot(db: &mut PgConnection, key: &str) -> Result<Option<PgRow>> {
     let (sql, args) = statement(
@@ -97,7 +97,7 @@ pub(super) async fn insert(
                 "sha256",
             ])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(source.name()),
                 Expr::val(gross),
                 ids,
@@ -122,7 +122,7 @@ pub(super) async fn record_operation(
             .into_table(("private", "register_write_operations"))
             .columns(["actor_id", "request_id", "payload", "result"])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(token),
                 Expr::val(payload.to_string())
                     .cast_as("text")

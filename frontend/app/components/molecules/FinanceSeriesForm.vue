@@ -56,35 +56,39 @@ const contractItems = computed(() => [
       {{ money(target.outstanding, target.currency) }}
     </p>
     <template v-if="rules">
-      <p class="text-muted-foreground tabular-nums">
+      <p class="text-muted tabular-nums">
         Obergrenze {{ money(rules.ceiling, rules.currency) }} · Angerechnet
         {{ money(rules.credited, rules.currency) }}
       </p>
-      <label class="grid gap-1 font-medium"
-        >Vertragsversion<USelect
+      <UFormField label="Vertragsversion">
+        <USelect
           :model-value="toSelectValue(form.contract)"
           :items="contractItems"
           value-key="value"
           label-key="label"
           :disabled="busy"
+          class="w-full"
           @update:model-value="emit('updateField', 'contract', fromSelectValue($event))"
-      /></label>
+        />
+      </UFormField>
     </template>
     <template v-if="isDocument">
-      <label class="grid gap-1 font-medium"
-        >Rechnungsnummer<UInput
+      <UFormField label="Rechnungsnummer">
+        <UInput
           :model-value="form.number"
           maxlength="80"
           :disabled="busy"
+          class="w-full"
           @update:model-value="emit('updateField', 'number', String($event ?? ''))"
-      /></label>
+        />
+      </UFormField>
       <PortalFilePicker
         label="Rechnungsdatei"
         accept=".pdf"
         :disabled="busy"
         @select="emit('pick', $event)"
       />
-      <p v-if="file" class="text-muted-foreground wrap-anywhere">{{ file.name }}</p>
+      <p v-if="file" class="text-muted wrap-anywhere">{{ file.name }}</p>
       <UButton
         v-if="!form.document"
         color="primary"
@@ -96,34 +100,47 @@ const contractItems = computed(() => [
       >
       <UAlert v-else color="success" variant="soft" role="status" title="PDF geprüft und gespeichert" />
     </template>
-    <label v-if="rules || form.action === 'repayment'" class="grid gap-1 font-medium"
-      >{{ form.action === 'propose' ? 'Geprüfter Gesamtbetrag' : 'Betrag'
-      }}<UInput
+    <UFormField
+      v-if="rules || form.action === 'repayment'"
+      :label="form.action === 'propose' ? 'Geprüfter Gesamtbetrag' : 'Betrag'"
+    >
+      <UInput
         inputmode="decimal"
         :model-value="form.amount"
         :disabled="busy"
         placeholder="0,00"
+        class="w-full"
         @update:model-value="emit('updateField', 'amount', String($event ?? ''))"
-    /></label>
-    <label v-if="rules || isDocument || form.action === 'repayment'" class="grid gap-1 font-medium"
-      >{{ isDocument ? 'Ausstellungsdatum' : form.action === 'repayment' ? 'Zahlungseingang' : 'Fälligkeit'
-      }}<UInput
+      />
+    </UFormField>
+    <UFormField
+      v-if="rules || isDocument || form.action === 'repayment'"
+      :label="
+        isDocument ? 'Ausstellungsdatum' : form.action === 'repayment' ? 'Zahlungseingang' : 'Fälligkeit'
+      "
+    >
+      <UInput
         type="date"
         :model-value="form.due"
         :disabled="busy"
+        class="w-full"
         @update:model-value="emit('updateField', 'due', String($event ?? ''))"
-    /></label>
-    <label v-if="!isDocument && form.action !== 'acknowledge'" class="grid gap-1 font-medium"
-      >{{
-        form.action === 'repayment'
-          ? 'Referenz (mindestens 3 Zeichen)'
-          : 'Begründung (mindestens 10 Zeichen)'
-      }}<UTextarea
+      />
+    </UFormField>
+    <UFormField
+      v-if="!isDocument && form.action !== 'acknowledge'"
+      :label="
+        form.action === 'repayment' ? 'Referenz (mindestens 3 Zeichen)' : 'Begründung (mindestens 10 Zeichen)'
+      "
+    >
+      <UTextarea
         :model-value="form.note"
         :maxlength="form.action === 'repayment' ? 200 : 1000"
         :disabled="busy"
+        class="w-full"
         @update:model-value="emit('updateField', 'note', String($event ?? ''))"
-    /></label>
+      />
+    </UFormField>
     <UButton
       :aria-pressed="confirmed"
       :color="confirmed ? 'primary' : 'neutral'"

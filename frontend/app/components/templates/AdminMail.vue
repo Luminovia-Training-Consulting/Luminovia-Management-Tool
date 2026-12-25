@@ -468,15 +468,15 @@ function cancel() {
           <p v-if="config[name].host" class="tabular-nums">
             {{ config[name].host }} · {{ config[name].port }} · {{ config[name].security }}
           </p>
-          <p class="text-muted-foreground">
+          <p class="text-muted">
             Zugangsdaten {{ config[name].credentials_configured ? 'hinterlegt' : 'fehlen' }}
           </p>
-          <p v-if="config[name].last_test" class="text-muted-foreground tabular-nums">
+          <p v-if="config[name].last_test" class="text-muted tabular-nums">
             Letzter Test: {{ labels[config[name].last_test.status] }} ·
             {{ formatDateTimeDe(config[name].last_test.created_at) }}
             {{ config[name].last_test.error_code }}
           </p>
-          <p v-if="!readOnly" class="text-xs text-muted-foreground">
+          <p v-if="!readOnly" class="text-xs text-muted">
             Hintergrundprüfung reiht einen Worker-Test ein; Sofortprüfung und Test-E-Mail laufen direkt.
           </p>
           <div v-if="!readOnly" class="flex flex-wrap gap-2">
@@ -640,9 +640,7 @@ function cancel() {
       </div>
       <AsyncState v-if="!failed" state="unavailable" @retry="load({ force: true })" />
       <template v-else>
-        <p v-if="!visibleFailures.length" class="text-sm text-muted-foreground">
-          Keine Zustellprobleme gemeldet.
-        </p>
+        <p v-if="!visibleFailures.length" class="text-sm text-muted">Keine Zustellprobleme gemeldet.</p>
         <UCard
           v-for="item in visibleFailures"
           :key="deliveryKey(item)"
@@ -701,8 +699,7 @@ function cancel() {
       @confirm="confirm"
     />
     <UModal
-      v-if="editing && config"
-      :open="editing"
+      :open="editing && Boolean(config)"
       :dismissible="!busy"
       :close="!busy"
       title="E-Mail-Einstellungen bearbeiten"
@@ -714,7 +711,13 @@ function cancel() {
       @update:open="!$event && !busy && (editing = false)"
     >
       <template #body>
-        <AdminMailEdit :config="config" :ctx="ctx" @close="editing = false" @saved="onSaved" />
+        <AdminMailEdit
+          v-if="editing && config"
+          :config="config"
+          :ctx="ctx"
+          @close="editing = false"
+          @saved="onSaved"
+        />
       </template>
     </UModal>
   </section>

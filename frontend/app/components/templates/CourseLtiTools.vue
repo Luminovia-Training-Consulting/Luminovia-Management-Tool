@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRuntimeConfig } from '#imports'
 import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseLtiLaunchList from '~/components/organisms/CourseLtiLaunchList.vue'
@@ -41,6 +42,7 @@ const props = defineProps<{
 const failedMessage =
   'Der Vorgang konnte nicht abgeschlossen werden. Prüfe Berechtigung und Konfiguration. Starte den Kurslink bei Bedarf erneut.'
 
+const runtimeConfig = useRuntimeConfig()
 const client = usePortal()
 const { session } = usePortalAuth()
 const toolList = shallowRef<LtiToolList | null>(null)
@@ -69,13 +71,30 @@ const dynamicError = ref('')
 let activeController: AbortController | undefined
 
 const canManage = computed(() => Boolean(toolList.value?.can_manage) && !props.readOnly)
+const hasStaffActions = computed(() =>
+  Boolean(
+    toolList.value?.tools.some(
+      (tool) => (!props.readOnly && (tool.can_select || tool.can_withdraw)) || tool.view_grades,
+    ),
+  ),
+)
+const showSettings = computed(() => canManage.value || hasStaffActions.value)
 const launchable = computed(() =>
   toolList.value?.can_launch ? toolList.value.tools.filter((tool) => tool.active) : [],
 )
 
+function canWithdrawLink(linkId: string): boolean {
+  if (props.readOnly) return false
+  return Boolean(
+    toolList.value?.tools.some((tool) => tool.can_withdraw && tool.links.some((link) => link.id === linkId)),
+  )
+}
+
 const platformConfig = computed(() => {
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
-  const configuredApi = (props.apiBase ?? '').trim().replace(/\/+$/, '')
+  const configuredApi = (props.apiBase ?? String(runtimeConfig.public.supabaseUrl ?? ''))
+    .trim()
+    .replace(/\/+$/, '')
   const apiBase = configuredApi || (origin ? `${origin}/backend` : '')
   return {
     issuer: apiBase,
@@ -204,13 +223,13 @@ async function launchTool(registration: string, resource?: string, mode?: 'selec
 }
 
 function requestWithdrawLink(link: { id: string; title: string }) {
-  if (!canManage.value || busy.value) return
+  if (!canWithdrawLink(link.id) || busy.value) return
   confirmingWithdraw.value = link
 }
 
 async function confirmWithdrawLink() {
   const target = confirmingWithdraw.value
-  if (!target || !client || !session.value || busy.value || !canManage.value) return
+  if (!target || !client || !session.value || busy.value || !canWithdrawLink(target.id)) return
   confirmingWithdraw.value = undefined
   const signal = activeController?.signal
   busy.value = true
@@ -408,8 +427,11 @@ async function loadXapiStatements(payload: { from: string; until: string }) {
     <template v-else-if="toolList">
       <CourseLtiLaunchList :tools="launchable" :busy="busy" @launch="launchTool" />
       <CourseLtiToolSettings
-        v-if="canManage"
+        v-if="showSettings"
+        :key="run"
         v-model:manage-open="manageOpen"
+        :can-manage="canManage"
+        :read-only="Boolean(readOnly)"
         :tools="toolList.tools"
         :open-tools="openTools"
         :editing="editing"
@@ -455,15 +477,14 @@ async function loadXapiStatements(payload: { from: string; until: string }) {
     <UAlert v-if="actionError" color="error" variant="subtle" role="alert" :description="actionError" />
 
     <UModal
-      v-if="confirmingWithdraw"
       :open="!!confirmingWithdraw"
       title="Verknüpfung ausblenden"
-      :description="confirmingWithdraw.title"
+      :description="confirmingWithdraw?.title ?? 'Deep-Link-Verknüpfung ausblenden.'"
       :dismissible="!busy"
       @update:open="!$event && !busy && (confirmingWithdraw = undefined)"
     >
       <template #body>
-        <p class="text-sm text-muted-foreground">
+        <p class="text-sm text-muted">
           Die ausgewählte Deep-Link-Verknüpfung wird für diesen Kurs ausgeblendet.
         </p>
       </template>

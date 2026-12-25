@@ -6,6 +6,8 @@ export type CatalogueOrganisationInput = { p_organisation_id: string }
 
 export type CatalogueEmptyInput = Record<symbol, never>
 
+export type SaveProfileDisplayNameInput = { p_display_name: string }
+
 export type ProfileAvatarInput = { p_user_id: string }
 
 export type SetProfileAvatarInput = { p_version_id?: string | null }
@@ -23,6 +25,24 @@ export type SaveCompanyDispatchSettingsInput = {
   p_organisation_id: string
   p_contact_id?: string | null
   p_new_contact?: CompanyDispatchContactPayload | null
+}
+
+export type AddCompanyClassNoteInput = { p_class_id: string; p_comment: string; p_request_id: string }
+
+export type ClassFeedbackInput = { p_class_id: string; p_job_id?: string | null; p_after?: string | null }
+
+export type SetCompanyLmsActivationInput = {
+  p_organisation_id: string
+  p_field: string
+  p_enabled: boolean
+  p_expected_version: number
+}
+
+export type SetCompanyPremiumInput = {
+  p_organisation_id: string
+  p_enabled: boolean
+  p_expected_version: number
+  p_request_id: string
 }
 
 export type TakeoverTargetKind = 'lecturer' | 'organisation'
@@ -129,6 +149,12 @@ export type OrganisationsEmptyInput = Record<symbol, never>
 
 export type CreateAccountOrganisationInput = { p_request_id: string | null; p_name: string | null }
 
+export type DeletionContactChoicesInput = {
+  p_plan_id?: string | null
+  p_search?: string | null
+  p_after_id?: string | null
+}
+
 export type SetPlatformLmsEnabledInput = { p_enabled: boolean | null; p_expected_version: number | null }
 
 export type PeopleDirectoryInput = {
@@ -180,6 +206,13 @@ export type CompanyEmployeeAccountsInput = {
   p_before_at?: string | null
   p_before_id?: string | null
   p_limit?: number
+}
+
+export type CompanyParticipantOverviewInput = {
+  p_organisation_id: string
+  p_user_id: string
+  p_limit?: number
+  p_offset?: number
 }
 
 export type CompanyParticipantAssignableCoursesInput = {

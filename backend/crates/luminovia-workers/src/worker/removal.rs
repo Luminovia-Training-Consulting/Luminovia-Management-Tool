@@ -120,10 +120,12 @@ fn scoped_request(
     if envelope.templates_only != templates_only
         || envelope.accounts != accounts
         || (templates_only && accounts)
-        || (!accounts && !templates_only && removal::account_read_path(name).is_some())
         || (templates_only
             && matches!(name, "deletion_resources" | "deletion_preview")
             && envelope.args["p_kind"] != "course_template")
+        || (!accounts
+            && matches!(name, "deletion_resources" | "deletion_preview")
+            && envelope.args["p_kind"] == "account")
     {
         return Err(ACCESS);
     }
@@ -446,6 +448,15 @@ fn template_gateway_requires_matching_scope_and_never_accepts_account_requests()
             );
         }
     }
-    assert!(scoped_request("account_me", legacy, false, false).is_err());
+    assert!(scoped_request("account_me", legacy, false, false).is_ok());
+    assert!(scoped_request("deletion_access", legacy, false, false).is_ok());
+    assert!(scoped_request("deletion_operations", legacy, false, false).is_ok());
     assert!(scoped_request("deletion_confirm", legacy, false, false).is_ok());
+    let run_preview =
+        serde_json::to_vec(&json!({"token":"a.b.c","args":{"p_kind":"course_run"}})).unwrap();
+    let acct_preview =
+        serde_json::to_vec(&json!({"token":"a.b.c","args":{"p_kind":"account"}})).unwrap();
+    assert!(scoped_request("deletion_preview", &run_preview, false, false).is_ok());
+    assert!(scoped_request("deletion_preview", &acct_preview, false, false).is_err());
+    assert!(scoped_request("deletion_resources", &acct_preview, false, false).is_err());
 }

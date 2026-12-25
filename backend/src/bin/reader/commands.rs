@@ -26,7 +26,10 @@ pub(super) fn current_change(row: &'static str) -> Expr {
 }
 
 pub(super) fn uid() -> Expr {
-    Func::cust("auth.uid").into()
+    Expr::SubQuery(
+        None,
+        Box::new(Query::select().expr(Func::cust("auth.uid")).take().into()),
+    )
 }
 
 // SeaQuery 1.0 lacks a PostgreSQL variant for this null-safe comparison.

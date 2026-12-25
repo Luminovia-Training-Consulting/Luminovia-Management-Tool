@@ -45,7 +45,7 @@ const {
 } = useFinanceLedger(props)
 
 const exportOptions = computed<FinanceExportOption[]>(() =>
-  filteredRows.value.length && !busy.value ? ['datev', 'print'] : ['print'],
+  !props.exportsOnly && filteredRows.value.length && !busy.value ? ['datev', 'print'] : ['print'],
 )
 
 function onExportSelect(format: FinanceExportOption) {

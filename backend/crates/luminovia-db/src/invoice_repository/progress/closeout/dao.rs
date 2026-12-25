@@ -127,7 +127,7 @@ pub(super) async fn history(db: &mut PgConnection, key: &str, after: String) -> 
             .columns(["task_id", "actor_id", "before_state", "after_state"])
             .values_panic([
                 crate::invoice_repository::builder::uuid(key),
-                sea_query::Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::Constant(Option::<String>::None.into()),
                 Expr::val(after).cast_as("text").cast_as("jsonb"),
             ]),
@@ -143,7 +143,7 @@ pub(super) async fn saved_owner(db: &mut PgConnection) -> Result<Option<(String,
     let (sql, args) = statement(
         Query::select()
             .column("review_token")
-            .expr(Expr::col("reviewed_by").eq(sea_query::Func::cust("auth.uid")))
+            .expr(Expr::col("reviewed_by").eq(crate::invoice_repository::builder::auth_uid()))
             .from(("private", "progress_saved")),
     );
     Ok(sqlx::query_as_with(sql, args).fetch_optional(db).await?)

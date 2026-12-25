@@ -86,7 +86,7 @@ async function copyPageLink() {
           <h2 class="font-display text-2xl font-semibold tracking-tight wrap-anywhere">
             {{ page.title }}
           </h2>
-          <p class="text-xs text-muted-foreground tabular-nums">
+          <p class="text-xs text-muted tabular-nums">
             Version {{ page.version }}
             <template v-if="page.published_version !== null">
               · Veröffentlicht: v{{ page.published_version }}
@@ -192,10 +192,10 @@ async function copyPageLink() {
     <div class="grid gap-4 md:grid-cols-2">
       <UCard :class="[portalCardClass(), 'rounded-2xl']" :ui="{ body: 'space-y-3 p-4' }">
         <h3 class="flex items-center gap-2 text-sm font-semibold">
-          <UIcon name="i-lucide-paperclip" class="size-4 text-muted-foreground" aria-hidden="true" />
+          <UIcon name="i-lucide-paperclip" class="size-4 text-muted" aria-hidden="true" />
           Anhänge ({{ attachments.length }})
         </h3>
-        <p v-if="!attachments.length" class="text-sm text-muted-foreground">Keine Anhänge verknüpft.</p>
+        <p v-if="!attachments.length" class="text-sm text-muted">Keine Anhänge verknüpft.</p>
         <ul v-else class="space-y-2">
           <li
             v-for="item in attachments"
@@ -218,10 +218,10 @@ async function copyPageLink() {
 
       <UCard :class="[portalCardClass(), 'rounded-2xl']" :ui="{ body: 'space-y-3 p-4' }">
         <h3 class="flex items-center gap-2 text-sm font-semibold">
-          <UIcon name="i-lucide-book-open" class="size-4 text-muted-foreground" aria-hidden="true" />
+          <UIcon name="i-lucide-book-open" class="size-4 text-muted" aria-hidden="true" />
           Verknüpfte Kursvorlagen ({{ templates.length }})
         </h3>
-        <p v-if="!templates.length" class="text-sm text-muted-foreground">Keine Kursvorlagen verknüpft.</p>
+        <p v-if="!templates.length" class="text-sm text-muted">Keine Kursvorlagen verknüpft.</p>
         <ul v-else class="flex flex-wrap gap-2">
           <li v-for="tpl in templates" :key="tpl.template_id">
             <UBadge :color="tpl.archived ? 'neutral' : 'info'" variant="soft" class="gap-1">
@@ -233,10 +233,15 @@ async function copyPageLink() {
       </UCard>
     </div>
 
-    <UModal v-model:open="historyOpen" :ui="{ content: 'max-w-3xl' }">
+    <UModal
+      v-model:open="historyOpen"
+      title="Versionshistorie"
+      :description="page.title"
+      :ui="{ content: 'max-w-3xl' }"
+    >
       <template #header>
         <div class="flex items-center gap-2">
-          <UIcon name="i-lucide-history" class="size-5 text-muted-foreground" aria-hidden="true" />
+          <UIcon name="i-lucide-history" class="size-5 text-muted" aria-hidden="true" />
           <h3 class="font-display text-lg font-semibold">Versionshistorie</h3>
         </div>
       </template>
@@ -259,7 +264,7 @@ async function copyPageLink() {
                 </UBadge>
                 <UBadge color="neutral" variant="soft" class="uppercase">{{ rev.locale }}</UBadge>
               </div>
-              <span class="text-xs text-muted-foreground tabular-nums">
+              <span class="text-xs text-muted tabular-nums">
                 <template v-if="rev.editor_name">{{ rev.editor_name }} · </template>
                 {{ formatDateTimeDe(rev.created_at) }}
               </span>
@@ -267,7 +272,7 @@ async function copyPageLink() {
             <p class="font-medium wrap-anywhere">{{ rev.title }}</p>
             <div class="rounded-lg border border-hairline/70 bg-surface-muted/30 p-3 text-sm">
               <ForumDocument v-if="rev.content.content?.length" :node="rev.content" />
-              <span v-else class="text-muted-foreground">Leerer Inhalt</span>
+              <span v-else class="text-muted">Leerer Inhalt</span>
             </div>
           </UCard>
         </div>

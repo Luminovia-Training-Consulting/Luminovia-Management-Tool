@@ -566,7 +566,7 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
       <UButton v-if="data.requests.items.length" class="rounded-full" @click="open = true"
         >Rückgaben prüfen · {{ data.requests.items.length }}</UButton
       >
-      <p v-else class="text-sm text-muted-foreground">Keine offenen Rückgaben zur Prüfung.</p>
+      <p v-else class="text-sm text-muted">Keine offenen Rückgaben zur Prüfung.</p>
       <JobOverview
         :job="data.detail"
         verified
@@ -601,7 +601,7 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
             v-if="permissions.includes('jobs.manage')"
             class="grid gap-2 rounded-lg border border-hairline bg-surface-muted/40 p-3"
           >
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            <label class="grid gap-1 text-xs font-medium text-muted">
               Sichtbarkeit für neuen Upload
               <USelect
                 :model-value="uploadScope"
@@ -729,6 +729,7 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
         :busy="busy"
         :failed="!!error"
         @close="close"
+        @reload="refreshDetail"
         @decide="decide"
       />
     </template>

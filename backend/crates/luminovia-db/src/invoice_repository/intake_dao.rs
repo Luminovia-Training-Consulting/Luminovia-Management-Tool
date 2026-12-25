@@ -13,7 +13,7 @@ use sea_query::{
 use sqlx::{Error, PgConnection};
 use std::sync::LazyLock;
 fn actor() -> Expr {
-    Func::cust("auth.uid").into()
+    crate::invoice_repository::builder::auth_uid()
 }
 fn fixed(s: &'static str) -> Expr {
     Expr::Constant(s.into())

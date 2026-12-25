@@ -24,9 +24,10 @@ import ExportButton from '~/components/atoms/ExportButton.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-const props = withDefaults(defineProps<{ ctx: AdminContext; period: Period; embedded?: boolean }>(), {
-  embedded: false,
-})
+const props = withDefaults(
+  defineProps<{ ctx: AdminContext; period: Period; embedded?: boolean; refreshTick?: number }>(),
+  { embedded: false, refreshTick: 0 },
+)
 let activeController: AbortController | undefined
 onScopeDispose(() => activeController?.abort())
 const report = shallowRef<Training>(),
@@ -37,6 +38,7 @@ const issueStatus = ref<'all' | 'acknowledged' | 'unacknowledged' | 'open' | 'do
 const draft = ref({ assignee: props.ctx.session.user.id, reason: '', deadline: '' })
 const busy = ref(false),
   error = ref(false),
+  actionError = ref(''),
   warning = ref(''),
   show = ref(false),
   selected = shallowRef<TrainingIssue>()
@@ -122,37 +124,49 @@ function exportIssuesCsv() {
   )
 }
 async function load(change?: (ctx: AdminContext) => Promise<unknown>) {
+  if (change && busy.value) return
   activeController?.abort()
   const controller = new AbortController()
   activeController = controller
   const ctx = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
   busy.value = true
   error.value = false
+  actionError.value = ''
   warning.value = ''
+  let changed = false
   try {
     if (change) {
       await change(ctx)
+      changed = true
       invalidateDomainQueries('course-', 'dashboard')
+      if (ctx.signal.aborted) return
+      selected.value = undefined
     }
-    if (ctx.signal.aborted) return
-    selected.value = undefined
     report.value = await trainingReport(ctx, props.period, filters.value)
   } catch (e) {
     if (ctx.signal.aborted) return
-    if (e instanceof Error && e.message === 'deadline')
+    if (e instanceof Error && e.message === 'deadline') {
       warning.value =
         'Zuständigkeit und Frist prüfen. Die Frist muss in der Zukunft und spätestens am Kursstart liegen.'
-    else error.value = true
+    } else if (changed && report.value) {
+      actionError.value = 'Änderung gespeichert, Aktualisierung fehlgeschlagen. Bitte neu laden.'
+    } else if (report.value) {
+      actionError.value = 'Aktualisierung fehlgeschlagen. Der zuletzt geladene Stand bleibt sichtbar.'
+    } else {
+      error.value = true
+    }
   } finally {
     if (activeController === controller) busy.value = false
   }
 }
 async function start(issue: TrainingIssue) {
+  if (busy.value) return
   activeController?.abort()
   const controller = new AbortController()
   activeController = controller
   const ctx = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
   busy.value = true
+  actionError.value = ''
   try {
     staff.value = await assignees(ctx)
     if (ctx.signal.aborted) return
@@ -164,7 +178,9 @@ async function start(issue: TrainingIssue) {
     }
     warning.value = ''
   } catch {
-    if (!ctx.signal.aborted) error.value = true
+    if (!ctx.signal.aborted) {
+      actionError.value = 'Zuständige Personen konnten nicht geladen werden. Bitte erneut versuchen.'
+    }
   } finally {
     if (activeController === controller) busy.value = false
   }
@@ -178,7 +194,7 @@ function submit() {
   )
 }
 watch(
-  [() => props.period.from, () => props.period.until],
+  [() => props.period.from, () => props.period.until, () => props.refreshTick],
   () => {
     void load()
   },
@@ -201,9 +217,16 @@ watch(
         CSV
       </ExportButton>
     </div>
-    <AsyncState v-if="error" state="unavailable" @retry="load()" />
+    <AsyncState v-if="error && !report" state="unavailable" @retry="load()" />
     <AsyncState v-else-if="!report" state="loading" />
     <template v-else>
+      <UAlert v-if="actionError" color="error" variant="subtle" role="alert" :description="actionError">
+        <template #actions>
+          <UButton color="neutral" variant="outline" size="sm" :disabled="busy" @click="load()">
+            Erneut laden
+          </UButton>
+        </template>
+      </UAlert>
       <div class="grid gap-3 md:grid-cols-2">
         <label class="grid gap-1 font-medium"
           >Unternehmen<USelect
@@ -294,9 +317,7 @@ watch(
           label="Bestätigte Hinweise anzeigen"
           @update:model-value="show = $event === true"
         />
-        <p v-if="!issues.length" class="text-xs text-muted-foreground">
-          Keine Hinweise für die aktuelle Filterung.
-        </p>
+        <p v-if="!issues.length" class="text-xs text-muted">Keine Hinweise für die aktuelle Filterung.</p>
         <div
           v-for="issue in issues"
           :key="issue.run_id + issue.code"
@@ -318,7 +339,7 @@ watch(
               {{ states[issue.escalation.state] }}
             </UBadge>
           </div>
-          <p class="text-muted-foreground tabular-nums">
+          <p class="text-muted tabular-nums">
             {{ dateTime(issue.starts_at, 'de', report.time_zone) }}
           </p>
           <NuxtLink
@@ -408,16 +429,14 @@ watch(
               :key="item.week"
               class="grid gap-0.5 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3 tabular-nums"
             >
-              <span class="text-xs font-medium text-muted-foreground">Woche ab {{ item.week }}</span>
+              <span class="text-xs font-medium text-muted">Woche ab {{ item.week }}</span>
               <strong class="font-display text-base font-semibold">
                 {{ formatMinutes(item.free_minutes) }} frei
               </strong>
-              <span class="text-xs text-muted-foreground">
-                {{ numberFormat.format(item.people) }} Personen
-              </span>
+              <span class="text-xs text-muted"> {{ numberFormat.format(item.people) }} Personen </span>
             </div>
           </div>
-          <p v-for="row in report.capacity.absences" :key="row.id" class="text-muted-foreground tabular-nums">
+          <p v-for="row in report.capacity.absences" :key="row.id" class="text-muted tabular-nums">
             {{ row.name }} · {{ dateTime(row.starts_at, 'de', report.time_zone) }} –
             {{ dateTime(row.ends_at, 'de', report.time_zone) }}
           </p>
@@ -432,18 +451,14 @@ watch(
               class="grid gap-1 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3 tabular-nums"
             >
               <strong class="font-display text-base font-semibold">{{ row.currency }}</strong>
-              <span class="text-xs text-muted-foreground">
+              <span class="text-xs text-muted">
                 Berechnet: {{ money(row.invoiced, row.currency) }} · Bezahlt:
                 {{ money(row.received, row.currency) }}
               </span>
               <span class="text-sm font-medium"> Offen: {{ money(row.outstanding, row.currency) }} </span>
             </div>
           </div>
-          <p
-            v-for="row in report.receivables.overdue"
-            :key="row.id"
-            class="text-muted-foreground tabular-nums"
-          >
+          <p v-for="row in report.receivables.overdue" :key="row.id" class="text-muted tabular-nums">
             {{ row.number }} · {{ row.organisation }} · fällig {{ row.due_on }} ·
             {{ money(row.outstanding_total, row.currency) }}
           </p>

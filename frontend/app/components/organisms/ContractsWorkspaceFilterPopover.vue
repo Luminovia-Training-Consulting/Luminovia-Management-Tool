@@ -157,7 +157,7 @@ function onSortByChange(value: unknown) {
             Zurücksetzen
           </UButton>
         </div>
-        <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+        <label class="grid gap-1 text-xs font-medium text-muted">
           Status
           <USelect
             :model-value="statusFilter"
@@ -167,7 +167,7 @@ function onSortByChange(value: unknown) {
             @update:model-value="onStatusFilterChange"
           />
         </label>
-        <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+        <label class="grid gap-1 text-xs font-medium text-muted">
           Art
           <USelect
             :model-value="kindFilter"
@@ -177,7 +177,7 @@ function onSortByChange(value: unknown) {
             @update:model-value="onKindFilterChange"
           />
         </label>
-        <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+        <label class="grid gap-1 text-xs font-medium text-muted">
           Bestätigung
           <USelect
             :model-value="ackFilter"
@@ -187,7 +187,7 @@ function onSortByChange(value: unknown) {
             @update:model-value="onAckFilterChange"
           />
         </label>
-        <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+        <label class="grid gap-1 text-xs font-medium text-muted">
           Sortierung
           <USelect
             :model-value="sortBy"
@@ -198,7 +198,7 @@ function onSortByChange(value: unknown) {
           />
         </label>
         <div v-if="hasUser" class="grid gap-2 border-t border-hairline/70 pt-3">
-          <p class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+          <p class="flex items-center gap-1.5 text-xs font-semibold text-muted">
             <UIcon name="i-lucide-bookmark" class="size-3.5" aria-hidden="true" />
             Gespeicherte Ansichten
           </p>
@@ -243,7 +243,7 @@ function onSortByChange(value: unknown) {
                 color="neutral"
                 variant="ghost"
                 icon="i-lucide-x"
-                class="min-h-7 size-7 rounded-none px-1.5 text-muted-foreground hover:text-danger"
+                class="min-h-7 size-7 rounded-none px-1.5 text-muted hover:text-danger"
                 :aria-label="`Filteransicht ${preset.name} löschen`"
                 @click="emit('removePreset', preset.id)"
               />

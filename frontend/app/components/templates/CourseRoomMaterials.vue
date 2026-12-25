@@ -200,16 +200,16 @@ async function execute(action: 'resource_remove' | 'resource_acknowledge' | 'sha
       :key="`${workspace.id}:scorm`"
       :ctx="ctx"
       :run-id="workspace.id"
-      :editable="workspace.academy && workspace.access.staff && workspace.writable"
-      :allow-runtime="workspace.academy && workspace.lms"
-      :existing-only="!workspace.academy"
+      :editable="workspace.lms && workspace.access.staff && workspace.writable"
+      :allow-runtime="workspace.lms"
+      :existing-only="!workspace.lms"
     />
     <CourseH5pPlayback
       :key="`${workspace.id}:h5p`"
       :ctx="ctx"
       :run-id="workspace.id"
-      :allow-assessment="workspace.academy && workspace.lms"
-      :existing-only="!workspace.academy"
+      :allow-assessment="workspace.lms"
+      :existing-only="!workspace.lms"
     />
   </template>
   <UButton

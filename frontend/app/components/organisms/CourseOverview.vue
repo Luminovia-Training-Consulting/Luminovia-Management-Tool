@@ -182,89 +182,58 @@ const secondaryActions = computed<DropdownMenuItem[][]>(() => {
     </div>
     <dl class="grid gap-3 sm:grid-cols-2">
       <div v-if="course.organisations" class="flex items-start gap-2">
-        <UIcon
-          name="i-lucide-building-2"
-          class="mt-0.5 size-4 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
+        <UIcon name="i-lucide-building-2" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
         <div>
-          <dt class="text-xs text-muted-foreground">Unternehmen</dt>
+          <dt class="text-xs text-muted">Unternehmen</dt>
           <dd class="font-medium">{{ course.organisations.name }}</dd>
         </div>
       </div>
       <div class="flex items-start gap-2">
-        <UIcon
-          name="i-lucide-user-round"
-          class="mt-0.5 size-4 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
+        <UIcon name="i-lucide-user-round" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
         <div>
-          <dt class="text-xs text-muted-foreground">Dozent(en)</dt>
+          <dt class="text-xs text-muted">Dozent(en)</dt>
           <dd class="font-medium">{{ lecturers.length ? lecturers.join(', ') : 'Noch nicht besetzt' }}</dd>
         </div>
       </div>
       <div class="flex items-start gap-2">
-        <UIcon
-          name="i-lucide-monitor"
-          class="mt-0.5 size-4 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
+        <UIcon name="i-lucide-monitor" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
         <div>
-          <dt class="text-xs text-muted-foreground">Durchführung</dt>
+          <dt class="text-xs text-muted">Durchführung</dt>
           <dd class="font-medium">{{ deliveryLabel }}</dd>
         </div>
       </div>
       <div class="flex items-start gap-2">
-        <UIcon
-          name="i-lucide-globe"
-          class="mt-0.5 size-4 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
+        <UIcon name="i-lucide-globe" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
         <div>
-          <dt class="text-xs text-muted-foreground">Sprache</dt>
+          <dt class="text-xs text-muted">Sprache</dt>
           <dd class="font-medium">
             {{ course.teaching_language ? course.teaching_language.toUpperCase() : 'Nicht festgelegt' }}
           </dd>
         </div>
       </div>
       <div v-if="course.venue" class="flex items-start gap-2">
-        <UIcon
-          name="i-lucide-map-pin"
-          class="mt-0.5 size-4 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
+        <UIcon name="i-lucide-map-pin" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
         <div>
-          <dt class="text-xs text-muted-foreground">Ort</dt>
+          <dt class="text-xs text-muted">Ort</dt>
           <dd class="font-medium">{{ course.venue }}</dd>
         </div>
       </div>
       <div class="flex items-start gap-2">
-        <UIcon
-          name="i-lucide-calendar-range"
-          class="mt-0.5 size-4 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
+        <UIcon name="i-lucide-calendar-range" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
         <div>
-          <dt class="text-xs text-muted-foreground">Zeitraum</dt>
+          <dt class="text-xs text-muted">Zeitraum</dt>
           <dd class="font-medium tabular-nums">
             {{ sessionSpan ?? 'Noch keine Termine geplant' }}
-            <span
-              v-if="sessionSpan && course.time_zone"
-              class="block text-xs font-normal text-muted-foreground"
-            >
+            <span v-if="sessionSpan && course.time_zone" class="block text-xs font-normal text-muted">
               {{ course.time_zone }}
             </span>
           </dd>
         </div>
       </div>
       <div v-if="feeSummary" class="flex items-start gap-2">
-        <UIcon
-          name="i-lucide-banknote"
-          class="mt-0.5 size-4 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
+        <UIcon name="i-lucide-banknote" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
         <div>
-          <dt class="text-xs text-muted-foreground">Honorar / Vergütung</dt>
+          <dt class="text-xs text-muted">Honorar / Vergütung</dt>
           <dd class="font-semibold tabular-nums">{{ feeSummary }}</dd>
         </div>
       </div>
@@ -286,7 +255,7 @@ const secondaryActions = computed<DropdownMenuItem[][]>(() => {
         color="primary"
         variant="solid"
         icon="i-lucide-external-link"
-        class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+        class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
       >
         Auftrag öffnen
       </UButton>
@@ -295,7 +264,7 @@ const secondaryActions = computed<DropdownMenuItem[][]>(() => {
         color="primary"
         variant="solid"
         icon="i-lucide-list-checks"
-        class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+        class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
         @click="$emit('openJobs')"
       >
         Aufträge ansehen ({{ course.jobs.length }})

@@ -146,6 +146,29 @@ function addTopic(id: string) {
   if (choices.value.some((row) => row.id === id) && draft.value.topic_ids.length < 50)
     draft.value.topic_ids.push(id)
 }
+function unlockForRetry() {
+  failure.value = ''
+}
+function resetAndReload() {
+  failure.value = ''
+  draft.value = templateDraft(props.item)
+  budgetEdited.value = false
+  hadBudget.value = false
+  void loadCompanies()
+  void loadPlanningBudget()
+  if (props.item && draft.value.topic_ids.length > 0 && !topics.value) {
+    void loadTopics()
+  }
+}
+watch(
+  () => props.item?.id,
+  () => {
+    failure.value = ''
+    draft.value = templateDraft(props.item)
+    budgetEdited.value = false
+    hadBudget.value = false
+  },
+)
 async function submit() {
   if (!initial || !client || busy.value || failure.value === unconfirmed) return
   busy.value = true
@@ -349,6 +372,14 @@ async function submit() {
             :disabled="busy || failure === unconfirmed"
             >{{ busy ? 'Wird gespeichert …' : 'Speichern' }}</UButton
           >
+          <template v-if="failure === unconfirmed">
+            <UButton type="button" color="neutral" variant="outline" :disabled="busy" @click="unlockForRetry">
+              Entsperren &amp; erneut versuchen
+            </UButton>
+            <UButton type="button" color="neutral" variant="outline" :disabled="busy" @click="resetAndReload">
+              Zurücksetzen &amp; neu laden
+            </UButton>
+          </template>
           <UButton type="button" color="neutral" variant="ghost" :disabled="busy" @click="emit('close')"
             >Abbrechen</UButton
           >

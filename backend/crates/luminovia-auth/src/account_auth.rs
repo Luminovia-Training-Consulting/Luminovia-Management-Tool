@@ -161,6 +161,12 @@ pub mod session {
         max_ttl: Duration,
     }
 
+    struct EffectiveRevocation {
+        state: Option<AccountRevocationState>,
+        force_refresh_before: Option<u64>,
+        cache_hit: bool,
+    }
+
     impl RevocationCache {
         fn new(max_ttl: Duration) -> Self {
             let capped = max_ttl.min(MAX_CACHE_TTL);
@@ -179,25 +185,45 @@ pub mod session {
             }
         }
 
-        async fn effective(&self, user_id: &str) -> (Option<AccountRevocationState>, Option<u64>) {
+        async fn effective(&self, user_id: &str) -> EffectiveRevocation {
             let cached = if self.max_ttl.is_zero() {
                 None
             } else {
                 self.cache.get(user_id).await
             };
+            let cache_hit = cached.is_some();
             let watermark = self.watermarks.get(user_id).await;
-            match (cached, watermark) {
+            let (state, force_refresh_before) = match (cached, watermark) {
                 (Some(rev), Some(wm)) => {
-                    let state = if wm.state.roles_epoch >= rev.roles_epoch {
+                    let state = if wm.state.roles_epoch > rev.roles_epoch {
                         wm.state
-                    } else {
+                    } else if rev.roles_epoch > wm.state.roles_epoch {
                         rev
+                    } else {
+                        // Same epoch: preserve a cached GoTrue ban/inactivity observation
+                        // alongside any watermark fields (e.g. deleted or revoked_sessions).
+                        AccountRevocationState {
+                            active: wm.state.active && rev.active,
+                            banned: wm.state.banned || rev.banned,
+                            deleted: wm.state.deleted || rev.deleted,
+                            min_valid_iat: match (wm.state.min_valid_iat, rev.min_valid_iat) {
+                                (Some(a), Some(b)) => Some(a.max(b)),
+                                (a, b) => a.or(b),
+                            },
+                            revoked_sessions: wm.state.revoked_sessions,
+                            roles_epoch: wm.state.roles_epoch,
+                        }
                     };
                     (Some(state), wm.force_refresh_before)
                 }
                 (None, Some(wm)) => (Some(wm.state), wm.force_refresh_before),
                 (Some(rev), None) => (Some(rev), None),
                 (None, None) => (None, None),
+            };
+            EffectiveRevocation {
+                state,
+                force_refresh_before,
+                cache_hit,
             }
         }
     }
@@ -801,6 +827,10 @@ pub mod session {
         is_anonymous: bool,
         email: Option<String>,
         email_confirmed_at: Option<String>,
+        #[serde(default)]
+        banned_until: Option<String>,
+        #[serde(default)]
+        deleted_at: Option<String>,
     }
 
     #[derive(serde::Deserialize)]
@@ -957,25 +987,63 @@ pub mod session {
         parse_bearer(header, issuer).map(|parsed| parsed.claims)
     }
 
-    // Only the response to the exact caller token is allowed to supply the
-    // account. Unverified local JWT decoding has no authority without this comparison.
-    fn verified_session_with_email(
+    enum RemoteAuthError {
+        Status(StatusCode),
+        Banned,
+        Deleted,
+    }
+
+    fn is_banned_now(banned_until: Option<&str>, now: jiff::Timestamp) -> bool {
+        let Some(raw) = banned_until
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        else {
+            return false;
+        };
+        match raw.parse::<jiff::Timestamp>() {
+            Ok(until) => until >= now,
+            // Fail closed when GoTrue returns an unparseable non-empty ban timestamp.
+            Err(_) => true,
+        }
+    }
+
+    fn verify_identity(
         claims: Claims,
         body: &[u8],
-    ) -> Option<(InvoiceSession, Option<String>)> {
-        let user: Identity = serde_json::from_slice(body).ok()?;
+        now: jiff::Timestamp,
+    ) -> Result<(InvoiceSession, Option<String>), RemoteAuthError> {
+        let user: Identity = serde_json::from_slice(body)
+            .map_err(|_| RemoteAuthError::Status(StatusCode::UNAUTHORIZED))?;
         if user.is_anonymous || user.role != claims.role || user.aud != claims.aud {
-            return None;
+            return Err(RemoteAuthError::Status(StatusCode::UNAUTHORIZED));
         }
-        let actor = user.id.parse::<UserId>().ok()?;
-        if claims.sub.parse::<UserId>().ok()? != actor {
-            return None;
+        let actor = user
+            .id
+            .parse::<UserId>()
+            .map_err(|_| RemoteAuthError::Status(StatusCode::UNAUTHORIZED))?;
+        if claims
+            .sub
+            .parse::<UserId>()
+            .map_err(|_| RemoteAuthError::Status(StatusCode::UNAUTHORIZED))?
+            != actor
+        {
+            return Err(RemoteAuthError::Status(StatusCode::UNAUTHORIZED));
+        }
+        if user
+            .deleted_at
+            .as_deref()
+            .is_some_and(|at| !at.trim().is_empty())
+        {
+            return Err(RemoteAuthError::Deleted);
+        }
+        if is_banned_now(user.banned_until.as_deref(), now) {
+            return Err(RemoteAuthError::Banned);
         }
         let email = user
             .email_confirmed_at
             .filter(|at| !at.is_empty())
             .and(user.email);
-        Some((
+        Ok((
             InvoiceSession {
                 actor,
                 session_id: claims.session_id,
@@ -985,9 +1053,73 @@ pub mod session {
         ))
     }
 
+    // Only the response to the exact caller token is allowed to supply the
+    // account. Unverified local JWT decoding has no authority without this comparison.
+    #[cfg(test)]
+    fn verified_session_with_email(
+        claims: Claims,
+        body: &[u8],
+    ) -> Option<(InvoiceSession, Option<String>)> {
+        verify_identity(claims, body, jiff::Timestamp::now()).ok()
+    }
+
     #[cfg(test)]
     fn verified_session(claims: Claims, body: &[u8]) -> Option<InvoiceSession> {
         verified_session_with_email(claims, body).map(|(session, _)| session)
+    }
+
+    async fn record_verified_active(caches: &AuthCaches, user_id: &str, observed_epoch: u64) {
+        if caches.revocations.max_ttl.is_zero() {
+            return;
+        }
+        let _guard = caches.revocation_lock.lock().await;
+        match caches.revocations.watermarks.get(user_id).await {
+            Some(entry) => {
+                if entry.state.roles_epoch != observed_epoch
+                    || !entry.state.active
+                    || entry.state.banned
+                    || entry.state.deleted
+                {
+                    return;
+                }
+                caches
+                    .revocations
+                    .cache
+                    .insert(user_id.to_owned(), entry.state)
+                    .await;
+            }
+            None if observed_epoch == 0 => {
+                caches
+                    .revocations
+                    .cache
+                    .insert(user_id.to_owned(), AccountRevocationState::default_active())
+                    .await;
+            }
+            None => {}
+        }
+    }
+
+    async fn record_verified_banned(caches: &AuthCaches, user_id: &str, observed_epoch: u64) {
+        if caches.revocations.max_ttl.is_zero() {
+            return;
+        }
+        let _guard = caches.revocation_lock.lock().await;
+        let mut state = match caches.revocations.watermarks.get(user_id).await {
+            Some(entry) if entry.state.roles_epoch == observed_epoch => entry.state,
+            Some(_) => return,
+            None if observed_epoch == 0 => AccountRevocationState::default_active(),
+            None => return,
+        };
+        if state.deleted {
+            return;
+        }
+        state.active = false;
+        state.banned = true;
+        caches
+            .revocations
+            .cache
+            .insert(user_id.to_owned(), state)
+            .await;
     }
 
     async fn verify_remote(
@@ -996,33 +1128,74 @@ pub mod session {
         key: &HeaderValue,
         authorization: HeaderValue,
         claims: Claims,
-    ) -> Result<(InvoiceSession, Option<String>), StatusCode> {
+    ) -> Result<(InvoiceSession, Option<String>), RemoteAuthError> {
         let mut response = client
             .get(resource(base, "/auth/v1/user"))
             .header("apikey", key.clone())
             .header(AUTHORIZATION, authorization)
             .send()
             .await
-            .map_err(|_| StatusCode::BAD_GATEWAY)?;
+            .map_err(|_| RemoteAuthError::Status(StatusCode::BAD_GATEWAY))?;
         match response.status() {
             StatusCode::OK => {}
             status @ (StatusCode::UNAUTHORIZED
             | StatusCode::FORBIDDEN
-            | StatusCode::TOO_MANY_REQUESTS) => return Err(status),
-            _ => return Err(StatusCode::BAD_GATEWAY),
+            | StatusCode::TOO_MANY_REQUESTS) => return Err(RemoteAuthError::Status(status)),
+            _ => return Err(RemoteAuthError::Status(StatusCode::BAD_GATEWAY)),
         }
         let mut body = Vec::new();
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|_| StatusCode::BAD_GATEWAY)?
+            .map_err(|_| RemoteAuthError::Status(StatusCode::BAD_GATEWAY))?
         {
             if chunk.len() > MAX_IDENTITY_BYTES.saturating_sub(body.len()) {
-                return Err(StatusCode::BAD_GATEWAY);
+                return Err(RemoteAuthError::Status(StatusCode::BAD_GATEWAY));
             }
             body.extend_from_slice(&chunk);
         }
-        verified_session_with_email(claims, &body).ok_or(StatusCode::UNAUTHORIZED)
+        verify_identity(claims, &body, jiff::Timestamp::now())
+    }
+
+    #[derive(Clone, Copy)]
+    struct RemoteAuthTarget<'a> {
+        client: &'a Client,
+        base: &'a Url,
+        key: &'a HeaderValue,
+    }
+
+    async fn verify_remote_checked(
+        caches: &AuthCaches,
+        target: RemoteAuthTarget<'_>,
+        authorization: HeaderValue,
+        claims: Claims,
+        user_key: &str,
+        observed_epoch: u64,
+    ) -> Result<(InvoiceSession, Option<String>), StatusCode> {
+        match verify_remote(
+            target.client,
+            target.base,
+            target.key,
+            authorization,
+            claims,
+        )
+        .await
+        {
+            Ok(verified) => {
+                record_verified_active(caches, user_key, observed_epoch).await;
+                Ok(verified)
+            }
+            Err(RemoteAuthError::Banned) => {
+                record_verified_banned(caches, user_key, observed_epoch).await;
+                evict_user_sessions(caches, user_key).await;
+                Err(StatusCode::UNAUTHORIZED)
+            }
+            Err(RemoteAuthError::Deleted) => {
+                revoke_user_in(caches, user_key, false, true).await;
+                Err(StatusCode::UNAUTHORIZED)
+            }
+            Err(RemoteAuthError::Status(status)) => Err(status),
+        }
     }
 
     async fn authenticate_with_email_inner(
@@ -1046,8 +1219,11 @@ pub mod session {
         let user_key = actor.to_string();
         let session_id = parsed.claims.session_id.clone();
         let iat = parsed.claims.iat;
-        let (revocation_state, force_refresh_before) =
-            caches.revocations.effective(&user_key).await;
+        let EffectiveRevocation {
+            state: revocation_state,
+            force_refresh_before,
+            cache_hit,
+        } = caches.revocations.effective(&user_key).await;
         if revocation_state
             .as_ref()
             .is_some_and(|state| revocation_blocks_token(state, &session_id, iat))
@@ -1057,6 +1233,7 @@ pub mod session {
         let mut current_epoch = revocation_state
             .as_ref()
             .map_or(0, |state| state.roles_epoch);
+        let mut need_revocation_check = !cache_hit && !caches.revocations.max_ttl.is_zero();
         let mut force_refresh = needs_force_refresh(force_refresh_before, iat);
         if !force_refresh && let Some(parts) = parsed.asymmetric.as_ref() {
             match verify_asymmetric_local(&caches.jwks, client, &validated_base, parts).await {
@@ -1069,8 +1246,11 @@ pub mod session {
                     {
                         return Err(StatusCode::UNAUTHORIZED);
                     }
-                    let (post_state, post_refresh_before) =
-                        caches.revocations.effective(&user_key).await;
+                    let EffectiveRevocation {
+                        state: post_state,
+                        force_refresh_before: post_refresh_before,
+                        cache_hit: post_cache_hit,
+                    } = caches.revocations.effective(&user_key).await;
                     if post_state
                         .as_ref()
                         .is_some_and(|state| revocation_blocks_token(state, &session_id, iat))
@@ -1080,9 +1260,14 @@ pub mod session {
                     if let Some(state) = post_state.as_ref() {
                         current_epoch = state.roles_epoch;
                     }
+                    if post_cache_hit {
+                        need_revocation_check = false;
+                    } else if !caches.revocations.max_ttl.is_zero() {
+                        need_revocation_check = true;
+                    }
                     if needs_force_refresh(post_refresh_before, iat) {
                         force_refresh = true;
-                    } else {
+                    } else if !need_revocation_check {
                         let session = InvoiceSession {
                             actor,
                             session_id: session_id.clone(),
@@ -1107,10 +1292,22 @@ pub mod session {
                 LookupOutcome::Missing => {}
             }
         }
+        let target = RemoteAuthTarget {
+            client,
+            base: &validated_base,
+            key,
+        };
         if caches.sessions.max_ttl.is_zero() || force_refresh {
-            let result =
-                verify_remote(client, &validated_base, key, authorization, parsed.claims).await?;
-            let (post_state, _) = caches.revocations.effective(&user_key).await;
+            let result = verify_remote_checked(
+                caches,
+                target,
+                authorization,
+                parsed.claims,
+                &user_key,
+                current_epoch,
+            )
+            .await?;
+            let post_state = caches.revocations.effective(&user_key).await.state;
             if post_state
                 .as_ref()
                 .is_some_and(|state| revocation_blocks_token(state, &session_id, iat))
@@ -1120,7 +1317,9 @@ pub mod session {
             return Ok(result);
         }
         let digest = cache_key(&validated_base, key, &authorization);
-        if let Some(existing) = caches.sessions.cache.get(&digest).await {
+        if need_revocation_check {
+            caches.sessions.cache.invalidate(&digest).await;
+        } else if let Some(existing) = caches.sessions.cache.get(&digest).await {
             if existing.roles_epoch == current_epoch {
                 return Ok(existing.into_tuple());
             }
@@ -1131,10 +1330,16 @@ pub mod session {
             .sessions
             .cache
             .try_get_with(digest, async {
-                let (session, email) =
-                    verify_remote(client, &validated_base, key, authorization, parsed.claims)
-                        .await?;
-                let (post_state, _) = caches.revocations.effective(&user_key).await;
+                let (session, email) = verify_remote_checked(
+                    caches,
+                    target,
+                    authorization,
+                    parsed.claims,
+                    &user_key,
+                    current_epoch,
+                )
+                .await?;
+                let post_state = caches.revocations.effective(&user_key).await.state;
                 if post_state
                     .as_ref()
                     .is_some_and(|state| revocation_blocks_token(state, &session_id, iat))
@@ -1156,7 +1361,7 @@ pub mod session {
             })
             .await
             .map_err(|status| *status)?;
-        let (post_state, _) = caches.revocations.effective(&user_key).await;
+        let post_state = caches.revocations.effective(&user_key).await.state;
         if post_state
             .as_ref()
             .is_some_and(|state| revocation_blocks_token(state, &session_id, iat))
@@ -1186,16 +1391,30 @@ pub mod session {
         let user_key = actor.to_string();
         let session_id = parsed.claims.session_id.clone();
         let iat = parsed.claims.iat;
-        let (revocation_state, _) = caches.revocations.effective(&user_key).await;
+        let revocation_state = caches.revocations.effective(&user_key).await.state;
         if revocation_state
             .as_ref()
             .is_some_and(|state| revocation_blocks_token(state, &session_id, iat))
         {
             return Err(StatusCode::UNAUTHORIZED);
         }
+        let observed_epoch = revocation_state
+            .as_ref()
+            .map_or(0, |state| state.roles_epoch);
         let digest = cache_key(&validated_base, key, &authorization);
-        let result =
-            verify_remote(client, &validated_base, key, authorization, parsed.claims).await;
+        let result = verify_remote_checked(
+            caches,
+            RemoteAuthTarget {
+                client,
+                base: &validated_base,
+                key,
+            },
+            authorization,
+            parsed.claims,
+            &user_key,
+            observed_epoch,
+        )
+        .await;
         if !caches.sessions.max_ttl.is_zero()
             && matches!(
                 result,
@@ -1205,7 +1424,7 @@ pub mod session {
             caches.sessions.cache.invalidate(&digest).await;
         }
         if result.is_ok() {
-            let (post_state, _) = caches.revocations.effective(&user_key).await;
+            let post_state = caches.revocations.effective(&user_key).await.state;
             if post_state
                 .as_ref()
                 .is_some_and(|state| revocation_blocks_token(state, &session_id, iat))
@@ -1217,6 +1436,54 @@ pub mod session {
     }
 
     async fn invalidate_user_in(caches: &AuthCaches, user_id: &str) {
+        let Some(canonical) = canonical_user_id(user_id) else {
+            return;
+        };
+        let now_secs = now_unix_secs().unwrap_or(0);
+        {
+            let _guard = caches.revocation_lock.lock().await;
+            let existing = caches.revocations.watermarks.get(&canonical).await;
+            let deleted = existing.as_ref().is_some_and(|entry| entry.state.deleted);
+            let banned = existing.as_ref().is_some_and(|entry| entry.state.banned);
+            let min_valid_iat = if deleted || banned {
+                existing
+                    .as_ref()
+                    .and_then(|entry| entry.state.min_valid_iat)
+            } else {
+                None
+            };
+            let revoked_sessions = existing
+                .as_ref()
+                .map(|entry| entry.state.revoked_sessions.clone())
+                .unwrap_or_default();
+            let roles_epoch = existing
+                .as_ref()
+                .map_or(1, |entry| entry.state.roles_epoch.saturating_add(1));
+            let state = AccountRevocationState {
+                active: !deleted && !banned,
+                banned,
+                deleted,
+                min_valid_iat,
+                revoked_sessions,
+                roles_epoch,
+            };
+            caches
+                .revocations
+                .watermarks
+                .insert(
+                    canonical.clone(),
+                    WatermarkEntry {
+                        state,
+                        force_refresh_before: Some(now_secs),
+                    },
+                )
+                .await;
+            caches.revocations.cache.invalidate(&canonical).await;
+        }
+        evict_user_sessions(caches, &canonical).await;
+    }
+
+    async fn clear_ban_in(caches: &AuthCaches, user_id: &str) {
         let Some(canonical) = canonical_user_id(user_id) else {
             return;
         };
@@ -1261,6 +1528,35 @@ pub mod session {
             caches.revocations.cache.invalidate(&canonical).await;
         }
         evict_user_sessions(caches, &canonical).await;
+    }
+
+    async fn seed_revoked_users_in<I, S>(
+        caches: &AuthCaches,
+        user_ids: I,
+        banned: bool,
+        deleted: bool,
+    ) -> usize
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        if !banned && !deleted {
+            return 0;
+        }
+        let mut seen = std::collections::HashSet::new();
+        let max_entries = MAX_WATERMARK_ENTRIES as usize;
+        for raw in user_ids {
+            if seen.len() >= max_entries {
+                break;
+            }
+            let Some(canonical) = canonical_user_id(raw.as_ref()) else {
+                continue;
+            };
+            if seen.insert(canonical.clone()) {
+                revoke_user_in(caches, &canonical, banned, deleted).await;
+            }
+        }
+        seen.len()
     }
 
     async fn revoke_user_in(caches: &AuthCaches, user_id: &str, banned: bool, deleted: bool) {
@@ -1371,17 +1667,36 @@ pub mod session {
         evict_user_sessions(caches, &canonical).await;
     }
 
-    /// Evict cached sessions and revocation entries for `user_id`, clear a
-    /// temporary ban while preserving permanent deletion, bump `roles_epoch`,
-    /// and force older tokens (`iat < now`) to verify freshly against GoTrue.
+    /// Evict cached sessions and revocation entries for `user_id`, preserve any
+    /// existing `banned` or `deleted` watermark, bump `roles_epoch`, and force
+    /// older tokens (`iat <= now`) to verify freshly against GoTrue.
     pub async fn invalidate_user(user_id: &str) {
         invalidate_user_in(global_caches(), user_id).await;
+    }
+
+    /// Explicitly clear a temporary ban watermark for `user_id` while
+    /// preserving permanent deletion, bump `roles_epoch`, and force older
+    /// tokens (`iat <= now`) to verify freshly against GoTrue.
+    pub async fn clear_ban(user_id: &str) {
+        clear_ban_in(global_caches(), user_id).await;
     }
 
     /// Immediately revoke all tokens for `user_id` across both local JWKS and
     /// cached session paths and evict the user's cached sessions.
     pub async fn revoke_user(user_id: &str, banned: bool, deleted: bool) {
         revoke_user_in(global_caches(), user_id, banned, deleted).await;
+    }
+
+    /// Pre-seed banned and/or deleted user IDs into the revocation watermark
+    /// cache (bounded by `MAX_WATERMARK_ENTRIES`) during service startup so
+    /// cold restarts reject revoked accounts immediately across JWKS and
+    /// cached session paths. Returns the count of unique valid IDs seeded.
+    pub async fn seed_revoked_users<I, S>(user_ids: I, banned: bool, deleted: bool) -> usize
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        seed_revoked_users_in(global_caches(), user_ids, banned, deleted).await
     }
 
     /// Immediately revoke a single `session_id` for `user_id` and evict the
@@ -1442,6 +1757,7 @@ pub mod session {
             user_hits: AtomicUsize,
             jwks_hits: AtomicUsize,
             jwks_body: RwLock<String>,
+            user_body: RwLock<Option<String>>,
             delay_ms: u64,
         }
 
@@ -1452,6 +1768,7 @@ pub mod session {
                     user_hits: AtomicUsize::new(0),
                     jwks_hits: AtomicUsize::new(0),
                     jwks_body: RwLock::new(jwks_body.to_string()),
+                    user_body: RwLock::new(None),
                     delay_ms,
                 })
             }
@@ -1593,15 +1910,22 @@ pub mod session {
                                     state.user_hits.fetch_add(1, Ordering::SeqCst);
                                     let code = state.user_status.load(Ordering::SeqCst);
                                     if code == 200 {
-                                        let body = json!({
-                                            "id": ID,
-                                            "role": "authenticated",
-                                            "aud": "authenticated",
-                                            "is_anonymous": false,
-                                            "email": "user@example.invalid",
-                                            "email_confirmed_at": "2026-01-01T00:00:00Z"
-                                        })
-                                        .to_string();
+                                        let body = state
+                                            .user_body
+                                            .read()
+                                            .unwrap()
+                                            .clone()
+                                            .unwrap_or_else(|| {
+                                                json!({
+                                                    "id": ID,
+                                                    "role": "authenticated",
+                                                    "aud": "authenticated",
+                                                    "is_anonymous": false,
+                                                    "email": "user@example.invalid",
+                                                    "email_confirmed_at": "2026-01-01T00:00:00Z"
+                                                })
+                                                .to_string()
+                                            });
                                         format!(
                                             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                                             body.len()
@@ -1942,16 +2266,115 @@ pub mod session {
             }
             assert_eq!(state.user_hits.load(Ordering::SeqCst), 3);
 
-            // Reactivation via invalidate_user (case-insensitive UUID) clears the ban watermark.
+            // Non-ban invalidate_user (case-insensitive UUID) preserves the ban watermark
+            // without hitting GoTrue; explicit clear_ban is required to reactivate.
             invalidate_user_in(&caches, &ID.to_ascii_uppercase()).await;
+            for tok in [old_tok.clone(), new_tok.clone(), hs_tok.clone()] {
+                assert_eq!(
+                    authenticate_with_email_inner(&caches, &client, &base, &key, tok, false)
+                        .await
+                        .err(),
+                    Some(StatusCode::UNAUTHORIZED)
+                );
+            }
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 3);
+
+            // Explicit clear_ban (case-insensitive UUID) clears the ban watermark
+            // and re-verifies once against GoTrue because revocations.cache was invalidated.
+            clear_ban_in(&caches, &ID.to_ascii_uppercase()).await;
             let _ = authenticate_with_email_inner(&caches, &client, &base, &key, new_tok, false)
                 .await
                 .unwrap();
-            assert_eq!(state.user_hits.load(Ordering::SeqCst), 3);
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 4);
             let _ = authenticate_with_email_inner(&caches, &client, &base, &key, old_tok, false)
                 .await
                 .unwrap();
-            assert_eq!(state.user_hits.load(Ordering::SeqCst), 4);
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 5);
+            let _ = stop.send(());
+        }
+
+        #[tokio::test]
+        async fn invalidate_user_and_revoke_user_never_downgrade_ban() {
+            let caches = AuthCaches::new(
+                Duration::from_secs(10),
+                Duration::from_secs(10),
+                JWKS_TTL,
+                JWKS_REFRESH_COOLDOWN,
+            );
+            revoke_user_in(&caches, ID, true, false).await;
+            let initial = caches.revocations.effective(ID).await.state.unwrap();
+            assert!(initial.banned && !initial.active && !initial.deleted);
+
+            invalidate_user_in(&caches, &ID.to_ascii_uppercase()).await;
+            let after_invalidate = caches.revocations.effective(ID).await.state.unwrap();
+            assert!(after_invalidate.banned && !after_invalidate.active);
+            assert!(after_invalidate.min_valid_iat.is_some());
+
+            revoke_user_in(&caches, ID, false, false).await;
+            let after_non_ban_revoke = caches.revocations.effective(ID).await.state.unwrap();
+            assert!(after_non_ban_revoke.banned && !after_non_ban_revoke.active);
+
+            // clear_ban clears ban without clearing deletion.
+            revoke_user_in(&caches, ID, true, true).await;
+            clear_ban_in(&caches, ID).await;
+            let after_clear_deleted = caches.revocations.effective(ID).await.state.unwrap();
+            assert!(!after_clear_deleted.banned && after_clear_deleted.deleted);
+            assert!(!after_clear_deleted.active);
+        }
+
+        #[tokio::test]
+        async fn seed_revoked_users_blocks_jwks_tokens_and_skips_invalid_ids() {
+            let (ec_key, ec_jwk) = p256_fixture("ec-seed", 0x99);
+            let state = MockAuthState::new(200, 0, json!({"keys": [ec_jwk]}));
+            let (base, stop) = spawn_auth_mock(Arc::clone(&state)).await;
+            let client = client().unwrap();
+            let key = publishable_key("sb_publishable_test").unwrap();
+            let issuer = resource(&base, "/auth/v1");
+            let caches = AuthCaches::new(
+                Duration::from_secs(10),
+                Duration::from_secs(10),
+                JWKS_TTL,
+                JWKS_REFRESH_COOLDOWN,
+            );
+            let other_id = "00000000-0000-4000-8000-000000000002";
+
+            assert_eq!(seed_revoked_users_in(&caches, [ID], false, false).await, 0);
+            let seeded = seed_revoked_users_in(
+                &caches,
+                ["not-a-uuid", ID, &ID.to_ascii_uppercase(), other_id],
+                true,
+                false,
+            )
+            .await;
+            assert_eq!(seeded, 2);
+
+            let now = now_unix_secs().unwrap();
+            let input = make_signing_input(
+                json!({"alg":"ES256","typ":"JWT","kid":"ec-seed"}),
+                make_payload(issuer.as_str(), json!({"iat": now})),
+            );
+            let sig: P256Signature = ec_key
+                .sign_prehash(&Sha256::digest(input.as_bytes()))
+                .unwrap();
+            let tok = bearer_token(&input, &sig.to_bytes());
+
+            assert_eq!(
+                authenticate_with_email_inner(&caches, &client, &base, &key, tok.clone(), false)
+                    .await
+                    .err(),
+                Some(StatusCode::UNAUTHORIZED)
+            );
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 0);
+
+            // Seeded ban survives non-ban invalidate_user.
+            invalidate_user_in(&caches, ID).await;
+            assert_eq!(
+                authenticate_with_email_inner(&caches, &client, &base, &key, tok, false)
+                    .await
+                    .err(),
+                Some(StatusCode::UNAUTHORIZED)
+            );
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 0);
             let _ = stop.send(());
         }
 
@@ -1995,17 +2418,257 @@ pub mod session {
                 .unwrap();
             let tok = bearer_token(&input, &sig.to_bytes());
 
+            // Cold revocation cache validates once against GoTrue and populates cache.
             let _ =
                 authenticate_with_email_inner(&caches, &client, &base, &key, tok.clone(), false)
                     .await
                     .unwrap();
-            assert_eq!(state.user_hits.load(Ordering::SeqCst), 0);
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 1);
+            // Warm cache serves the ES256 token via JWKS fast path without hitting GoTrue.
+            let _ =
+                authenticate_with_email_inner(&caches, &client, &base, &key, tok.clone(), false)
+                    .await
+                    .unwrap();
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 1);
 
             invalidate_user_in(&caches, ID).await;
             let _ = authenticate_with_email_inner(&caches, &client, &base, &key, tok, false)
                 .await
                 .unwrap();
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 2);
+            let _ = stop.send(());
+        }
+
+        #[tokio::test]
+        async fn revocation_cache_populates_on_miss_and_enforces_expiry() {
+            let (ec_key, ec_jwk) = p256_fixture("ec-miss", 0x77);
+            let state = MockAuthState::new(200, 0, json!({"keys": [ec_jwk]}));
+            let (base, stop) = spawn_auth_mock(Arc::clone(&state)).await;
+            let client = client().unwrap();
+            let key = publishable_key("sb_publishable_test").unwrap();
+            let issuer = resource(&base, "/auth/v1");
+            let caches = AuthCaches::new(
+                Duration::from_secs(10),
+                Duration::from_millis(80),
+                JWKS_TTL,
+                JWKS_REFRESH_COOLDOWN,
+            );
+            let now = now_unix_secs().unwrap();
+            let input = make_signing_input(
+                json!({"alg":"ES256","typ":"JWT","kid":"ec-miss"}),
+                make_payload(issuer.as_str(), json!({"iat": now})),
+            );
+            let sig: P256Signature = ec_key
+                .sign_prehash(&Sha256::digest(input.as_bytes()))
+                .unwrap();
+            let tok = bearer_token(&input, &sig.to_bytes());
+
+            // Cold start (simulating restart) verifies against GoTrue and populates revocations.cache.
+            let _ =
+                authenticate_with_email_inner(&caches, &client, &base, &key, tok.clone(), false)
+                    .await
+                    .unwrap();
             assert_eq!(state.user_hits.load(Ordering::SeqCst), 1);
+            assert!(caches.revocations.cache.get(ID).await.is_some());
+
+            // Second call within TTL hits the populated revocation cache and JWKS fast path.
+            let _ =
+                authenticate_with_email_inner(&caches, &client, &base, &key, tok.clone(), false)
+                    .await
+                    .unwrap();
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 1);
+
+            // Simulate a direct GoTrue revocation after cache TTL expires; next request must reject
+            // even though session_ttl (10s) has not expired.
+            state.user_status.store(401, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            assert_eq!(
+                authenticate_with_email_inner(&caches, &client, &base, &key, tok, false)
+                    .await
+                    .err(),
+                Some(StatusCode::UNAUTHORIZED)
+            );
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 2);
+            let _ = stop.send(());
+        }
+
+        #[tokio::test]
+        async fn rejects_banned_and_deleted_identities_and_merges_same_epoch_watermark() {
+            let fixed_now = "2026-12-25T15:00:00Z".parse::<jiff::Timestamp>().unwrap();
+            let make_claims = || {
+                let tok = make_token(ISSUER, 4_102_444_800);
+                claims(&tok, ISSUER).unwrap()
+            };
+            let base_user = |extra: Value| {
+                let mut user = json!({
+                    "id": ID,
+                    "role": "authenticated",
+                    "aud": "authenticated",
+                    "is_anonymous": false,
+                    "email": "user@example.invalid",
+                    "email_confirmed_at": "2026-01-01T00:00:00Z",
+                });
+                user.as_object_mut()
+                    .unwrap()
+                    .extend(extra.as_object().unwrap().clone());
+                serde_json::to_vec(&user).unwrap()
+            };
+
+            assert!(matches!(
+                verify_identity(
+                    make_claims(),
+                    &base_user(json!({"banned_until": "2026-12-25T15:00:00Z"})),
+                    fixed_now
+                ),
+                Err(RemoteAuthError::Banned)
+            ));
+            assert!(matches!(
+                verify_identity(
+                    make_claims(),
+                    &base_user(json!({"banned_until": "2099-01-01T00:00:00Z"})),
+                    fixed_now
+                ),
+                Err(RemoteAuthError::Banned)
+            ));
+            assert!(matches!(
+                verify_identity(
+                    make_claims(),
+                    &base_user(json!({"banned_until": "invalid-timestamp"})),
+                    fixed_now
+                ),
+                Err(RemoteAuthError::Banned)
+            ));
+            assert!(
+                verify_identity(
+                    make_claims(),
+                    &base_user(json!({"banned_until": "2020-01-01T00:00:00Z"})),
+                    fixed_now
+                )
+                .is_ok()
+            );
+            assert!(
+                verify_identity(
+                    make_claims(),
+                    &base_user(json!({"banned_until": null, "deleted_at": null})),
+                    fixed_now
+                )
+                .is_ok()
+            );
+            assert!(matches!(
+                verify_identity(
+                    make_claims(),
+                    &base_user(json!({"deleted_at": "2026-12-25T14:00:00Z"})),
+                    fixed_now
+                ),
+                Err(RemoteAuthError::Deleted)
+            ));
+
+            // End-to-end HTTP verification for banned_until caching alongside same-epoch watermark.
+            let (ec_key, ec_jwk) = p256_fixture("ec-ban", 0x88);
+            let state = MockAuthState::new(200, 0, json!({"keys": [ec_jwk]}));
+            *state.user_body.write().unwrap() = Some(
+                json!({
+                    "id": ID,
+                    "role": "authenticated",
+                    "aud": "authenticated",
+                    "is_anonymous": false,
+                    "banned_until": "2099-01-01T00:00:00Z"
+                })
+                .to_string(),
+            );
+            let (base, stop) = spawn_auth_mock(Arc::clone(&state)).await;
+            let client = client().unwrap();
+            let key = publishable_key("sb_publishable_test").unwrap();
+            let issuer = resource(&base, "/auth/v1");
+            let caches = AuthCaches::new(
+                Duration::from_secs(10),
+                Duration::from_millis(80),
+                JWKS_TTL,
+                JWKS_REFRESH_COOLDOWN,
+            );
+            let now = now_unix_secs().unwrap();
+            let input = make_signing_input(
+                json!({"alg":"ES256","typ":"JWT","kid":"ec-ban"}),
+                make_payload(
+                    issuer.as_str(),
+                    json!({"session_id": "sess-ok", "iat": now}),
+                ),
+            );
+            let sig: P256Signature = ec_key
+                .sign_prehash(&Sha256::digest(input.as_bytes()))
+                .unwrap();
+            let tok = bearer_token(&input, &sig.to_bytes());
+
+            // Pre-seed a same-epoch session revocation watermark (active: true, roles_epoch: 1).
+            revoke_session_in(&caches, ID, "sess-revoked").await;
+            caches.revocations.cache.invalidate(ID).await;
+
+            assert_eq!(
+                authenticate_with_email_inner(&caches, &client, &base, &key, tok.clone(), false)
+                    .await
+                    .err(),
+                Some(StatusCode::UNAUTHORIZED)
+            );
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 1);
+
+            // Cached ban must block immediately even with the active same-epoch watermark present.
+            assert_eq!(
+                authenticate_with_email_inner(&caches, &client, &base, &key, tok.clone(), false)
+                    .await
+                    .err(),
+                Some(StatusCode::UNAUTHORIZED)
+            );
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 1);
+            let merged = caches.revocations.effective(ID).await.state.unwrap();
+            assert!(merged.banned && !merged.active);
+            assert!(merged.revoked_sessions.iter().any(|s| s == "sess-revoked"));
+
+            // Once unbanned in GoTrue and TTL elapses, access resumes.
+            *state.user_body.write().unwrap() = Some(
+                json!({
+                    "id": ID,
+                    "role": "authenticated",
+                    "aud": "authenticated",
+                    "is_anonymous": false,
+                    "banned_until": null
+                })
+                .to_string(),
+            );
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            assert!(
+                authenticate_with_email_inner(&caches, &client, &base, &key, tok.clone(), false)
+                    .await
+                    .is_ok()
+            );
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 2);
+
+            // deleted_at sets a permanent watermark that survives invalidate_user.
+            *state.user_body.write().unwrap() = Some(
+                json!({
+                    "id": ID,
+                    "role": "authenticated",
+                    "aud": "authenticated",
+                    "is_anonymous": false,
+                    "deleted_at": "2026-12-25T14:00:00Z"
+                })
+                .to_string(),
+            );
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            assert_eq!(
+                authenticate_with_email_inner(&caches, &client, &base, &key, tok.clone(), false)
+                    .await
+                    .err(),
+                Some(StatusCode::UNAUTHORIZED)
+            );
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 3);
+            invalidate_user_in(&caches, ID).await;
+            assert_eq!(
+                authenticate_with_email_inner(&caches, &client, &base, &key, tok, false)
+                    .await
+                    .err(),
+                Some(StatusCode::UNAUTHORIZED)
+            );
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 3);
             let _ = stop.send(());
         }
 
@@ -2548,5 +3211,6 @@ pub mod session {
 }
 
 pub use session::{
-    AccountRevocationState, authenticate, invalidate_user, revoke_session, revoke_user,
+    AccountRevocationState, authenticate, clear_ban, invalidate_user, revoke_session, revoke_user,
+    seed_revoked_users,
 };

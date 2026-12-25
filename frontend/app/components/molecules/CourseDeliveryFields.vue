@@ -42,8 +42,7 @@ function update(key: keyof DeliveryConfig, value?: string) {
 </script>
 <template>
   <div class="grid min-w-0 gap-3">
-    <label class="grid min-w-0 gap-1"
-      >Durchführungsform
+    <UFormField label="Durchführungsform" class="min-w-0">
       <USelect
         :model-value="toSelectValue(value.mode)"
         :items="modeItems"
@@ -52,9 +51,8 @@ function update(key: keyof DeliveryConfig, value?: string) {
         class="w-full"
         @update:model-value="update('mode', fromSelectValue($event))"
       />
-    </label>
-    <label v-if="currentMode !== 'online'" class="grid min-w-0 gap-1"
-      >Veranstaltungsort
+    </UFormField>
+    <UFormField v-if="currentMode !== 'online'" label="Veranstaltungsort" class="min-w-0">
       <USelect
         :model-value="toSelectValue(value.venue_id ?? (inherit && value.venue_id === null ? 'none' : ''))"
         :items="venueItems"
@@ -63,13 +61,12 @@ function update(key: keyof DeliveryConfig, value?: string) {
         class="w-full"
         @update:model-value="update('venue_id', fromSelectValue($event))"
       />
-    </label>
-    <p v-if="companyPlatform" class="text-xs text-muted-foreground">
+    </UFormField>
+    <p v-if="companyPlatform" class="text-xs text-muted">
       Für diesen Kurs gilt die Firmenplattform. Eigene Meeting-Links sind nicht aktiv.
     </p>
     <template v-else-if="currentMode !== 'onsite'">
-      <label class="grid gap-1"
-        >Online-Plattform
+      <UFormField label="Online-Plattform">
         <USelect
           :model-value="toSelectValue(value.meeting_platform)"
           :items="platformItems"
@@ -78,9 +75,8 @@ function update(key: keyof DeliveryConfig, value?: string) {
           class="w-full"
           @update:model-value="update('meeting_platform', fromSelectValue($event))"
         />
-      </label>
-      <label v-for="(label, key) in labels" :key="key" class="grid min-w-0 gap-1"
-        >{{ label }}
+      </UFormField>
+      <UFormField v-for="(label, key) in labels" :key="key" :label="label" class="min-w-0">
         <UInput
           :model-value="value[key] ?? ''"
           :type="key === 'meeting_url' ? 'url' : 'text'"
@@ -91,10 +87,9 @@ function update(key: keyof DeliveryConfig, value?: string) {
           class="w-full"
           @update:model-value="update(key, String($event ?? ''))"
         />
-      </label>
+      </UFormField>
     </template>
-    <label class="grid gap-1"
-      >Unterrichtshinweise
+    <UFormField label="Unterrichtshinweise">
       <UTextarea
         :model-value="value.teaching_instructions ?? ''"
         :placeholder="inherit ? 'Kursstandard' : ''"
@@ -102,6 +97,6 @@ function update(key: keyof DeliveryConfig, value?: string) {
         class="w-full"
         @update:model-value="update('teaching_instructions', String($event ?? ''))"
       />
-    </label>
+    </UFormField>
   </div>
 </template>

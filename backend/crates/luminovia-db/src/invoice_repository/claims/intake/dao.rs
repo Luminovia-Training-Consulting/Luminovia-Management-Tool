@@ -1,6 +1,6 @@
 use super::{Cursor, PgConnection, PgRow, Result};
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
-use sea_query::{Expr, ExprTrait, Func, Order, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 fn cast(value: &str, ty: &'static str) -> Expr {
     Expr::val(value.to_owned()).cast_as("text").cast_as(ty)
 }
@@ -109,9 +109,12 @@ pub(super) async fn review(db: &mut PgConnection) -> Result<Option<PgRow>> {
         q.expr_as(text(col), col);
     }
     let (s, a) = statement(
-        q.expr_as(Func::cust("auth.uid").cast_as("text"), "reviewer")
-            .from(("private", "receivable_review"))
-            .lock_exclusive(),
+        q.expr_as(
+            crate::invoice_repository::builder::auth_uid().cast_as("text"),
+            "reviewer",
+        )
+        .from(("private", "receivable_review"))
+        .lock_exclusive(),
     );
     Ok(sqlx::query_with(s, a).fetch_optional(db).await?)
 }
@@ -154,7 +157,10 @@ pub(super) async fn finish(db: &mut PgConnection, d: Decision<'_>) -> Result<boo
             .value("status", d.status.to_owned())
             .value("version", d.next)
             .value("reviewed_at", cast(&d.at, "timestamptz"))
-            .value("reviewed_by", Func::cust("auth.uid"))
+            .value(
+                "reviewed_by",
+                crate::invoice_repository::builder::auth_uid(),
+            )
             .value("review_key", uuid(&d.request))
             .value("review_fingerprint", d.hash)
             .value("review_reason", d.reason.map(str::to_owned))

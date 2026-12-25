@@ -71,14 +71,14 @@ const classItems = computed<PortalSelectItem[]>(() => [
       </UButton>
       <p
         v-else-if="blockingReasons?.length && !result.claims.some((c) => c.status === 'confirmed')"
-        class="text-xs text-muted-foreground"
+        class="text-xs text-muted"
       >
         {{ blockingReasons.join(' ') }}
       </p>
       <PortalDisclosure
         v-if="rights.reopen || rights.duplicate || result.can_manage"
         label="Weitere Auftragsaktionen"
-        trigger-class="text-xs text-muted-foreground"
+        trigger-class="text-xs text-muted"
         content-class="flex flex-wrap gap-2 pt-2"
       >
         <UButton
@@ -86,7 +86,7 @@ const classItems = computed<PortalSelectItem[]>(() => [
           size="sm"
           color="neutral"
           variant="outline"
-          @click="emit('operate', { action: 'reopen' })"
+          @click="emit('operate', { action: 'reopen', why: '' })"
         >
           Erneut ausschreiben
         </UButton>

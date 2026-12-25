@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useHead, useRoute, useRuntimeConfig, useRouter, useState } from '#app'
+import { academyBrandColor } from '../../../shared/branding/academy-branding-schema'
 import { useAcademyAuthority } from '~/composables/useAcademyAuthority'
 import { useInstallation } from '~/composables/useInstallation'
 import { useLocale } from '~/composables/useLocale'
@@ -19,14 +20,21 @@ import {
   hubRoutes,
   navigation,
   parentRoute,
+  roleAllowsRoute,
   routeTitle,
 } from '~/lib/navigation'
+import type { PublicBrand, PublicLogo } from '~/lib/portal-brand'
+import { hasProfileDocuments } from '~/lib/profile'
 import { createScopedSessionRpc } from '~/lib/order-request'
 import type { SearchItem } from '~/lib/portal-search'
 import { readStorage, readStorageJson, writeStorage, writeStorageJson } from '~/lib/storage'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AppShell from '~/components/organisms/AppShell.vue'
 
+const AcademyPublicLinks = defineAsyncComponent({
+  loader: () => import('~/components/templates/AcademyPublicLinks.vue'),
+  suspensible: false,
+})
 const AnnouncementBanners = defineAsyncComponent({
   loader: () => import('~/components/templates/AnnouncementBanners.vue'),
   suspensible: false,
@@ -61,6 +69,7 @@ const sidebarUserChanged = ref(false)
 const recentRoutes = shallowRef<readonly string[]>([])
 const build = useRuntimeConfig().public.releaseLabel
 const { name: brandName, mark: brandMark } = usePortalBrand()
+const brandState = useState<{ appearance: PublicBrand | null; asset: PublicLogo | null }>('public-brand')
 const { capabilities, state, refresh } = useInstallation()
 const { directory } = useAcademyAuthority()
 const profileAvatar = useProfileAvatar()
@@ -188,8 +197,43 @@ const documentTitle = computed(() => {
   if (!currentTitle || currentTitle === brand) return brand || 'Luminovia'
   return brand ? `${currentTitle} · ${brand}` : currentTitle
 })
-useHead({ title: documentTitle })
-const accessible = computed(() => capabilities.value && editionAllows(capabilities.value, path.value))
+const validatedThemeColor = computed(() => {
+  const raw = capabilities.value?.academy ? brandState.value?.appearance?.theme_color : null
+  const parsed = academyBrandColor.safeParse(raw)
+  return parsed.success ? parsed.data.toLowerCase() : null
+})
+const dynamicFavicon = computed(() => {
+  if (!capabilities.value?.academy) return undefined
+  const pngBase64 = brandState.value?.asset?.png_base64
+  if (!pngBase64 || !pngBase64.startsWith('iVBORw0KGgo')) return undefined
+  return `data:image/png;base64,${pngBase64}`
+})
+watch(
+  validatedThemeColor,
+  (color) => {
+    if (typeof document === 'undefined') return
+    if (color) {
+      document.documentElement.style.setProperty('--brand', color)
+      document.documentElement.setAttribute('data-academy-branded', 'true')
+    } else {
+      document.documentElement.style.removeProperty('--brand')
+      document.documentElement.removeAttribute('data-academy-branded')
+    }
+  },
+  { immediate: true },
+)
+useHead(() => ({
+  title: documentTitle.value,
+  meta: validatedThemeColor.value ? [{ name: 'theme-color', content: validatedThemeColor.value }] : [],
+  link: dynamicFavicon.value ? [{ rel: 'icon', type: 'image/png', href: dynamicFavicon.value }] : [],
+}))
+const accessible = computed(
+  () =>
+    capabilities.value &&
+    editionAllows(capabilities.value, path.value) &&
+    (publicPaths.includes(path.value) ||
+      roleAllowsRoute(capabilities.value, permissions.value, roles.value, rolesLoaded.value, path.value)),
+)
 const portalSearch = computed(() => Boolean(capabilities.value && !capabilities.value.academy))
 const isParticipantOnly = computed(() => {
   if (hasAdminAccess(permissions.value)) return false
@@ -198,6 +242,17 @@ const isParticipantOnly = computed(() => {
     ['owner', 'admin', 'management', 'client', 'lecturer', 'senior_lecturer'].includes(r),
   )
 })
+const canViewPersonalFiles = computed(
+  () => hasAdminAccess(permissions.value) || (rolesLoaded.value && hasProfileDocuments(roles.value)),
+)
+const canViewPersonalContracts = computed(
+  () =>
+    hasAdminAccess(permissions.value) ||
+    (rolesLoaded.value &&
+      roles.value.some((r) =>
+        ['owner', 'admin', 'management', 'client', 'lecturer', 'senior_lecturer'].includes(r),
+      )),
+)
 const userDisplayName = computed(() => {
   const meta = session.value?.user.user_metadata
   if (!meta || typeof meta !== 'object') return ''
@@ -328,6 +383,10 @@ onScopeDispose(() => {
   notifications.reset()
   resetThemeOverride()
   resetLocaleOverride()
+  if (typeof document !== 'undefined') {
+    document.documentElement.style.removeProperty('--brand')
+    document.documentElement.removeAttribute('data-academy-branded')
+  }
 })
 
 function search(term: string) {
@@ -386,6 +445,8 @@ function search(term: string) {
         :theme="theme"
         :locale="locale"
         :portal="portalSearch"
+        :can-view-files="canViewPersonalFiles"
+        :can-view-contracts="canViewPersonalContracts"
         :busy="busy"
         @update:theme="theme = $event"
         @update:locale="(next) => void setLocale(next)"
@@ -402,6 +463,10 @@ function search(term: string) {
     <template v-else :key="session?.user.id">
       <AnnouncementBanners v-if="!capabilities?.academy" />
       <NuxtPage />
+      <AcademyPublicLinks
+        v-if="capabilities?.academy"
+        class="mt-8 border-t border-hairline pt-4 text-muted"
+      />
     </template>
   </AppShell>
 </template>

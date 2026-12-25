@@ -31,7 +31,7 @@ const format = getDateTimeFormatter('de-DE', { dateStyle: 'medium', timeStyle: '
         <ol class="space-y-3 border-s ps-4">
           <li v-for="(event, index) in context.events" :key="index" class="list-disc marker:text-primary">
             <p>{{ event.label }}</p>
-            <time class="text-xs text-muted-foreground" :datetime="event.time">{{
+            <time class="text-xs text-muted" :datetime="event.time">{{
               format.format(new Date(event.time))
             }}</time>
             <p v-if="event.reason" class="whitespace-pre-line">{{ event.reason }}</p>
@@ -39,7 +39,7 @@ const format = getDateTimeFormatter('de-DE', { dateStyle: 'medium', timeStyle: '
         </ol>
       </template>
     </template>
-    <p v-if="!context || !withdrawal" class="text-muted-foreground">
+    <p v-if="!context || !withdrawal" class="text-muted">
       Zusatzinformationen sind unvollständig.
       <UButton type="button" color="primary" variant="link" @click="$emit('retry')">Neu laden</UButton>
     </p>

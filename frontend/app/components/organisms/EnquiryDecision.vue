@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import ReviewStatus from '~/components/molecules/ReviewStatus.vue'
 import {
   choices,
@@ -72,7 +71,7 @@ const statusItems = computed<PortalSelectItem[]>(() =>
         <p v-if="stale" role="alert">
           Diese Anfrage wurde geändert. Prüfe den aktuellen Stand vor der nächsten Aktion.
         </p>
-        <FieldLabel v-if="form.action === 'assign'" label="Zuständig">
+        <UFormField v-if="form.action === 'assign'" label="Zuständig" name="enquiry-assign">
           <USelect
             :model-value="toSelectValue(form.value)"
             :items="staffItems"
@@ -82,8 +81,13 @@ const statusItems = computed<PortalSelectItem[]>(() =>
             class="w-full"
             @update:model-value="form.value = fromSelectValue($event)"
           />
-        </FieldLabel>
-        <FieldLabel v-if="form.action === 'link_customer'" label="Unternehmen">
+        </UFormField>
+        <UFormField
+          v-if="form.action === 'link_customer'"
+          label="Unternehmen"
+          name="enquiry-customer"
+          required
+        >
           <USelect
             :model-value="form.value || undefined"
             :items="organisationItems"
@@ -95,8 +99,8 @@ const statusItems = computed<PortalSelectItem[]>(() =>
             class="w-full"
             @update:model-value="form.value = fromSelectValue($event)"
           />
-        </FieldLabel>
-        <FieldLabel v-if="form.action === 'status'" label="Neuer Status">
+        </UFormField>
+        <UFormField v-if="form.action === 'status'" label="Neuer Status" name="enquiry-status" required>
           <USelect
             :model-value="form.value || undefined"
             :items="statusItems"
@@ -107,7 +111,7 @@ const statusItems = computed<PortalSelectItem[]>(() =>
             class="w-full"
             @update:model-value="form.value = fromSelectValue($event)"
           />
-        </FieldLabel>
+        </UFormField>
         <p v-if="form.action === 'unlink_course'">
           Die Zuordnung zum Kurs wird entfernt. Der Kurs bleibt bestehen.
         </p>
@@ -119,12 +123,14 @@ const statusItems = computed<PortalSelectItem[]>(() =>
           Die Anfrage wird in einen bearbeitbaren Entwurf übernommen. Prüfe dort Termine und Kursdaten vor dem
           Anlegen.
         </p>
-        <FieldLabel
+        <UFormField
           v-if="['status', 'note', 'unlink_course'].includes(form.action)"
           :label="form.action === 'note' ? 'Interne Notiz' : 'Begründung'"
+          name="enquiry-note"
+          required
         >
           <UTextarea v-model="form.note" :disabled="locked" maxlength="4000" required class="w-full" />
-        </FieldLabel>
+        </UFormField>
         <ReviewStatus :failure="failure" :busy="busy" @reload="$emit('reload')" />
       </form>
     </template>

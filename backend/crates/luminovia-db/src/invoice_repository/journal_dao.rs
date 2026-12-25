@@ -77,7 +77,7 @@ impl Journal {
             .into_table(("private", self.table))
             .columns(["actor_id", "action", "resource_id", "details"])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(action.to_owned()),
                 Expr::val(key.map(str::to_owned))
                     .cast_as("text")
@@ -180,7 +180,7 @@ fn receipt(mut record: sea_query::InsertStatement, fields: Expr) -> WithQuery {
 }
 
 fn actor() -> Expr {
-    Func::cust("auth.uid").into()
+    crate::invoice_repository::builder::auth_uid()
 }
 fn bound(value: &str) -> Expr {
     Expr::val(value.to_owned())

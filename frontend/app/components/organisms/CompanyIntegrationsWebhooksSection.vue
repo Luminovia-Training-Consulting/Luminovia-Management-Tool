@@ -93,7 +93,7 @@ function deliveryLabel(state: string): string {
   <div class="grid gap-3 border-t border-hairline pt-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
-        <UIcon name="i-lucide-webhook" class="size-4 text-muted-foreground" aria-hidden="true" />
+        <UIcon name="i-lucide-webhook" class="size-4 text-muted" aria-hidden="true" />
         <h4 class="font-semibold">Signierte Webhooks</h4>
       </div>
       <PortalToggleGroup
@@ -229,7 +229,7 @@ function deliveryLabel(state: string): string {
               Widerrufen
             </UButton>
           </div>
-          <p class="text-xs text-muted-foreground tabular-nums">
+          <p class="text-xs text-muted tabular-nums">
             Schlüssel: {{ hook.integration_label }} · Erstellt: {{ formatDateTimeDe(hook.created_at) }}
           </p>
           <PortalDisclosure
@@ -261,12 +261,12 @@ function deliveryLabel(state: string): string {
                     >
                       {{ deliveryLabel(delivery.state) }}
                     </UBadge>
-                    <span class="text-muted-foreground">Versuche: {{ delivery.attempts }}</span>
-                    <span class="text-muted-foreground">{{ formatDateTimeDe(delivery.occurred_at) }}</span>
+                    <span class="text-muted">Versuche: {{ delivery.attempts }}</span>
+                    <span class="text-muted">{{ formatDateTimeDe(delivery.occurred_at) }}</span>
                   </div>
                 </li>
               </ul>
-              <p v-else class="text-xs text-muted-foreground">Keine Zustellungen für diesen Statusfilter.</p>
+              <p v-else class="text-xs text-muted">Keine Zustellungen für diesen Statusfilter.</p>
             </div>
           </PortalDisclosure>
         </li>
@@ -277,7 +277,7 @@ function deliveryLabel(state: string): string {
         @submit.prevent="emit('submit')"
       >
         <p class="font-medium">Neuen Webhook abonnieren</p>
-        <p v-if="!eligibleWebhookKeys.length" class="text-xs text-muted-foreground">
+        <p v-if="!eligibleWebhookKeys.length" class="text-xs text-muted">
           Stelle zuerst einen aktiven API-Schlüssel mit Umfang <code>courses.read</code> aus.
         </p>
         <div v-else class="grid gap-3 sm:grid-cols-2">
@@ -319,7 +319,7 @@ function deliveryLabel(state: string): string {
               :disabled="busy"
               @update:model-value="emit('update:hookDestination', String($event ?? ''))"
             />
-            <p class="text-xs text-muted-foreground">
+            <p class="text-xs text-muted">
               1–40 Zeichen, beginnt mit Kleinbuchstabe, danach Kleinbuchstaben, Ziffern oder Bindestrich.
             </p>
           </div>

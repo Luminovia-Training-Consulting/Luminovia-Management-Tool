@@ -96,7 +96,6 @@ defineExpose({ open, busy, canImport })
       description="Berechtigung für den Datenaustausch konnte nicht bestätigt werden."
     />
     <UModal
-      v-if="visible"
       :open="visible"
       :title="company ? 'Kontakte importieren & Daten exportieren' : 'Unternehmen importieren'"
       :description="company?.name ?? 'Tabellendaten prüfen und übernehmen.'"
@@ -107,7 +106,7 @@ defineExpose({ open, busy, canImport })
       @update:open="!$event && (visible = false)"
     >
       <template #body>
-        <div class="grid min-w-0 gap-4">
+        <div v-if="visible" class="grid min-w-0 gap-4">
           <TakeoverExemption v-if="admin && company" :ctx="ctx" kind="organisation" :id="company.id" />
           <TableTransfer
             v-slot="{ run, busy: working }"
@@ -121,7 +120,7 @@ defineExpose({ open, busy, canImport })
             @changed="$emit('changed')"
           >
             <template v-if="company">
-              <p class="text-sm text-muted-foreground">
+              <p class="text-sm text-muted">
                 Der Export enthält interne Notizen (bei geteilten JSON-Paketen). Für Kontakte werden nur
                 geladene, aktive Personen dieses Unternehmens einbezogen.
               </p>

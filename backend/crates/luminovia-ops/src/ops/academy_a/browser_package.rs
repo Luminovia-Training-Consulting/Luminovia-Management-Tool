@@ -41,6 +41,7 @@ const FIXED_FILES: &[&str] = &[
     "manifest.webmanifest",
     "push-sw.js",
     "sw.js",
+    "theme.js",
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -122,12 +123,29 @@ pub fn approved_path(path: &str) -> bool {
     let Some((stem, ext)) = rest.rsplit_once('.') else {
         return false;
     };
-    if (ext != "js" && ext != "css") || !stem.is_ascii() || !(10..=128).contains(&stem.len()) {
+    if !matches!(ext, "js" | "css" | "woff2") || !stem.is_ascii() {
+        return false;
+    }
+    if ext == "js"
+        && let Some(hex) = stem.strip_prefix("runtime-config-")
+    {
+        return hex.len() == 12
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    }
+    if ext == "js" && stem.len() == 8 {
+        return stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    }
+    if !(10..=128).contains(&stem.len()) {
         return false;
     }
     let (name, tail) = stem.split_at(stem.len() - 9);
-    let Some(hash) = tail.strip_prefix('-') else {
-        return false;
+    let hash = match (ext, tail.as_bytes().first()) {
+        ("js" | "css", Some(b'-')) | ("css" | "woff2", Some(b'.')) => &tail[1..],
+        _ => return false,
     };
     !name.is_empty()
         && name.len() <= 119
@@ -506,6 +524,7 @@ mod tests {
             "manifest.webmanifest",
             "push-sw.js",
             "sw.js",
+            "theme.js",
             "api/openapi.json",
             "api/workflows.json",
             "api/client.ts",
@@ -515,6 +534,11 @@ mod tests {
             "workbox-2fbc6a65.js",
             "assets/index-AbCdef90.js",
             "assets/style.main-12345678.css",
+            "assets/runtime-config-910d28cd0b9f.js",
+            "assets/02cKvoVk.js",
+            "assets/-aqAXk9i.js",
+            "assets/entry.Bm-ufZQw.css",
+            "assets/inter-latin-wght-normal.B-_oQOMI.woff2",
         ] {
             assert!(approved_path(p), "should approve {p}");
             assert!(seen.insert(p));
@@ -523,7 +547,17 @@ mod tests {
             "assets/index.js",
             "assets/index-1234567.js",
             "assets/.hidden-12345678.js",
+            "assets/.hidden1.js",
+            "assets/.hidden.12345678.css",
+            "assets/runtime-config-ZZZZZZZZZZZZ.js",
+            "assets/runtime-config-1234567890.js",
+            "assets/02cKvoVk.css",
+            "assets/02cKvoVk.woff2",
+            "assets/index.AbCdef90.js",
+            "assets/font-12345678.woff2",
             "workbox-ZZZZZZZZ.js",
+            "200.html",
+            "404.html",
             "extra.txt",
             "../index.html",
         ] {

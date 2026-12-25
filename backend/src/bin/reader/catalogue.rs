@@ -1026,9 +1026,9 @@ mod tests {
         let expertise = view("own_expertise_links");
         assert!(expertise.contains("CURRENT_USER"));
         assert!(expertise.contains("'POST'"));
-        assert!(expertise.contains(r#""user_id" = auth.uid()"#));
+        assert!(expertise.contains(r#""user_id" = (SELECT auth.uid())"#));
         assert!(expertise.contains(r#"NOT "verified""#));
         let activation = view("activation_profile");
-        assert!(activation.contains(r#""id" <> auth.uid()"#));
+        assert!(activation.contains(r#""id" <> (SELECT auth.uid())"#));
     }
 }

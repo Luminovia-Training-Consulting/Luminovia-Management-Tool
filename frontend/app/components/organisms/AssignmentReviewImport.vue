@@ -83,7 +83,7 @@ defineExpose({
 <template>
   <PortalDisclosure trigger-class="font-semibold" label="Bewertungen importieren (CSV/JSON)">
     <div class="mt-3 grid min-w-0 gap-3">
-      <p class="text-xs text-muted-foreground">
+      <p class="text-xs text-muted">
         Importiert maximal 25 Bewertungsentwürfe für diese Seite ({{ eligibleCount }} geeignet).
       </p>
       <div class="flex flex-wrap gap-2">
@@ -102,7 +102,7 @@ defineExpose({
         :disabled="disabled || !eligibleCount"
         @select="loadImportFile"
       />
-      <p v-if="importFileName" class="text-xs text-muted-foreground wrap-anywhere">{{ importFileName }}</p>
+      <p v-if="importFileName" class="text-xs text-muted wrap-anywhere">{{ importFileName }}</p>
       <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
       <p v-if="notice" role="status" class="text-success">{{ notice }}</p>
       <template v-if="importRows?.length">

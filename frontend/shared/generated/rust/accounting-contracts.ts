@@ -376,6 +376,8 @@ export type OrganisationContractDownloadInput = { p_organisation_id: string; p_d
 
 export type CompanyMonthlyAcceptedSpendingInput = { p_organisation_id?: string | null }
 
+export type ReassignOrganisationContactInput = { p_plan_id: string; p_replacement_id: string | null }
+
 export type AssignmentChangesForViewInput = { p_history?: boolean | null }
 
 export type ClientRequestsInput = { p_organisation_id?: string | null; p_request_id?: string | null }

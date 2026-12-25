@@ -9,7 +9,8 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/luminovia-portal
 ExecStart=/usr/bin/flock --nonblock --conflict-exit-code 0 /run/lock/luminovia-maintenance.lock /opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-updater --once
-TimeoutStartSec=25min
+# Allow headroom for cold-cache image pulls and verification on KVM2 hosts.
+TimeoutStartSec=45min
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true

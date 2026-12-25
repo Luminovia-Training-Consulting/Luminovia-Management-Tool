@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query, UpdateStatement};
+use sea_query::{Expr, ExprTrait, Query, UpdateStatement};
 use sqlx::{PgConnection, postgres::PgRow};
 type Result<T> = std::result::Result<T, sqlx::Error>;
 fn time(at: &str) -> Expr {
@@ -57,7 +57,7 @@ pub(super) async fn review(db: &mut PgConnection) -> Result<Option<PgRow>> {
     let (s, a) = statement(
         Query::select()
             .columns(["decision", "decision_reason"])
-            .expr(Expr::col("reviewed_by").eq(Func::cust("auth.uid")))
+            .expr(Expr::col("reviewed_by").eq(crate::invoice_repository::builder::auth_uid()))
             .from(("private", "appeal_write_review"))
             .lock_exclusive(),
     );
@@ -76,7 +76,10 @@ pub(super) async fn decide(
             .value("decision", decision)
             .value("decision_reason", reason.to_owned())
             .value("reviewed_at", time(at))
-            .value("reviewed_by", Func::cust("auth.uid"))
+            .value(
+                "reviewed_by",
+                crate::invoice_repository::builder::auth_uid(),
+            )
             .and_where(Expr::col("decision").is_null()),
     )
     .await

@@ -1,6 +1,6 @@
 use super::Window;
 use crate::invoice_repository::builder::{statement, text};
-use sea_query::{Expr, ExprTrait, Func, Order, Query, SelectStatement, UnionType};
+use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement, UnionType};
 use sqlx::PgConnection;
 fn time(s: &str) -> Expr {
     Expr::val(s).cast_as("text").cast_as("timestamptz")
@@ -68,7 +68,7 @@ fn query(w: &Window) -> SelectStatement {
     .and_where(Expr::col("effective_from").lte(time(&w.reference)))
     .take();
     let tasks = source("work_visible", "task_due", "due_at", &w.week, &w.day, 500)
-        .and_where(Expr::col("assignee_id").eq(Func::cust("auth.uid")))
+        .and_where(Expr::col("assignee_id").eq(crate::invoice_repository::builder::auth_uid()))
         .and_where(Expr::col("state").is_in(["open", "doing"]))
         .take();
     let qualifications = source(

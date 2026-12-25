@@ -99,6 +99,10 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
             {
                 headers.insert(header::CONTENT_DISPOSITION, value);
             }
+            headers.insert(
+                header::CONTENT_SECURITY_POLICY,
+                HeaderValue::from_static("default-src 'none'; sandbox"),
+            );
             secure_headers(&mut headers, Some(&origin));
             *resp.headers_mut() = headers;
             resp

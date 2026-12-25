@@ -1,7 +1,8 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
-import { fetchPortalQuery } from './query-client'
+import { sessionRequest } from './order-request'
+import { fetchPortalQuery, invalidateDomainQueries } from './query-client'
 
 export const deletableKinds = [
   'account',
@@ -68,6 +69,24 @@ const idSchema = z.uuid()
 const countSchema = z.int().nonnegative()
 export const deletionIdSchema = idSchema
 export const deletionCountSchema = countSchema
+export const contactReplacementSchema = z.object({
+  id: idSchema,
+  name: z.string(),
+})
+export const contactReassignmentSchema = z.object({
+  course_count: countSchema,
+  company_default_count: countSchema,
+  has_more: z.boolean(),
+  replacements: z.array(contactReplacementSchema),
+})
+export const contactChoicesResponseSchema = z.object({
+  items: z.array(contactReplacementSchema),
+  next_cursor: idSchema.nullable(),
+})
+export const contactReassignmentResultSchema = z.object({
+  course_count: countSchema,
+  company_default_count: countSchema,
+})
 export const deletionAccessSchema = z.object({ can_admin: z.boolean(), kinds: z.array(z.string()) })
 export const deletionReceiptSchema = z.object({
   operation_id: idSchema,
@@ -84,6 +103,7 @@ export const deletionPlanBaseSchema = z.object({
   can_confirm: z.boolean(),
   blockers: z.array(z.object({ kind: z.string(), count: countSchema })),
   counts: z.record(z.string(), countSchema),
+  contact_reassignment: contactReassignmentSchema.optional(),
 })
 const planSchema = deletionPlanBaseSchema.extend({
   kind: deletableKindSchema,
@@ -125,28 +145,55 @@ const dependencyTableLabels: Record<string, string> = {
   'public.course_runs': 'Kursdurchführungen',
   'public.course_sessions': 'Unterrichtstermine',
   'public.jobs': 'Aufträge',
+  'public.job_sessions': 'Auftragstermine',
   'public.job_claims': 'Einsätze / Zusagen',
   'public.assignment_sessions': 'Einsatztermine',
+  'public.claim_events': 'Zuweisungsverlauf',
   'public.organisations': 'Unternehmen',
   'public.organisation_contacts': 'Ansprechpersonen',
   'public.organisation_memberships': 'Unternehmensmitgliedschaften',
   'public.documents': 'Dateien',
   'public.document_versions': 'Dateiversionen',
   'public.invoices': 'Rechnungen',
+  'public.invoice_items': 'Rechnungspositionen',
   'public.payments': 'Zahlungen',
+  'public.payment_records': 'Zahlungen',
   'public.contracts': 'Verträge',
   'public.chat_rooms': 'Chaträume',
+  'public.chat_members': 'Chatmitglieder',
   'public.chat_messages': 'Nachrichten',
+  'public.messages': 'Nachrichten',
   'public.forum_threads': 'Forendiskussionen',
   'public.forum_posts': 'Forenbeiträge',
   'public.wiki_pages': 'Wikiseiten',
   'public.announcements': 'Ankündigungen',
   'public.course_reviews': 'Kursbewertungen',
+  'public.course_enrolments': 'Einschreibungen',
+  'public.notifications': 'Benachrichtigungen',
+  'public.support_tickets': 'Supportanfragen',
+  'private.support_tickets': 'Supportanfragen',
+  'public.website_enquiries': 'Webseitenanfragen',
+  'private.website_enquiries': 'Webseitenanfragen',
   'public.topics': 'Themen',
   'public.profiles': 'Konten',
   'public.global_events': 'Globale Termine',
   'public.personal_events': 'Persönliche Termine',
   'public.resource_comments': 'Kommentare',
+  'private.training_venues': 'Standorte',
+  'private.course_workspace_settings': 'Kurseinstellungen',
+  'private.company_dispatch_settings': 'Versandeinstellungen',
+  'private.course_resources': 'Kursmaterialien',
+  'private.course_resource_acknowledgements': 'Materialbestätigungen',
+  'private.course_attendance': 'Anwesenheitslisten',
+  'private.course_teaching_outlines': 'Unterrichtsplanungen',
+  'private.course_access_preparation': 'Zugangsvorbereitungen',
+  'private.course_material_metadata_revisions': 'Materialversionen',
+  'private.course_run_job_requests': 'Auftragsanfragen',
+  'private.claim_revenue_ledger': 'Honorar- und Umsatzbuchungen',
+  'private.company_lecturer_decisions': 'Dozentenentscheidungen',
+  'private.job_dispatch': 'Dispositionsdaten',
+  'private.course_weighted_policies': 'Bewertungsschemata',
+  'private.wiki_revision_course_templates': 'Wiki-Verknüpfungen',
 }
 
 /** Convert backend schema-qualified table names or blocker codes into readable German labels. */
@@ -163,6 +210,10 @@ export function humanizeDeletionDependency(raw: string): string {
 }
 
 export type DeletableKind = z.infer<typeof deletableKindSchema>
+export type ContactReplacement = z.infer<typeof contactReplacementSchema>
+export type ContactReassignment = z.infer<typeof contactReassignmentSchema>
+export type ContactChoicesResponse = z.infer<typeof contactChoicesResponseSchema>
+export type ContactReassignmentResult = z.infer<typeof contactReassignmentResultSchema>
 export type DeletionContext = { client: SupabaseClient; session: Session; signal: AbortSignal }
 export type DeletionAccess = z.infer<typeof deletionAccessSchema>
 export type DeletionPlan = z.infer<typeof planSchema>
@@ -295,6 +346,92 @@ export async function resumeEntityDeletion(
   if (current.status === 'completed') throw new Error('already_completed')
   const data = await deletionRequest(ctx, 'operations/' + current.operation_id, {})
   return parseDeletionReceipt(validKind, data, current.id, current.operation_id)
+}
+
+export async function deletionContactChoices(
+  ctx: DeletionContext,
+  planId: string,
+  options?: { search?: string; afterId?: string | null },
+): Promise<ContactChoicesResponse> {
+  const validPlanId = idSchema.parse(planId)
+  const search = options?.search?.trim() ?? ''
+  const afterId = options?.afterId ? idSchema.parse(options.afterId) : null
+  await assertCurrent(ctx.client, ctx.session)
+  ctx.signal.throwIfAborted()
+  // deletion_contact_choices is not yet registered in shared/generated/rust/rpc-map.ts.
+  const data = await sessionRequest(
+    ctx.client,
+    ctx.session,
+    'deletion_contact_choices',
+    { p_plan_id: validPlanId, p_search: search || null, p_after_id: afterId },
+    ctx.signal,
+  )
+  ctx.signal.throwIfAborted()
+  await assertCurrent(ctx.client, ctx.session)
+  return contactChoicesResponseSchema.parse(data)
+}
+
+export async function reassignOrganisationContact(
+  ctx: DeletionContext,
+  planId: string,
+  replacementId: string | null,
+): Promise<ContactReassignmentResult> {
+  const validPlanId = idSchema.parse(planId)
+  const validReplacement = replacementId === null ? null : idSchema.parse(replacementId)
+  await assertCurrent(ctx.client, ctx.session)
+  ctx.signal.throwIfAborted()
+  // reassign_organisation_contact is not yet registered in shared/generated/rust/rpc-map.ts.
+  const data = await sessionRequest(
+    ctx.client,
+    ctx.session,
+    'reassign_organisation_contact',
+    { p_plan_id: validPlanId, p_replacement_id: validReplacement },
+    ctx.signal,
+  )
+  ctx.signal.throwIfAborted()
+  await assertCurrent(ctx.client, ctx.session)
+  return contactReassignmentResultSchema.parse(data)
+}
+
+const deletionDomainPrefixes: Partial<Record<DeletableKind, readonly string[]>> = {
+  account: ['people:', 'companies:', 'dashboard'],
+  announcement: ['announcements:', 'dashboard'],
+  assignment: ['orders:', 'agenda', 'course-list:', 'dashboard'],
+  availability: ['agenda'],
+  building_block: ['templates:', 'course-list:'],
+  chat_room: ['chat:'],
+  contract: ['contracts:', 'companies:'],
+  course_review: ['course-detail:', 'dashboard'],
+  course_run: [
+    'course-list:',
+    'course-facets',
+    'course-readiness-batch:',
+    'course-detail:',
+    'agenda',
+    'orders:',
+    'dashboard',
+  ],
+  course_session: ['course-list:', 'course-detail:', 'agenda'],
+  course_template: ['templates:', 'course-list:', 'course-facets'],
+  document: ['files:'],
+  forum_post: ['forum:'],
+  forum_thread: ['forum:'],
+  global_event: ['agenda', 'dashboard'],
+  invoice: ['finance:'],
+  job: ['orders:', 'course-list:', 'agenda', 'dashboard'],
+  message: ['chat:'],
+  organisation: ['companies:', 'course-facets', 'orders:', 'dashboard'],
+  organisation_contact: ['companies:'],
+  personal_event: ['agenda', 'dashboard'],
+  resource_comment: ['course-detail:', 'files:'],
+  saved_job_view: ['orders:'],
+  topic: ['topics:', 'templates:'],
+  wiki_page: ['wiki:'],
+}
+
+export function invalidateDeletionDomain(kind: DeletableKind): void {
+  const prefixes = deletionDomainPrefixes[kind] ?? []
+  invalidateDomainQueries('deletion:access', ...prefixes)
 }
 
 function problemStringField(error: unknown, key: 'code' | 'detail' | 'error' | 'type'): string {

@@ -14,7 +14,7 @@ import { portalCardClass } from '~/lib/tones'
         </span>
         <div class="space-y-1">
           <h3 class="font-display text-base font-semibold">API-Dokumentation</h3>
-          <p class="text-sm text-muted-foreground">
+          <p class="text-sm text-muted">
             Interaktive Übersicht zum Durchsuchen und Testen freigegebener Operationen mit deinem Konto.
           </p>
         </div>
@@ -23,7 +23,7 @@ import { portalCardClass } from '~/lib/tones'
         to="/api/docs"
         color="primary"
         variant="solid"
-        class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+        class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
       >
         Dokumentation öffnen
       </UButton>
@@ -38,7 +38,7 @@ import { portalCardClass } from '~/lib/tones'
         </span>
         <div class="space-y-1">
           <h3 class="font-display text-base font-semibold">Swagger UI</h3>
-          <p class="text-sm text-muted-foreground">
+          <p class="text-sm text-muted">
             Schreibgeschützte Referenz für Parameter, Anfragekörper und Antwortformate.
           </p>
         </div>
@@ -57,7 +57,7 @@ import { portalCardClass } from '~/lib/tones'
         </span>
         <div class="space-y-1">
           <h3 class="font-display text-base font-semibold">OpenAPI JSON</h3>
-          <p class="text-sm text-muted-foreground">
+          <p class="text-sm text-muted">
             Lade die vollständige OpenAPI-3.x-Spezifikation für deine Werkzeuge herunter.
           </p>
         </div>

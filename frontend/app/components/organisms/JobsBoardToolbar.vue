@@ -4,17 +4,31 @@ defineProps<{
   onlyBookmarked: boolean
   hasItems: boolean
   isInternal: boolean
+  canCreate?: boolean
 }>()
 
 const emit = defineEmits<{
   toggleBookmarked: []
   exportCsv: []
   openHub: []
+  create: []
 }>()
 </script>
 
 <template>
   <div class="flex flex-wrap items-center justify-end gap-2">
+    <UButton
+      v-if="canCreate"
+      type="button"
+      color="primary"
+      variant="solid"
+      size="sm"
+      icon="i-lucide-plus"
+      class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+      @click="emit('create')"
+    >
+      Neuer Auftrag
+    </UButton>
     <UButton
       v-if="bookmarkedCount || onlyBookmarked"
       type="button"

@@ -1,6 +1,6 @@
 use super::{LIMIT, PgConnection, Result};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, Query, SelectStatement};
 use sqlx::postgres::PgRow;
 
 fn cast(value: &str, ty: &'static str) -> Expr {
@@ -8,7 +8,7 @@ fn cast(value: &str, ty: &'static str) -> Expr {
 }
 
 fn actor() -> Expr {
-    Func::cust("auth.uid").into()
+    crate::invoice_repository::builder::auth_uid()
 }
 
 fn projected(

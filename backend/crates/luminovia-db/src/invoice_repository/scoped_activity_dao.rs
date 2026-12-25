@@ -342,7 +342,7 @@ fn assign(
             uuid(run),
             uuid(user),
             Expr::val("enrolled"),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::val(content),
             Expr::val(policy),
         ])

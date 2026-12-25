@@ -39,7 +39,7 @@ function submit() {
       <UBadge color="neutral" variant="soft">{{
         value.is_customized ? 'Individuelle Vereinbarung' : 'Rollenstandard'
       }}</UBadge>
-      <span class="text-sm text-muted-foreground">Bereits bestätigte Aufträge bleiben unverändert.</span>
+      <span class="text-sm text-muted">Bereits bestätigte Aufträge bleiben unverändert.</span>
     </div>
     <fieldset class="grid min-w-0 gap-3 sm:grid-cols-2" :disabled="busy || locked">
       <FieldLabel label="Vergütungsmodell"

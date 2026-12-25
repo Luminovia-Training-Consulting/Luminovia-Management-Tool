@@ -29,26 +29,39 @@ function toLocalDatetimeInput(date: Date): string {
 
 const manageOpen = defineModel<boolean>('manageOpen', { required: true })
 
-const props = defineProps<{
-  tools: LtiTool[]
-  openTools: Record<string, boolean>
-  editing?: LtiTool | null
-  editingId: string
-  saving: boolean
-  busy: boolean
-  formError: string
-  platformConfig?: { issuer: string; oidcUrl: string; jwksUrl: string }
-  gradesByTool?: Record<string, LtiAgsGradeLineItem[] | undefined>
-  gradesHasMore?: Record<string, boolean | undefined>
-  gradesLoading?: Record<string, boolean | undefined>
-  xapiMonitor?: XapiDeliveryMonitor | null
-  xapiMonitorLoading?: boolean
-  xapiStatements?: XapiStatementsResult
-  xapiStatementsLoading?: boolean
-  dynamicPending?: boolean
-  dynamicRedirect?: string
-  dynamicError?: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    tools: LtiTool[]
+    openTools: Record<string, boolean>
+    canManage?: boolean
+    readOnly?: boolean
+    editing?: LtiTool | null
+    editingId: string
+    saving: boolean
+    busy: boolean
+    formError: string
+    platformConfig?: { issuer: string; oidcUrl: string; jwksUrl: string }
+    gradesByTool?: Record<string, LtiAgsGradeLineItem[] | undefined>
+    gradesHasMore?: Record<string, boolean | undefined>
+    gradesLoading?: Record<string, boolean | undefined>
+    xapiMonitor?: XapiDeliveryMonitor | null
+    xapiMonitorLoading?: boolean
+    xapiStatements?: XapiStatementsResult
+    xapiStatementsLoading?: boolean
+    dynamicPending?: boolean
+    dynamicRedirect?: string
+    dynamicError?: string
+  }>(),
+  { canManage: true, readOnly: false },
+)
+
+const visibleTools = computed(() =>
+  props.canManage
+    ? props.tools
+    : props.tools.filter(
+        (tool) => (!props.readOnly && (tool.can_select || tool.can_withdraw)) || tool.view_grades,
+      ),
+)
 
 const emit = defineEmits<{
   openNew: []
@@ -74,6 +87,7 @@ const jwkDrafts = reactive<Record<string, string>>({})
 const nrpsDrafts = reactive<Record<string, boolean>>({})
 const deepLinkDrafts = reactive<Record<string, string>>({})
 const localErrors = reactive<Record<string, string>>({})
+const syncedVersions = new Map<string, number>()
 const xapiFrom = ref(toLocalDatetimeInput(new Date(Date.now() - 7 * 86_400_000)))
 const xapiUntil = ref(toLocalDatetimeInput(new Date()))
 const xapiError = ref('')
@@ -205,15 +219,23 @@ function exportAgsCsv(tool: LtiTool) {
 watch(
   () => props.tools,
   (list) => {
+    const activeIds = new Set(list.map((tool) => tool.id))
+    for (const id of [...syncedVersions.keys()]) {
+      if (!activeIds.has(id)) {
+        syncedVersions.delete(id)
+        delete jwkDrafts[id]
+        delete nrpsDrafts[id]
+        delete deepLinkDrafts[id]
+        delete localErrors[id]
+      }
+    }
     for (const tool of list) {
-      if (jwkDrafts[tool.id] === undefined) {
+      if (syncedVersions.get(tool.id) !== tool.version) {
         jwkDrafts[tool.id] = tool.tool_public_key ? JSON.stringify(tool.tool_public_key, null, 2) : ''
-      }
-      if (nrpsDrafts[tool.id] === undefined) {
         nrpsDrafts[tool.id] = Boolean(tool.nrps_enabled)
-      }
-      if (deepLinkDrafts[tool.id] === undefined) {
         deepLinkDrafts[tool.id] = tool.deep_link_uri ?? ''
+        localErrors[tool.id] = ''
+        syncedVersions.set(tool.id, tool.version)
       }
     }
   },
@@ -233,19 +255,37 @@ async function copyText(key: string, value: string | undefined) {
   }
 }
 
+function isValidRsaPublicJwk(candidate: unknown): candidate is JsonWebKey {
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return false
+  const record = candidate as Record<string, unknown>
+  if (record.kty !== 'RSA') return false
+  if (typeof record.kid !== 'string' || !record.kid.trim()) return false
+  if (typeof record.n !== 'string' || !record.n.trim()) return false
+  if (typeof record.e !== 'string' || !record.e.trim()) return false
+  if ('alg' in record && record.alg === null) return false
+  if ('use' in record && record.use === null) return false
+  if ('d' in record && record.d !== undefined) return false
+  return true
+}
+
 function submitAdvantage(tool: LtiTool) {
   localErrors[tool.id] = ''
   const raw = (jwkDrafts[tool.id] ?? '').trim()
   let parsedKey: JsonWebKey | null = null
   if (raw) {
+    if (raw.length > 4096) {
+      localErrors[tool.id] = 'Öffentlicher RSA-JWK ist zu lang (max. 4.096 Zeichen).'
+      return
+    }
     try {
       const candidate: unknown = JSON.parse(raw)
-      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+      if (!isValidRsaPublicJwk(candidate)) {
         throw new Error('invalid')
       }
-      parsedKey = candidate as JsonWebKey
+      parsedKey = candidate
     } catch {
-      localErrors[tool.id] = 'Öffentlicher RSA-JWK ist kein gültiges JSON-Objekt.'
+      localErrors[tool.id] =
+        'Bitte einen gültigen öffentlichen RSA-JWK (JSON mit kty: "RSA", kid, n, e und ohne privaten Schlüssel d) angeben.'
       return
     }
   }
@@ -288,10 +328,13 @@ function submitXapiWindow() {
 </script>
 
 <template>
-  <PortalDisclosure v-model:open="manageOpen" label="Lernwerkzeuge verwalten">
+  <PortalDisclosure
+    v-model:open="manageOpen"
+    :label="canManage ? 'Lernwerkzeuge verwalten' : 'Lernwerkzeug-Funktionen (Auswahl & Bewertungen)'"
+  >
     <div class="space-y-4">
       <UCard
-        v-if="platformConfig"
+        v-if="canManage && platformConfig"
         :class="portalCardClass({ accent: 'blue' })"
         :ui="{ body: 'grid gap-3 p-4 text-sm' }"
       >
@@ -359,11 +402,12 @@ function submitXapiWindow() {
         </div>
       </UCard>
 
-      <UButton type="button" color="neutral" variant="soft" @click="emit('openNew')">
+      <UButton v-if="canManage" type="button" color="neutral" variant="soft" @click="emit('openNew')">
         Lernwerkzeug registrieren
       </UButton>
 
       <CourseLtiDynamicRegistration
+        v-if="canManage"
         :pending="Boolean(dynamicPending)"
         :redirect="dynamicRedirect ?? ''"
         :error="dynamicError ?? ''"
@@ -373,14 +417,19 @@ function submitXapiWindow() {
       />
 
       <UModal
-        v-if="editing !== undefined"
-        :open="editing !== undefined"
+        :open="canManage && editing !== undefined"
         :title="editing ? `Lernwerkzeug bearbeiten: ${editing.title}` : 'Lernwerkzeug registrieren'"
+        :description="
+          editing
+            ? 'Konfiguration und Freigaben des ausgewählten LTI-Lernwerkzeugs anpassen.'
+            : 'Neues externes LTI-Lernwerkzeug für diesen Kurs registrieren.'
+        "
         :ui="{ content: 'max-h-[92dvh] w-[min(46rem,calc(100%-2rem))] max-w-none overflow-y-auto' }"
         @update:open="!$event && !saving && emit('cancel')"
       >
         <template #body>
           <LtiToolForm
+            v-if="canManage && editing !== undefined"
             :key="editingId"
             :tool="editing"
             :busy="saving"
@@ -391,16 +440,16 @@ function submitXapiWindow() {
         </template>
       </UModal>
 
-      <div v-if="tools.length" class="space-y-3">
+      <div v-if="visibleTools.length" class="space-y-3">
         <PortalDisclosure
-          v-for="tool in tools"
+          v-for="tool in visibleTools"
           :key="tool.id"
           :open="Boolean(openTools[tool.id])"
           :label="`Einstellungen für ${tool.title}`"
           @update:open="emit('toggleTool', tool.id, $event)"
         >
           <div class="space-y-4">
-            <div class="flex flex-wrap gap-2">
+            <div v-if="canManage" class="flex flex-wrap gap-2">
               <UBadge
                 :color="tool.nrps_enabled ? 'success' : 'neutral'"
                 :variant="tool.nrps_enabled ? 'subtle' : 'outline'"
@@ -456,11 +505,17 @@ function submitXapiWindow() {
               />
             </dl>
             <div class="flex flex-wrap items-center gap-2">
-              <UButton type="button" color="neutral" variant="soft" @click="emit('openEdit', tool)">
+              <UButton
+                v-if="canManage"
+                type="button"
+                color="neutral"
+                variant="soft"
+                @click="emit('openEdit', tool)"
+              >
                 Registrierung bearbeiten
               </UButton>
               <UButton
-                v-if="tool.can_select"
+                v-if="!readOnly && tool.can_select"
                 type="button"
                 color="neutral"
                 variant="soft"
@@ -470,6 +525,7 @@ function submitXapiWindow() {
                 Material aus Werkzeug auswählen
               </UButton>
               <UButton
+                v-if="canManage"
                 type="button"
                 color="neutral"
                 variant="outline"
@@ -482,7 +538,10 @@ function submitXapiWindow() {
               </UButton>
             </div>
 
-            <div class="grid gap-3 rounded-lg border border-hairline bg-surface-muted/30 p-3 text-sm">
+            <div
+              v-if="canManage"
+              class="grid gap-3 rounded-lg border border-hairline bg-surface-muted/30 p-3 text-sm"
+            >
               <p class="font-medium">LTI Advantage (RSA-JWK &amp; NRPS)</p>
               <UCheckbox
                 :model-value="Boolean(nrpsDrafts[tool.id])"
@@ -517,7 +576,10 @@ function submitXapiWindow() {
               </UButton>
             </div>
 
-            <div class="grid gap-2 rounded-lg border border-hairline bg-surface-muted/30 p-3 text-sm">
+            <div
+              v-if="canManage"
+              class="grid gap-2 rounded-lg border border-hairline bg-surface-muted/30 p-3 text-sm"
+            >
               <label :for="`lti-dl-${tool.id}`" class="text-sm font-medium leading-none">
                 Deep-Linking-Selektor-URL (HTTPS, leer zum Entfernen)
               </label>
@@ -554,7 +616,7 @@ function submitXapiWindow() {
             />
 
             <div
-              v-if="tool.ags_enabled || tool.view_grades"
+              v-if="(canManage && tool.ags_enabled) || tool.view_grades"
               class="grid gap-2 rounded-lg border border-hairline p-3 text-sm"
             >
               <div class="flex flex-wrap items-center justify-between gap-2">
@@ -597,21 +659,18 @@ function submitXapiWindow() {
                   </ExportButton>
                 </div>
               </div>
-              <p
-                v-if="gradesByTool?.[tool.id] && !gradesByTool[tool.id]!.length"
-                class="text-xs text-muted-foreground"
-              >
+              <p v-if="gradesByTool?.[tool.id] && !gradesByTool[tool.id]!.length" class="text-xs text-muted">
                 Keine AGS-Bewertungen vorhanden.
               </p>
               <ul v-else-if="gradesByTool?.[tool.id]?.length" class="divide-y divide-hairline text-xs">
                 <li v-for="item in gradesByTool[tool.id]" :key="item.id" class="grid gap-1 py-2">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <strong>{{ item.label }}</strong>
-                    <span class="tabular-nums text-muted-foreground">
+                    <span class="tabular-nums text-muted">
                       {{ item.graded }} bewertet · max. {{ item.maximum }}
                     </span>
                   </div>
-                  <ul v-if="item.results.length" class="space-y-0.5 ps-3 text-muted-foreground">
+                  <ul v-if="item.results.length" class="space-y-0.5 ps-3 text-muted">
                     <li v-for="res in item.results" :key="res.subject_id" class="tabular-nums">
                       {{ res.name }}: {{ res.score ?? '—' }} ({{ res.grading_progress }})
                     </li>
@@ -620,7 +679,7 @@ function submitXapiWindow() {
               </ul>
             </div>
 
-            <ul v-if="tool.can_withdraw && tool.links?.length" class="space-y-1">
+            <ul v-if="!readOnly && tool.can_withdraw && tool.links?.length" class="space-y-1">
               <li v-for="link in tool.links" :key="link.id">
                 <UButton
                   type="button"
@@ -638,7 +697,11 @@ function submitXapiWindow() {
         </PortalDisclosure>
       </div>
 
-      <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'grid gap-3 p-4 text-sm' }">
+      <UCard
+        v-if="canManage"
+        :class="portalCardClass({ accent: 'lilac' })"
+        :ui="{ body: 'grid gap-3 p-4 text-sm' }"
+      >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-display font-semibold">xAPI-Überwachung &amp; Statements</h3>
           <UButton
@@ -653,7 +716,7 @@ function submitXapiWindow() {
             {{ xapiMonitorLoading ? 'Lädt …' : 'Zustellstatus laden' }}
           </UButton>
         </div>
-        <p v-if="xapiMonitor === null" class="text-xs text-muted-foreground">
+        <p v-if="xapiMonitor === null" class="text-xs text-muted">
           Noch kein xAPI-Zustellstatus für diesen Kurs gemeldet.
         </p>
         <dl v-else-if="xapiMonitor" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -667,7 +730,7 @@ function submitXapiWindow() {
         </dl>
 
         <div class="flex flex-wrap items-center gap-1.5 border-t border-hairline pt-3">
-          <span class="text-xs text-muted-foreground">Zeitraum:</span>
+          <span class="text-xs text-muted">Zeitraum:</span>
           <UButton
             v-for="preset in xapiPresets"
             :key="preset.label"

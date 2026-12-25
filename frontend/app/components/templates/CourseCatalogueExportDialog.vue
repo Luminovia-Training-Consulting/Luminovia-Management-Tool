@@ -40,8 +40,7 @@ const triggerStyle = computed<{
       return {
         color: 'primary',
         variant: 'solid',
-        class:
-          'bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110',
+        class: 'btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110',
       }
     default:
       return { color: 'neutral', variant: 'outline' }
@@ -119,7 +118,7 @@ const scopeNotice = computed(() => {
             @select-all="selectAll"
             @clear-selection="clearSelection"
           />
-          <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
+          <div class="flex flex-wrap items-center gap-2 text-xs text-muted" aria-live="polite">
             <UBadge color="neutral" variant="soft" class="tabular-nums">
               {{ matched.runs.length }} Kurse
             </UBadge>

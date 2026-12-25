@@ -31,7 +31,7 @@ fn invoice_query(
             "series_approval_id",
         ])
         .values_panic([
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::val(req.number.clone()),
             date(&req.issued),
             date(&invoice.due),

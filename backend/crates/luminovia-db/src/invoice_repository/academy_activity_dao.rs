@@ -176,7 +176,7 @@ pub(super) fn claim(id: &str) -> WithQuery {
             .columns(["actor_id", "action", "resource_id"])
             .select_from_checked(
                 Query::select()
-                    .expr(Func::cust("auth.uid"))
+                    .expr(crate::invoice_repository::builder::auth_uid())
                     .expr(fixed("claim.confirmed"))
                     .column("id")
                     .from("changed")

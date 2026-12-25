@@ -6,11 +6,19 @@ use std::collections::HashMap;
 mod dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "AcademyCourseParticipationReportInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Page {
+pub(crate) struct Page {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_run_id: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_after_user_id: Option<String>,
     #[serde(default = "page_size")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_limit: Option<i32>,
 }
 

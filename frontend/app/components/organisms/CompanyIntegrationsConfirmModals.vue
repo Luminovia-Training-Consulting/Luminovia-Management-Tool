@@ -25,7 +25,6 @@ const emit = defineEmits<{
 
 <template>
   <UModal
-    v-if="confirmingBulkRevoke"
     :open="confirmingBulkRevoke"
     title="Ausgewählte API-Schlüssel widerrufen"
     :description="`${selectedKeyCount} aktive API-Schlüssel.`"
@@ -36,7 +35,7 @@ const emit = defineEmits<{
     "
   >
     <template #body>
-      <p class="text-sm text-muted-foreground">
+      <p class="text-sm text-muted">
         Alle Anfragen mit den ausgewählten Schlüsseln werden sofort abgelehnt. Diese Aktion kann nicht
         rückgängig gemacht werden.
       </p>
@@ -66,7 +65,6 @@ const emit = defineEmits<{
   </UModal>
 
   <UModal
-    v-if="confirmingBulkRevokeHooks"
     :open="confirmingBulkRevokeHooks"
     title="Ausgewählte Webhooks widerrufen"
     :description="`${selectedHookCount} aktive Webhooks.`"
@@ -77,7 +75,7 @@ const emit = defineEmits<{
     "
   >
     <template #body>
-      <p class="text-sm text-muted-foreground">
+      <p class="text-sm text-muted">
         Ausstehende Zustellungen an die ausgewählten Zielaliase werden abgebrochen.
       </p>
     </template>
@@ -106,10 +104,9 @@ const emit = defineEmits<{
   </UModal>
 
   <UModal
-    v-if="confirmingRevokeKey"
     :open="!!confirmingRevokeKey"
     title="API-Schlüssel widerrufen"
-    :description="confirmingRevokeKey.label"
+    :description="confirmingRevokeKey?.label || 'Ausgewählter API-Schlüssel.'"
     @update:open="
       (open) => {
         if (!open) emit('closeRevokeKey')
@@ -117,7 +114,7 @@ const emit = defineEmits<{
     "
   >
     <template #body>
-      <p class="text-sm text-muted-foreground">
+      <p class="text-sm text-muted">
         Anfragen mit diesem Schlüssel werden sofort abgelehnt. Diese Aktion kann nicht rückgängig gemacht
         werden.
       </p>
@@ -147,10 +144,9 @@ const emit = defineEmits<{
   </UModal>
 
   <UModal
-    v-if="confirmingRevokeHook"
     :open="!!confirmingRevokeHook"
     title="Webhook widerrufen"
-    :description="confirmingRevokeHook.destination"
+    :description="confirmingRevokeHook?.destination || 'Ausgewählter Webhook.'"
     @update:open="
       (open) => {
         if (!open) emit('closeRevokeHook')
@@ -158,9 +154,7 @@ const emit = defineEmits<{
     "
   >
     <template #body>
-      <p class="text-sm text-muted-foreground">
-        Ausstehende Zustellungen an diesen Zielalias werden abgebrochen.
-      </p>
+      <p class="text-sm text-muted">Ausstehende Zustellungen an diesen Zielalias werden abgebrochen.</p>
     </template>
     <template #footer>
       <div class="flex w-full flex-wrap justify-end gap-2">

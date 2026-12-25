@@ -10,6 +10,7 @@ const CourseAssignments = defineAsyncComponent(() => import('./CourseAssignments
 const CourseSubmissions = defineAsyncComponent(() => import('./CourseSubmissions.vue'))
 const AcademyPlanning = defineAsyncComponent(() => import('./AcademyPlanning.vue'))
 const CourseSeriesRevision = defineAsyncComponent(() => import('./CourseSeriesRevision.vue'))
+const CourseWithdrawal = defineAsyncComponent(() => import('./CourseWithdrawal.vue'))
 import type { ClassroomChange, CourseWorkspace, WorkspaceContext } from '~/lib/course-workspace'
 import { portalCardClass } from '~/lib/tones'
 
@@ -19,7 +20,7 @@ defineProps<{
   run: string
   zone: string | null
   permissions: readonly string[]
-  section?: 'teaching' | 'materials' | 'assignments' | 'submissions' | 'lti'
+  section?: 'teaching' | 'materials' | 'assignments' | 'submissions' | 'exams' | 'enrolments' | 'lti'
   busy: boolean
   locked: boolean
   error: string
@@ -123,6 +124,12 @@ defineEmits<{
       @download="$emit('download', $event)"
     />
   </UCard>
+  <CourseWithdrawal
+    v-if="ctx && workspace.access.learner && !workspace.ended"
+    :ctx="ctx"
+    :room="workspace"
+    :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
+  />
   <div class="flex justify-start">
     <UButton
       color="primary"

@@ -263,8 +263,10 @@ pub(in crate::invoice_repository) async fn set_visibility(
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetCourseExamRequiredInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Exam {
+pub(crate) struct Exam {
     p_run_id: String,
     p_required: bool,
     p_expected_version: i32,

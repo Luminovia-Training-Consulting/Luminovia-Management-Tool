@@ -169,7 +169,7 @@ function pickSticker(id: StickerId) {
         class="grid min-w-0 gap-3"
         :ui="{
           list: 'grid w-full grid-cols-2 rounded-xl p-1',
-          trigger: 'min-h-8 rounded-lg px-2 py-1 text-xs',
+          trigger: 'min-h-11 rounded-lg px-2 py-1 text-xs lg:min-h-8',
           content: 'pt-1',
         }"
       >
@@ -177,11 +177,11 @@ function pickSticker(id: StickerId) {
           <div class="space-y-2.5">
             <SearchField v-model="search" label="Emoji suchen" placeholder="Emoji suchen …" maxlength="40" />
             <div class="max-h-60 space-y-3 overflow-y-auto pe-1">
-              <p v-if="!filteredCategories.length" class="py-4 text-center text-xs text-muted-foreground">
+              <p v-if="!filteredCategories.length" class="py-4 text-center text-xs text-muted">
                 Keine passenden Emojis gefunden.
               </p>
               <section v-for="group in filteredCategories" :key="group.id" class="space-y-1.5">
-                <h3 class="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                <h3 class="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted uppercase">
                   {{ group.label }}
                 </h3>
                 <div class="grid grid-cols-6 gap-1">
@@ -216,7 +216,7 @@ function pickSticker(id: StickerId) {
               @click="pickSticker(item.id)"
             >
               <span
-                class="relative grid size-10 place-items-center rounded-xl bg-card/85 text-tone shadow-2xs"
+                class="relative grid size-10 place-items-center rounded-xl bg-default/85 text-tone shadow-2xs"
               >
                 <svg
                   viewBox="0 0 40 40"
@@ -240,11 +240,11 @@ function pickSticker(id: StickerId) {
       <div v-else class="space-y-2.5">
         <SearchField v-model="search" label="Emoji suchen" placeholder="Emoji suchen …" maxlength="40" />
         <div class="max-h-60 space-y-3 overflow-y-auto pe-1">
-          <p v-if="!filteredCategories.length" class="py-4 text-center text-xs text-muted-foreground">
+          <p v-if="!filteredCategories.length" class="py-4 text-center text-xs text-muted">
             Keine passenden Emojis gefunden.
           </p>
           <section v-for="group in filteredCategories" :key="group.id" class="space-y-1.5">
-            <h3 class="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+            <h3 class="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted uppercase">
               {{ group.label }}
             </h3>
             <div class="grid grid-cols-6 gap-1">

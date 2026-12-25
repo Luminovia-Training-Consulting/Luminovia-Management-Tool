@@ -1,6 +1,6 @@
 use super::super::Result;
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::PgConnection;
 
 pub(super) async fn can_share(db: &mut PgConnection) -> Result<Option<bool>> {
@@ -70,7 +70,7 @@ pub(super) async fn receipt(
                 "task_ids",
             ])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(client),
                 uuid(key),
                 Expr::val(version),

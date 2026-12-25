@@ -11,6 +11,7 @@ export default {
       '/replacements': '/jobs',
       '/client': '/',
       '/chats': '/chat',
+      '/forum': '/chats/forum',
       '/timesheets': '/finance',
       '/accounting': '/finance/accounting',
       '/analytics': '/finance/analytics',

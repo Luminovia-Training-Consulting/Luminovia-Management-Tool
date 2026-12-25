@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Query};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use sqlx::{Error, PgConnection};
 
 pub(super) async fn managers(db: &mut PgConnection) -> Result<Vec<String>, Error> {
@@ -7,7 +7,7 @@ pub(super) async fn managers(db: &mut PgConnection) -> Result<Vec<String>, Error
         Query::select()
             .expr(Expr::col("id").cast_as("text"))
             .from(("private", "release_managers"))
-            .and_where(Expr::col("id").ne(Func::cust("auth.uid")))
+            .and_where(Expr::col("id").ne(crate::invoice_repository::builder::auth_uid()))
             .limit(50001),
     );
     sqlx::query_scalar_with(sql, args).fetch_all(db).await

@@ -13,7 +13,7 @@ impl InvoiceRepository {
     pub async fn with_deletion(mut self, options: PgConnectOptions) -> Result<Self> {
         self.deletion = Some(
             PgPoolOptions::new()
-                .max_connections(1)
+                .max_connections(4)
                 .min_connections(0)
                 .acquire_timeout(Duration::from_secs(2))
                 .idle_timeout(Some(Duration::from_secs(60)))

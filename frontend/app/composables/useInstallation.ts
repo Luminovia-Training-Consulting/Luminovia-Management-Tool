@@ -1,8 +1,17 @@
-import { useNuxtApp, useRuntimeConfig } from '#app'
+import { useNuxtApp, useRuntimeConfig } from '#imports'
 import { effectScope, onScopeDispose, readonly, ref, shallowRef, watch } from 'vue'
 import { usePortalAuth } from './usePortalAuth'
 import { usePortal } from './usePortal'
-import { readInstallation, type Installation } from '~/lib/installation'
+import { parseInstallation, readInstallation, type Installation } from '~/lib/installation'
+import {
+  REFERENCE_QUERY_STALE_MS,
+  peekPortalQuery,
+  portalBootstrapKey,
+  registerPortalCacheClearHook,
+  registerPortalDomainInvalidationHook,
+  removePortalQuery,
+  setPortalQueryData,
+} from '~/lib/query-client'
 import { withReadRetry } from '~/lib/read-retry'
 
 function installationFailure(error: unknown): 'denied' | 'unavailable' {
@@ -18,9 +27,53 @@ function installationState() {
   const state = ref<'loading' | 'ready' | 'denied' | 'unavailable'>('loading')
   const retry = ref(0)
   let activeUserId = ''
+  let lastRefreshRevision = 0
+
+  function readSeeded(userId: string): Installation | null {
+    const rawCaps = peekPortalQuery<Record<string, unknown>>(
+      portalBootstrapKey(userId, 'installation_capabilities'),
+      REFERENCE_QUERY_STALE_MS,
+    )
+    if (!rawCaps) return null
+    try {
+      const parsed = parseInstallation(config, rawCaps)
+      if (parsed.academy) {
+        const access = peekPortalQuery<boolean>(
+          portalBootstrapKey(userId, 'portal_access'),
+          REFERENCE_QUERY_STALE_MS,
+        )
+        if (access !== true) return null
+      }
+      return parsed
+    } catch {
+      return null
+    }
+  }
+
+  function triggerRefresh() {
+    if (activeUserId) {
+      removePortalQuery(portalBootstrapKey(activeUserId, 'installation_capabilities'))
+    }
+    retry.value++
+  }
+
+  const unregisterClear = registerPortalCacheClearHook(() => {
+    activeUserId = ''
+    capabilities.value = null
+    state.value = 'denied'
+  })
+
+  const unregisterInvalidation = registerPortalDomainInvalidationHook((prefixes) => {
+    if (prefixes.some((p) => p === 'installation' || p === 'bootstrap' || p === '')) {
+      triggerRefresh()
+    }
+  })
+
   watch(
     [() => session.value?.user.id, authenticated, retry],
-    ([userId, isAuthenticated], _, cleanup) => {
+    ([userId, isAuthenticated, currentRetry], _, cleanup) => {
+      const explicitRefresh = currentRetry !== lastRefreshRevision
+      lastRefreshRevision = currentRetry
       const actor = session.value
       if (!client || !isAuthenticated || !actor || !userId) {
         activeUserId = ''
@@ -34,12 +87,24 @@ function installationState() {
         state.value = 'loading'
       }
       activeUserId = userId
+
+      if (!explicitRefresh) {
+        const seeded = readSeeded(userId)
+        if (seeded) {
+          capabilities.value = seeded
+          state.value = 'ready'
+        }
+      }
+
       const controller = new AbortController()
       const { signal } = controller
-      let timer: ReturnType<typeof setTimeout> | undefined
       const refresh = async () => {
+        if (typeof document !== 'undefined' && document.hidden) return
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          if (capabilities.value === null) state.value = 'unavailable'
+          return
+        }
         try {
-          if (!navigator.onLine) throw new Error('offline')
           const flags = await withReadRetry(
             () => {
               const current = session.value
@@ -51,6 +116,16 @@ function installationState() {
           if (signal.aborted) return
           capabilities.value = flags
           state.value = 'ready'
+          setPortalQueryData(portalBootstrapKey(userId, 'portal_access'), true)
+          setPortalQueryData(portalBootstrapKey(userId, 'installation_capabilities'), {
+            edition: flags.edition,
+            installation_id: config.installationId,
+            licence_status: flags.writable ? 'active' : 'grace',
+            lms_available: flags.lms,
+            marketplace_available: !flags.academy,
+            company_premium_switch_available: !flags.academy && flags.lms,
+            ...(flags.academy && !flags.lms ? { academy_standard_only: true } : {}),
+          })
         } catch (error) {
           if (signal.aborted) return
           const failure =
@@ -62,26 +137,36 @@ function installationState() {
             state.value = failure
           }
         }
-        if (config.installationEdition !== 'internal' && !signal.aborted) timer = setTimeout(refresh, 10000)
       }
-      const reset = () => {
-        retry.value++
+      const handleOnline = () => {
+        if (capabilities.value === null || state.value !== 'ready') triggerRefresh()
       }
-      if (config.installationEdition !== 'internal') {
-        window.addEventListener('offline', reset)
-        window.addEventListener('online', reset)
+      const handleVisibility = () => {
+        if (typeof document !== 'undefined' && !document.hidden && capabilities.value === null) {
+          triggerRefresh()
+        }
       }
+      if (typeof window !== 'undefined') window.addEventListener('online', handleOnline)
+      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', handleVisibility)
       cleanup(() => {
         controller.abort()
-        clearTimeout(timer)
-        window.removeEventListener('offline', reset)
-        window.removeEventListener('online', reset)
+        if (typeof window !== 'undefined') window.removeEventListener('online', handleOnline)
+        if (typeof document !== 'undefined')
+          document.removeEventListener('visibilitychange', handleVisibility)
       })
-      void refresh()
+      if (explicitRefresh || capabilities.value === null) {
+        void refresh()
+      }
     },
     { immediate: true, flush: 'sync' },
   )
-  return { capabilities: readonly(capabilities), state: readonly(state), refresh: () => retry.value++ }
+
+  onScopeDispose(() => {
+    unregisterClear()
+    unregisterInvalidation()
+  })
+
+  return { capabilities: readonly(capabilities), state: readonly(state), refresh: triggerRefresh }
 }
 type Runtime = { refs: number; value: ReturnType<typeof installationState>; stop: () => void }
 const instances = new WeakMap<object, Runtime>()

@@ -120,7 +120,7 @@ async function save() {
                 >Absenderadresse<UInput v-model="draft.smtp.sender_email" type="email" required
               /></label>
             </template>
-            <p v-if="config[name].credentials_configured" class="text-muted-foreground">
+            <p v-if="config[name].credentials_configured" class="text-muted">
               Beide Felder leer lassen, um die Zugangsdaten beizubehalten.
             </p>
             <label class="grid gap-1 text-sm font-medium"

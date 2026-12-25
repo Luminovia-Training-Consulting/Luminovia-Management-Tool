@@ -72,7 +72,7 @@ const companyItems = computed<PortalSelectItem[]>(() => [
       :disabled="locked"
       @files="$emit('files', $event)"
     />
-    <p class="text-sm text-muted-foreground">
+    <p class="text-sm text-muted">
       Bis zu 120 JSON-Dateien oder ZIP-Archive mit insgesamt 128 MiB. Eingebettete PDF-Anhänge werden beim
       JSON-Import übersprungen.
     </p>
@@ -122,12 +122,14 @@ const companyItems = computed<PortalSelectItem[]>(() => [
           </UButton>
         </div>
       </div>
-      <progress
+      <UProgress
         v-if="complete + commitCount > 0"
-        :value="complete"
+        :model-value="complete"
         :max="complete + commitCount"
+        size="sm"
         aria-label="Importfortschritt"
-        class="h-2 w-full appearance-none overflow-hidden rounded-full bg-secondary [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-tone [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-secondary [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-tone"
+        :get-value-label="(value, max) => `Importfortschritt: ${value ?? 0} von ${max}`"
+        :ui="{ base: 'bg-secondary', indicator: 'bg-tone' }"
       />
     </div>
   </UCard>

@@ -13,6 +13,7 @@ fn at(s: &str) -> Expr {
     Expr::val(s).cast_as("text").cast_as("timestamptz")
 }
 fn user() -> Expr {
+    // Keep bare auth.uid() so single-row INSERT signatures match calendar_effects f72e0e8.
     Func::cust("auth.uid").into()
 }
 fn profile() -> Bound {

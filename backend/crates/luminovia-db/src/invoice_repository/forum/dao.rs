@@ -1,6 +1,6 @@
 //! Moderation and report access stays on actor-specific views.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Query};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use sqlx::{Error, PgConnection, postgres::PgRow};
 pub(super) async fn moderator(db: &mut PgConnection) -> Result<Option<PgRow>, Error> {
     let (sql, args) = statement(
@@ -23,7 +23,10 @@ pub(super) async fn staff(db: &mut PgConnection) -> Result<Option<bool>, Error> 
 pub(super) async fn lock(db: &mut PgConnection) -> Result<Option<PgRow>, Error> {
     let (sql, args) = statement(
         Query::select()
-            .expr_as(Expr::col("owner_id").eq(Func::cust("auth.uid")), "own")
+            .expr_as(
+                Expr::col("owner_id").eq(crate::invoice_repository::builder::auth_uid()),
+                "own",
+            )
             .columns(["locked", "archived"])
             .expr_as(text("category_id"), "category_id")
             .column("metadata_version")
@@ -54,7 +57,7 @@ pub(super) async fn report(
             .columns(["post_id", "reporter_id", "reason"])
             .values_panic([
                 uuid(post),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(reason.to_owned()),
             ])
             .returning(Query::returning().expr(text("id"))),

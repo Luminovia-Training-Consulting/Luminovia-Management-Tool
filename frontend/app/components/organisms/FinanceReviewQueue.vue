@@ -17,7 +17,7 @@ function invoiceStatusLabel(status: string): string {
 </script>
 
 <template>
-  <p v-if="!queue.rows.length" class="text-muted-foreground">Keine passenden Vorgänge vorhanden.</p>
+  <p v-if="!queue.rows.length" class="text-muted">Keine passenden Vorgänge vorhanden.</p>
   <template v-else-if="queue.tab === 'personal'">
     <article v-for="row in queue.rows" :key="row.claim_id" class="space-y-2 border-t pt-3">
       <h3 class="font-medium">{{ row.title }}</h3>

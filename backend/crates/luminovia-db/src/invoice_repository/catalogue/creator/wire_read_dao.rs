@@ -186,7 +186,7 @@ pub(super) async fn intake_run(db: &mut PgConnection) -> Result<Option<String>, 
     sqlx::query_scalar_with(sql, args).fetch_optional(db).await
 }
 
-use sea_query::{Func, Keyword, OnConflict, Order};
+use sea_query::{Keyword, OnConflict, Order};
 
 fn receipt_query(editable: bool, payload: bool) -> SelectStatement {
     use sea_query::extension::postgres::PgExpr;
@@ -269,7 +269,7 @@ pub(super) async fn insert(
             .columns(["id", "owner_id", "payload", "enquiry_id", "enquiry_version"])
             .values_panic([
                 builder::uuid(key),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(payload).cast_as("text").cast_as("jsonb"),
                 optional_id(enquiry),
                 Expr::val(version),

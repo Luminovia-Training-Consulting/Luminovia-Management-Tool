@@ -26,7 +26,7 @@ pub(super) async fn invoice(db: &mut PgConnection, key: &str) -> Result<PgRow> {
             .column("currency")
             .expr(Expr::col("series_approval_id").is_not_null())
             .column("note")
-            .expr(Expr::col("reviewed_by").eq(Func::cust("auth.uid")))
+            .expr(Expr::col("reviewed_by").eq(crate::invoice_repository::builder::auth_uid()))
             .from(invoices)
             .and_where(Expr::col("id").eq(uuid(key)))
             .lock_exclusive(),
@@ -147,7 +147,7 @@ pub(super) async fn prior(
             .expr(text("paid_at"))
             .column("reference")
             .from(("private", "billing_payments"))
-            .and_where(Expr::col("recorded_by").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("recorded_by").eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col("client_id").eq(uuid(token))),
     );
     Ok(sqlx::query_as_with(sql, args).fetch_optional(db).await?)
@@ -197,7 +197,7 @@ pub(super) async fn record(
                 Expr::val(currency.to_owned()),
                 Expr::val(at).cast_as("text").cast_as("timestamptz"),
                 Expr::val(reference.to_owned()),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(token),
             ])
             .returning(Query::returning().expr(text("id"))),
@@ -233,7 +233,7 @@ pub(super) async fn void_state(
     let (sql, args) = statement(
         Query::select()
             .expr(Expr::col("voided_at").is_not_null())
-            .expr(Expr::col("voided_by").eq(Func::cust("auth.uid")))
+            .expr(Expr::col("voided_by").eq(crate::invoice_repository::builder::auth_uid()))
             .column("void_reason")
             .from(("private", "billing_payments"))
             .and_where(Expr::col("id").eq(uuid(key)))
@@ -255,7 +255,7 @@ pub(super) async fn void(
                 "voided_at",
                 Expr::val(at).cast_as("text").cast_as("timestamptz"),
             )
-            .value("voided_by", Func::cust("auth.uid"))
+            .value("voided_by", crate::invoice_repository::builder::auth_uid())
             .value("void_reason", reason.to_owned())
             .and_where(Expr::col("id").eq(uuid(key)))
             .and_where(Expr::col("voided_at").is_null()),

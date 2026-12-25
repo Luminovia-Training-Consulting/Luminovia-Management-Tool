@@ -1,6 +1,6 @@
 //! Queries for direct rooms, general chat, settings and retention.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::{PgConnection, postgres::PgQueryResult};
 
 pub(super) async fn actor(
@@ -13,7 +13,7 @@ pub(super) async fn actor(
         .to_owned();
     let (sql, args) = statement(
         Query::select()
-            .expr(Func::cust("auth.uid").cast_as("text"))
+            .expr(crate::invoice_repository::builder::auth_uid().cast_as("text"))
             .and_where(Expr::exists(contacts)),
     );
     sqlx::query_scalar_with(sql, args).fetch_optional(db).await
@@ -52,7 +52,7 @@ pub(super) async fn pair_members(
         Query::insert()
             .into_table(("private", "messaging_write_pair"))
             .columns(["room_id", "user_id"])
-            .values_panic([uuid(room), Func::cust("auth.uid").into()])
+            .values_panic([uuid(room), crate::invoice_repository::builder::auth_uid()])
             .values_panic([uuid(room), uuid(peer)]),
     );
     sqlx::query_with(sql, args).execute(db).await?;

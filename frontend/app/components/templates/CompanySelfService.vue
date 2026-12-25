@@ -220,7 +220,7 @@ function onCompanyChange(value: unknown) {
         :ui="{ body: 'flex items-center justify-between gap-3 p-4' }"
       >
         <div class="min-w-0 space-y-0.5">
-          <dt class="text-xs font-medium text-muted-foreground">Aktive Unternehmen</dt>
+          <dt class="text-xs font-medium text-muted">Aktive Unternehmen</dt>
           <dd class="font-display text-xl font-semibold tabular-nums">
             {{ countFormatter.format(companies.length) }}
           </dd>
@@ -232,7 +232,7 @@ function onCompanyChange(value: unknown) {
         :ui="{ body: 'flex items-center justify-between gap-3 p-4' }"
       >
         <div class="min-w-0 space-y-0.5">
-          <dt class="text-xs font-medium text-muted-foreground">Self-Service-Bereiche</dt>
+          <dt class="text-xs font-medium text-muted">Self-Service-Bereiche</dt>
           <dd class="font-display text-xl font-semibold tabular-nums">
             {{ countFormatter.format(tabItems.length) }}
           </dd>
@@ -244,7 +244,7 @@ function onCompanyChange(value: unknown) {
         :ui="{ body: 'flex items-center justify-between gap-3 p-4' }"
       >
         <div class="min-w-0 space-y-1">
-          <dt class="text-xs font-medium text-muted-foreground">Status</dt>
+          <dt class="text-xs font-medium text-muted">Status</dt>
           <dd class="flex flex-wrap items-center gap-1.5">
             <UBadge color="success" variant="subtle">Aktiv</UBadge>
             <UBadge v-if="lmsActive === true" color="info" variant="subtle">LMS aktiv</UBadge>

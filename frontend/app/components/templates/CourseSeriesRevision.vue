@@ -14,6 +14,7 @@ import {
 } from '~/lib/course-revision'
 import { isConflictError } from '~/lib/course-planning'
 import { getDateTimeFormatter } from '~/lib/format-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 
 const props = defineProps<{ run: string; disabled?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -91,6 +92,17 @@ function submit() {
       conflicts.value = result.conflicts
       review.value = request
       if (confirmation && result.run_ids.length) {
+        invalidateDomainQueries(
+          `course-detail:${props.run}`,
+          ...result.run_ids.map((id) => `course-detail:${id}`),
+          'course-list:',
+          'course-facets',
+          'course-readiness-batch:',
+          'course:series-revision',
+          'agenda',
+          'orders:',
+          'dashboard',
+        )
         open.value = false
         emit('changed')
       }
@@ -154,7 +166,7 @@ function format(slot: { starts_at: string; ends_at: string }) {
           <fieldset
             v-for="(edit, i) in edits"
             :key="edit.id"
-            class="grid min-w-0 gap-3 rounded-xl border border-hairline/90 bg-card/60 p-4"
+            class="grid min-w-0 gap-3 rounded-xl border border-hairline/90 bg-default/60 p-4"
             :disabled="busy || !!review || !!transferError"
           >
             <legend class="flex items-center gap-2 px-1 font-display font-semibold">
@@ -163,7 +175,7 @@ function format(slot: { starts_at: string; ends_at: string }) {
             </legend>
             <PortalDisclosure>
               <template #summary>Bisherige Termine ({{ value.runs[i]?.sessions.length ?? 0 }})</template>
-              <ul class="grid gap-1 pt-2 text-xs text-muted-foreground">
+              <ul class="grid gap-1 pt-2 text-xs text-muted">
                 <li v-for="slot in value.runs[i]?.sessions" :key="slot.starts_at" class="tabular-nums">
                   {{ format(slot) }}
                 </li>
@@ -176,12 +188,12 @@ function format(slot: { starts_at: string; ends_at: string }) {
               :disabled="busy || !!review || !!transferError"
               @update:model-value="edit.selected = $event === true"
             />
-            <p v-else-if="value.runs[i]" class="text-xs text-muted-foreground">
+            <p v-else-if="value.runs[i]" class="text-xs text-muted">
               {{ readOnlyReason(value.runs[i]!) }}
             </p>
             <div v-if="edit.selected && !review" class="grid gap-3 pt-1">
               <div class="grid gap-3 sm:grid-cols-2">
-                <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                <label class="grid gap-1 text-xs font-medium text-muted">
                   Ab Datum
                   <UInput
                     :model-value="edit.first_day"
@@ -191,7 +203,7 @@ function format(slot: { starts_at: string; ends_at: string }) {
                     @update:model-value="edit.first_day = String($event ?? '')"
                   />
                 </label>
-                <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                <label class="grid gap-1 text-xs font-medium text-muted">
                   Unterrichtstage
                   <UInput
                     :model-value="edit.days"
@@ -203,7 +215,7 @@ function format(slot: { starts_at: string; ends_at: string }) {
                     @update:model-value="edit.days = String($event ?? '')"
                   />
                 </label>
-                <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                <label class="grid gap-1 text-xs font-medium text-muted">
                   Beginn
                   <UInput
                     :model-value="edit.start"
@@ -213,7 +225,7 @@ function format(slot: { starts_at: string; ends_at: string }) {
                     @update:model-value="edit.start = String($event ?? '')"
                   />
                 </label>
-                <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                <label class="grid gap-1 text-xs font-medium text-muted">
                   Ende
                   <UInput
                     :model-value="edit.end"
@@ -225,7 +237,7 @@ function format(slot: { starts_at: string; ends_at: string }) {
                 </label>
               </div>
               <div class="grid gap-1.5">
-                <span class="text-xs font-medium text-muted-foreground">Wochentage</span>
+                <span class="text-xs font-medium text-muted">Wochentage</span>
                 <div class="flex flex-wrap gap-3">
                   <UCheckbox
                     v-for="(day, index) in ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']"
@@ -241,7 +253,7 @@ function format(slot: { starts_at: string; ends_at: string }) {
                   />
                 </div>
               </div>
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              <label class="grid gap-1 text-xs font-medium text-muted">
                 Ausnahmen (JJJJ-MM-TT, durch Komma getrennt)
                 <UInput
                   :model-value="edit.excluded_dates"

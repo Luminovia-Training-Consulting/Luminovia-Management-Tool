@@ -2,16 +2,20 @@ use super::*;
 use std::collections::BTreeMap;
 mod wire_read_dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveCourseExamGradesInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_run_id: String,
     p_scores: Value,
     p_version: i32,
     p_publish: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ImportCourseExamGradesInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Import {
+pub(crate) struct Import {
     p_run_id: String,
     p_rows: Value,
     p_version: i32,

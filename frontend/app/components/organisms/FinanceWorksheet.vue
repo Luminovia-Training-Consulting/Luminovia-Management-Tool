@@ -94,7 +94,7 @@ const unitLabel = (i: number) => t('unit').replace('{{count}}', String(i + 1))
         <label class="block"
           >{{ t('credited') }} ({{ currency }})<UInput v-model="unit.credited" inputmode="decimal"
         /></label>
-        <p class="text-muted-foreground">{{ t('creditHint') }}</p>
+        <p class="text-muted">{{ t('creditHint') }}</p>
         <template v-if="unit.reason === 'customer' || unit.reason === 'customerNonTeaching'">
           <p>{{ unit.reason === 'customer' ? t('customerHint') : t('nonTeachingHint') }}</p>
           <label class="block"

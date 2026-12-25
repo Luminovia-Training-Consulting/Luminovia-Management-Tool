@@ -32,18 +32,19 @@ function toggle(day: number) {
 }
 </script>
 <template>
-  <label class="grid gap-1"
-    >Wiederholung<USelect
+  <UFormField label="Wiederholung">
+    <USelect
       :model-value="toSelectValue(rule.frequency)"
       :items="frequencyItems"
       value-key="value"
       label-key="label"
       class="w-full"
       @update:model-value="setFrequency"
-  /></label>
+    />
+  </UFormField>
   <template v-if="rule.frequency">
-    <label class="grid gap-1"
-      >Intervall<UInput
+    <UFormField label="Intervall" required>
+      <UInput
         type="number"
         :model-value="rule.interval"
         min="1"
@@ -51,7 +52,8 @@ function toggle(day: number) {
         required
         class="w-full"
         @update:model-value="rule.interval = String($event ?? '')"
-    /></label>
+      />
+    </UFormField>
     <div v-if="rule.frequency === 'weekly'" class="grid gap-2">
       <p>Folgetermine an diesen Wochentagen</p>
       <div class="flex flex-wrap gap-1">
@@ -68,28 +70,24 @@ function toggle(day: number) {
         >
       </div>
     </div>
-    <label v-if="rule.frequency === 'monthly'" class="grid gap-1"
-      >Monatsregel<USelect
+    <UFormField v-if="rule.frequency === 'monthly'" label="Monatsregel">
+      <USelect
         :model-value="rule.monthlyPattern"
         :items="monthlyPatternItems"
         value-key="value"
         label-key="label"
         class="w-full"
         @update:model-value="setMonthlyPattern"
-    /></label>
-    <label class="grid gap-1"
-      >Serienende<USelect
-        v-model="rule.end"
-        :items="endItems"
-        value-key="value"
-        label-key="label"
-        class="w-full"
-    /></label>
-    <label v-if="rule.end === 'until'" class="grid gap-1"
-      >Bis einschließlich<UInput v-model="rule.until" type="date" required class="w-full"
-    /></label>
-    <label v-else class="grid gap-1"
-      >Anzahl Termine<UInput
+      />
+    </UFormField>
+    <UFormField label="Serienende">
+      <USelect v-model="rule.end" :items="endItems" value-key="value" label-key="label" class="w-full" />
+    </UFormField>
+    <UFormField v-if="rule.end === 'until'" label="Bis einschließlich" required>
+      <UInput v-model="rule.until" type="date" required class="w-full" />
+    </UFormField>
+    <UFormField v-else label="Anzahl Termine" required>
+      <UInput
         :model-value="rule.count"
         type="number"
         min="2"
@@ -97,6 +95,7 @@ function toggle(day: number) {
         required
         class="w-full"
         @update:model-value="rule.count = String($event ?? '')"
-    /></label>
+      />
+    </UFormField>
   </template>
 </template>

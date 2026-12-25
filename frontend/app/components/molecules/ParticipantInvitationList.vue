@@ -42,7 +42,7 @@ function formatExpiry(value: string) {
       >
         <div class="grid min-w-0 gap-1 wrap-anywhere">
           <strong class="font-medium">{{ item.organisation_name }}</strong>
-          <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted">
             <UBadge color="neutral" variant="outline" class="gap-1">
               <UIcon
                 :name="item.source === 'email' ? 'i-lucide-mail' : 'i-lucide-user-check'"

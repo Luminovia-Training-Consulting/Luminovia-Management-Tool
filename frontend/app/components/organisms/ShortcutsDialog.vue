@@ -100,7 +100,7 @@ const navigationShortcuts = computed<readonly ShortcutRow[]>(() => {
     <template #body>
       <div class="grid gap-5 text-sm">
         <section :aria-label="pickText(locale, 'Allgemeine Kürzel', 'General shortcuts')" class="grid gap-2">
-          <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+          <h3 class="text-xs font-semibold tracking-wider text-muted uppercase">
             {{ pickText(locale, 'Allgemein', 'General') }}
           </h3>
           <ul class="grid gap-1.5">
@@ -114,16 +114,16 @@ const navigationShortcuts = computed<readonly ShortcutRow[]>(() => {
                 <kbd
                   v-for="key in item.keys"
                   :key="key"
-                  class="rounded border border-hairline bg-card px-1.5 py-0.5 font-sans text-xs font-medium text-muted-foreground"
+                  class="rounded border border-hairline bg-default px-1.5 py-0.5 font-sans text-xs font-medium text-muted"
                 >
                   {{ key }}
                 </kbd>
                 <template v-if="item.altKeys?.length">
-                  <span class="text-xs text-muted-foreground" aria-hidden="true">/</span>
+                  <span class="text-xs text-muted" aria-hidden="true">/</span>
                   <kbd
                     v-for="key in item.altKeys"
                     :key="key"
-                    class="rounded border border-hairline bg-card px-1.5 py-0.5 font-sans text-xs font-medium text-muted-foreground"
+                    class="rounded border border-hairline bg-default px-1.5 py-0.5 font-sans text-xs font-medium text-muted"
                   >
                     {{ key }}
                   </kbd>
@@ -138,7 +138,7 @@ const navigationShortcuts = computed<readonly ShortcutRow[]>(() => {
           :aria-label="pickText(locale, 'Navigation', 'Navigation')"
           class="grid gap-2"
         >
-          <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+          <h3 class="text-xs font-semibold tracking-wider text-muted uppercase">
             {{ pickText(locale, 'Navigation (nacheinander drücken)', 'Navigation (press in sequence)') }}
           </h3>
           <ul class="grid gap-1.5">
@@ -150,9 +150,9 @@ const navigationShortcuts = computed<readonly ShortcutRow[]>(() => {
               <span>{{ item.label }}</span>
               <span class="flex shrink-0 items-center gap-1">
                 <template v-for="(key, index) in item.keys" :key="key">
-                  <span v-if="index > 0" class="text-xs text-muted-foreground" aria-hidden="true">+</span>
+                  <span v-if="index > 0" class="text-xs text-muted" aria-hidden="true">+</span>
                   <kbd
-                    class="rounded border border-hairline bg-card px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground"
+                    class="rounded border border-hairline bg-default px-1.5 py-0.5 font-mono text-xs font-medium text-muted"
                   >
                     {{ key }}
                   </kbd>
@@ -164,7 +164,7 @@ const navigationShortcuts = computed<readonly ShortcutRow[]>(() => {
       </div>
     </template>
     <template #footer>
-      <p class="text-xs text-muted-foreground">
+      <p class="text-xs text-muted">
         {{
           pickText(
             locale,

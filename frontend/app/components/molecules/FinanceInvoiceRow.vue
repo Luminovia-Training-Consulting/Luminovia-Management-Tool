@@ -58,7 +58,7 @@ watch(
           variant="ghost"
           size="sm"
           square
-          class="size-7 min-h-0 rounded-full p-0"
+          class="size-11 min-h-11 rounded-full p-0 lg:size-7 lg:min-h-0"
           :aria-label="'Rechnungsnummer ' + invoice.number + ' kopieren'"
           @click="copyText(invoice.number, 'number')"
         >
@@ -74,16 +74,16 @@ watch(
       </div>
       <p v-if="staff" class="wrap-anywhere">{{ invoice.user_name }}</p>
       <p v-if="invoice.note" class="whitespace-pre-line wrap-anywhere">{{ invoice.note }}</p>
-      <p v-if="invoice.labels?.length" class="text-xs text-muted-foreground wrap-anywhere">
+      <p v-if="invoice.labels?.length" class="text-xs text-muted wrap-anywhere">
         {{ invoice.labels.join(' · ') }}
       </p>
-      <p class="text-xs text-muted-foreground">
+      <p class="text-xs text-muted">
         Ausgestellt am {{ invoiceDate(invoice.issued_on) }} · Fällig am {{ invoiceDate(invoice.due_on) }}
       </p>
     </div>
     <div class="space-y-1 tabular-nums sm:text-right">
       <p class="font-semibold">{{ money(invoice.total_amount, invoice.currency) }}</p>
-      <p class="text-xs text-muted-foreground">Bezahlt {{ money(invoice.paid_amount, invoice.currency) }}</p>
+      <p class="text-xs text-muted">Bezahlt {{ money(invoice.paid_amount, invoice.currency) }}</p>
     </div>
     <div class="w-full space-y-2">
       <div class="flex flex-wrap items-center gap-2">
@@ -143,7 +143,7 @@ watch(
                 variant="ghost"
                 size="sm"
                 square
-                class="size-6 min-h-0 rounded-full p-0"
+                class="size-11 min-h-11 rounded-full p-0 lg:size-6 lg:min-h-0"
                 :aria-label="'Zahlungsreferenz ' + item.reference + ' kopieren'"
                 @click="copyText(item.reference, 'pay-' + item.id)"
               >
@@ -154,7 +154,7 @@ watch(
                 />
               </UButton>
             </span>
-            <span v-if="item.voided_at" class="text-muted-foreground">Storniert {{ item.void_reason }}</span>
+            <span v-if="item.voided_at" class="text-muted">Storniert {{ item.void_reason }}</span>
             <template v-if="staff && !item.voided_at">
               <UButton
                 v-if="reversingId !== item.id"
@@ -166,10 +166,22 @@ watch(
                 @click="selectPayment(item.id)"
                 >Zahlung stornieren</UButton
               >
-              <form v-else class="mt-2 space-y-2" @submit.prevent="$emit('reverse', item, reason)">
-                <label class="grid gap-1 font-medium"
-                  >Stornogrund<UTextarea v-model="reason" :disabled="reversing" required maxlength="2000"
-                /></label>
+              <UForm
+                v-else
+                :state="{ reason }"
+                :loading-auto="false"
+                class="mt-2 space-y-2"
+                @submit="$emit('reverse', item, reason)"
+              >
+                <UFormField label="Stornogrund" required>
+                  <UTextarea
+                    v-model="reason"
+                    :disabled="reversing"
+                    required
+                    maxlength="2000"
+                    class="w-full"
+                  />
+                </UFormField>
                 <div class="flex flex-wrap gap-2">
                   <UButton
                     type="submit"
@@ -196,7 +208,7 @@ watch(
                   role="alert"
                   title="Stornierung nicht bestätigt. Aktualisiere die Zahlungen."
                 />
-              </form>
+              </UForm>
             </template>
           </li>
         </ol>

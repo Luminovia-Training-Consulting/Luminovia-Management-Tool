@@ -765,7 +765,7 @@ mod tests {
         commands(&mut Commands::new(&mut output, Some("writer"))).unwrap();
         let text = String::from_utf8(output).unwrap();
         for (view, subject) in [
-            ("leave", "auth.uid()"),
+            ("leave", "(SELECT auth.uid())"),
             ("members", r#""chat_members"."user_id""#),
         ] {
             let rule = text

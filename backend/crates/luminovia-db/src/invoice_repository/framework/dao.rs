@@ -2,10 +2,10 @@
 //! original timestamp and UUID columns, even when returning their text forms.
 use super::LIMIT;
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
-use sea_query::{Expr, ExprTrait, Func, JoinType, Order, Query};
+use sea_query::{Expr, ExprTrait, JoinType, Order, Query};
 use sqlx::{PgConnection, Result, postgres::PgRow};
 fn actor() -> Expr {
-    Func::cust("auth.uid").into()
+    crate::invoice_repository::builder::auth_uid()
 }
 fn stamp(value: Option<String>) -> Expr {
     Expr::val(value).cast_as("text").cast_as("timestamptz")

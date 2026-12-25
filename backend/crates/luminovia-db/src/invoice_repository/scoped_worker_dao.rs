@@ -101,7 +101,7 @@ fn assignment(job: &str, details: String) -> WithQuery {
         .into_table(("private", "removal_assignment_journal_source"))
         .columns(["actor_id", "action", "resource_id", "details"])
         .values_panic([
-            sea_query::Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             action.clone(),
             uuid(job),
             Expr::val(details).cast_as("text").cast_as("jsonb"),

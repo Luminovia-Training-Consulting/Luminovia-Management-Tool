@@ -53,7 +53,7 @@ pub(super) async fn ensure_topics(db: &mut PgConnection) -> Result<(), sqlx::Err
         Query::insert()
             .into_table(("private", "account_write_topics"))
             .columns(["user_id"])
-            .values_panic([Expr::from(sea_query::Func::cust("auth.uid"))])
+            .values_panic([crate::invoice_repository::builder::auth_uid()])
             .on_conflict(sea_query::OnConflict::new().do_nothing().to_owned()),
     );
     sqlx::query_with(sql, args).execute(db).await?;

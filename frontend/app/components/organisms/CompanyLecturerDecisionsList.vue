@@ -85,10 +85,10 @@ function confirmRejection(item: CompanyLecturerDecision) {
     <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
     <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
     <template v-if="decisions">
-      <p v-if="!decisions.length && !rejected?.length" class="text-muted-foreground">
+      <p v-if="!decisions.length && !rejected?.length" class="text-muted">
         Noch keine bestätigten oder abgelehnten Zuweisungen.
       </p>
-      <ul v-if="decisions.length" class="divide-y rounded-lg border border-hairline bg-card px-3">
+      <ul v-if="decisions.length" class="divide-y rounded-lg border border-hairline bg-default px-3">
         <li v-for="item in decisions" :key="item.claim_id" class="grid gap-2 py-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="font-medium wrap-anywhere">{{ item.lecturer_name }}</span>
@@ -96,7 +96,7 @@ function confirmRejection(item: CompanyLecturerDecision) {
               statusLabels[item.status]
             }}</UBadge>
           </div>
-          <p v-if="item.status === 'pending'" class="text-muted-foreground">
+          <p v-if="item.status === 'pending'" class="text-muted">
             Entscheidungsfrist bis {{ formatDeadline(item.deadline) }}
           </p>
           <div
@@ -116,7 +116,7 @@ function confirmRejection(item: CompanyLecturerDecision) {
             </UButton>
             <template v-if="item.can_reject !== false">
               <div v-if="confirmingReject === item.claim_id" class="grid w-full gap-2 pt-1">
-                <span class="text-muted-foreground">
+                <span class="text-muted">
                   {{
                     item.status === 'accepted'
                       ? 'Lehrkraft wirklich aus diesem Kurs entfernen?'
@@ -129,7 +129,7 @@ function confirmRejection(item: CompanyLecturerDecision) {
                     label="Auch für weitere Kurse sperren"
                     @update:model-value="blockForCompany = $event === true"
                   />
-                  <p class="text-muted-foreground">
+                  <p class="text-muted">
                     Es wird kein separater Sperrgrund gespeichert. Bestehende Rechnungen lösen zuerst eine
                     Finanzprüfung aus.
                   </p>
@@ -171,7 +171,7 @@ function confirmRejection(item: CompanyLecturerDecision) {
         </li>
       </ul>
       <div v-if="rejected?.length" class="grid gap-1.5 pt-1">
-        <strong class="font-medium text-muted-foreground">Abgelehnte Lehrkräfte</strong>
+        <strong class="font-medium text-muted">Abgelehnte Lehrkräfte</strong>
         <ul class="divide-y rounded-lg border border-hairline bg-surface-muted/30 px-3">
           <li
             v-for="item in rejected"

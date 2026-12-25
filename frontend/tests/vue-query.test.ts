@@ -346,7 +346,7 @@ describe('vue-query client and composables', () => {
     // Full expiry past TTL + SWR window misses and reloads.
     expect(await swrPortalQuery(key, 1_000, loader)).toBe('v3')
     vi.advanceTimersByTime(1_000 + SWR_STALE_WINDOW_MS + 1)
-    expect(peekPortalQuery<string>(key)).toBeUndefined()
+    expect(peekPortalQuery<string>(key, 1_000 + SWR_STALE_WINDOW_MS)).toBeUndefined()
   })
 
   it('invalidates direct, sr:, and cq: keys via invalidateDomainQueries and fires clear/invalidation hooks', async () => {
@@ -523,6 +523,42 @@ describe('vue-query client and composables', () => {
     expect(peekPortalQuery<{ label: string }>(expectedKey)).toBeUndefined()
   })
 
+  it('transitions useScopedRead back to loading immediately on reload() after unavailable error', async () => {
+    const retryPending = deferred<{ label: string }>()
+    const rpc = ref<ScopedRpc | undefined>(vi.fn(async () => null) as unknown as ScopedRpc)
+    const read = vi
+      .fn<(r: ScopedRpc, key: string, signal?: AbortSignal) => Promise<{ label: string }>>()
+      .mockRejectedValueOnce(new Error('network_down'))
+      .mockImplementationOnce(() => retryPending.promise)
+
+    let scoped!: ReturnType<typeof useScopedRead<{ label: string }>>
+    const Harness = defineComponent({
+      setup() {
+        scoped = useScopedRead(rpc, () => 'row-retry', read, 0, {
+          cacheKey: 'test-scoped-retry',
+          ttlMs: 30_000,
+        })
+        return () => null
+      },
+    })
+    track(mount(Harness))
+    await flushPromises()
+
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(scoped.value.value).toBeUndefined()
+    expect(scoped.state.value).toBe('unavailable')
+
+    scoped.reload()
+    expect(scoped.state.value).toBe('loading')
+    expect(scoped.value.value).toBeUndefined()
+
+    retryPending.resolve({ label: 'recovered' })
+    await flushPromises()
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(scoped.value.value).toEqual({ label: 'recovered' })
+    expect(scoped.state.value).toBe('loading')
+  })
+
   it('supports caching, writable refs, reloadAndWait, and 42501 eviction in useCourseQuery', async () => {
     const read = vi
       .fn<() => Promise<{ title: string }>>()
@@ -596,5 +632,286 @@ describe('vue-query client and composables', () => {
     inflight.resolve('fresh-events')
     expect(await promise).toBe('fresh-events')
     expect(aborted).toBe(false)
+  })
+
+  it('refetches mounted useScopedRead and useCourseQuery in place on invalidateDomainQueries instead of removing them', async () => {
+    const rpc = ref<ScopedRpc | undefined>(vi.fn(async () => null) as unknown as ScopedRpc)
+    const scopedRead = vi
+      .fn<(r: ScopedRpc, key: string, signal?: AbortSignal) => Promise<{ label: string }>>()
+      .mockResolvedValueOnce({ label: 'initial-scoped' })
+      .mockResolvedValueOnce({ label: 'refetched-scoped' })
+      .mockRejectedValueOnce(Object.assign(new Error('denied'), { code: '42501', status: 403 }))
+
+    const courseRead = vi
+      .fn<() => Promise<{ title: string }>>()
+      .mockResolvedValueOnce({ title: 'Initial Course' })
+      .mockResolvedValueOnce({ title: 'Refetched Course' })
+
+    let scoped!: ReturnType<typeof useScopedRead<{ label: string }>>
+    let course!: ReturnType<typeof useCourseQuery<{ title: string }>>
+
+    const Harness = defineComponent({
+      setup() {
+        scoped = useScopedRead(rpc, () => 'row-active', scopedRead, 0, {
+          cacheKey: 'course:studio-test',
+          ttlMs: 60_000,
+        })
+        course = useCourseQuery(() => 'run-active', courseRead, { cacheKey: 'course:staff-quiz-test' })
+        return () => null
+      },
+    })
+
+    track(mount(Harness))
+    await flushPromises()
+
+    expect(scopedRead).toHaveBeenCalledTimes(1)
+    expect(courseRead).toHaveBeenCalledTimes(1)
+    expect(scoped.value.value).toEqual({ label: 'initial-scoped' })
+    expect(course.value.value).toEqual({ title: 'Initial Course' })
+
+    const scopedKey = portalQueryKey(
+      'actor-1',
+      'jobs.read,courses.read',
+      'sr:course:studio-test',
+      'row-active',
+    )
+    const courseKey = portalQueryKey(
+      'actor-1',
+      'jobs.read,courses.read',
+      'cq:course:staff-quiz-test',
+      'run-active',
+    )
+
+    // Invalidating with 'course-' must match both 'course:' keys and refetch active observers without removing them.
+    invalidateDomainQueries('course-')
+    expect(portalQueryClient.getQueryState(scopedKey)).toBeDefined()
+    expect(portalQueryClient.getQueryState(courseKey)).toBeDefined()
+    await flushPromises()
+
+    expect(scopedRead).toHaveBeenCalledTimes(2)
+    expect(courseRead).toHaveBeenCalledTimes(2)
+    expect(scoped.value.value).toEqual({ label: 'refetched-scoped' })
+    expect(course.value.value).toEqual({ title: 'Refetched Course' })
+
+    // Invalidating again with a 42501 response evicts cache and sets state denied without looping.
+    invalidateDomainQueries('course:studio-test')
+    await flushPromises()
+    expect(scopedRead).toHaveBeenCalledTimes(3)
+    expect(scoped.state.value).toBe('denied')
+    expect(scoped.value.value).toBeUndefined()
+    expect(peekPortalQuery(scopedKey)).toBeUndefined()
+  })
+
+  it('matches course- and course: prefixes symmetrically in invalidateDomainQueries', async () => {
+    const dashDirect = portalDomainKey('actor-1', 'course-detail:abc')
+    const colonSr = portalQueryKey('actor-1', 'courses.read', 'sr:course:studio', 'run-1')
+    const colonCq = portalQueryKey('actor-1', 'courses.read', 'cq:course:staff-quiz', 'run-1')
+    const dashCq = portalQueryKey('actor-1', 'courses.read', 'cq:course-detail:abc', 'run-1')
+    const unrelated = portalDomainKey('actor-1', 'taxonomy:topics')
+
+    for (const [k, val] of [
+      [dashDirect, 'd1'],
+      [colonSr, 'd2'],
+      [colonCq, 'd3'],
+      [dashCq, 'd4'],
+      [unrelated, 'keep'],
+    ] as const) {
+      await swrPortalQuery(k, 30_000, async () => val)
+    }
+
+    invalidateDomainQueries('course-')
+    expect(peekPortalQuery(dashDirect)).toBeUndefined()
+    expect(peekPortalQuery(colonSr)).toBeUndefined()
+    expect(peekPortalQuery(colonCq)).toBeUndefined()
+    expect(peekPortalQuery(dashCq)).toBeUndefined()
+    expect(peekPortalQuery(unrelated)).toBe('keep')
+
+    await swrPortalQuery(dashDirect, 30_000, async () => 'd1-again')
+    await swrPortalQuery(colonCq, 30_000, async () => 'd3-again')
+    invalidateDomainQueries('course:')
+    expect(peekPortalQuery(dashDirect)).toBeUndefined()
+    expect(peekPortalQuery(colonCq)).toBeUndefined()
+    expect(peekPortalQuery(unrelated)).toBe('keep')
+  })
+
+  it('seeds all 6 bootstrap keys via portal_bootstrap and falls back on 404/PGRST202', async () => {
+    const { bootstrapPortalSession } = await import('../app/lib/portal-bootstrap')
+    const { portalBootstrapKey, setPortalQueryData } = await import('../app/lib/query-client')
+    const bootstrapPayload = {
+      access: true,
+      permissions: ['jobs.read'],
+      capabilities: {
+        installation_id: 'internal-portal',
+        edition: 'internal',
+        licence_status: 'not-required',
+        customer_ready: false,
+        lms_available: true,
+        marketplace_available: true,
+        company_premium_switch_available: true,
+      },
+      directory: ['lecturer'],
+      preferences: {
+        widget_order: ['teaching_day', 'activity', 'contracts', 'files', 'followups'],
+        hidden_widgets: [],
+        version: 2,
+      },
+      avatar: { version_id: 'ver-1', updated_at: '2026-01-01T10:00:00.000Z' },
+    }
+    const rpcSingle = vi.fn(() => ({
+      setHeader: () => Promise.resolve({ data: bootstrapPayload, error: null, status: 200 }),
+    }))
+    const clientSingle = { rpc: rpcSingle } as unknown as SupabaseClient
+    const seeded = await bootstrapPortalSession(clientSingle, sampleSession, ['jobs.read'])
+    expect(rpcSingle).toHaveBeenCalledTimes(1)
+    expect(rpcSingle).toHaveBeenCalledWith('portal_bootstrap', {})
+    expect(seeded?.directory).toEqual(['lecturer'])
+    expect(peekPortalQuery(portalBootstrapKey('actor-1', 'portal_access'))).toBe(true)
+    expect(peekPortalQuery(portalBootstrapKey('actor-1', 'get_my_permissions'))).toEqual(['jobs.read'])
+    expect(peekPortalQuery(portalBootstrapKey('actor-1', 'installation_capabilities'))).toEqual(
+      bootstrapPayload.capabilities,
+    )
+    expect(peekPortalQuery(portalBootstrapKey('actor-1', 'session_directory', 'roles'))).toEqual(['lecturer'])
+    expect(peekPortalQuery(portalBootstrapKey('actor-1', 'dashboard_preferences'))).toEqual(
+      bootstrapPayload.preferences,
+    )
+    expect(peekPortalQuery(portalBootstrapKey('actor-1', 'profile_avatar'))).toEqual(bootstrapPayload.avatar)
+    expect(peekPortalQuery(portalQueryKey('actor-1', 'jobs.read', 'sr:dashboard:layout', 'actor-1'))).toEqual(
+      bootstrapPayload.preferences,
+    )
+
+    // Rolling-upgrade fallback on 404/PGRST202.
+    clearPortalQueries()
+    setPortalQueryData(portalBootstrapKey('actor-1', 'portal_access'), false)
+    const rpcFallback = vi.fn((name: string) => ({
+      setHeader: () => {
+        if (name === 'portal_bootstrap') {
+          return Promise.resolve({ data: null, error: { code: 'PGRST202' }, status: 404 })
+        }
+        if (name === 'portal_access') return Promise.resolve({ data: true, error: null, status: 200 })
+        if (name === 'get_my_permissions') {
+          return Promise.resolve({ data: ['courses.read'], error: null, status: 200 })
+        }
+        if (name === 'installation_capabilities') {
+          return Promise.resolve({ data: bootstrapPayload.capabilities, error: null, status: 200 })
+        }
+        if (name === 'session_directory') {
+          return Promise.resolve({ data: ['guest'], error: null, status: 200 })
+        }
+        if (name === 'dashboard_preferences') {
+          return Promise.resolve({ data: null, error: { code: '42501' }, status: 403 })
+        }
+        return Promise.resolve({ data: null, error: null, status: 200 })
+      },
+    }))
+    const fallbackResult = await bootstrapPortalSession(
+      { rpc: rpcFallback } as unknown as SupabaseClient,
+      sampleSession,
+    )
+    expect(fallbackResult?.access).toBe(true)
+    expect(fallbackResult?.directory).toEqual(['guest'])
+    expect(fallbackResult?.preferences).toBeNull()
+    expect(peekPortalQuery(portalBootstrapKey('actor-1', 'portal_access'))).toBe(true)
+    expect(peekPortalQuery(portalBootstrapKey('actor-1', 'session_directory', 'roles'))).toEqual(['guest'])
+  })
+
+  it('supports optimistic cache updates with rollback via createOptimisticMutationOptions', async () => {
+    const { createOptimisticMutationOptions, setPortalQueryData } = await import('../app/lib/query-client')
+    const key = portalQueryKey('actor-1', 'jobs.read', 'checklist', 'run-1')
+    setPortalQueryData(key, { done: false })
+
+    const handlers = createOptimisticMutationOptions<{ done: boolean }, boolean>({
+      queryKey: key,
+      updater: (_prev, done) => ({ done }),
+    })
+
+    const ctx = await handlers.onMutate(true)
+    expect(peekPortalQuery(key)).toEqual({ done: true })
+
+    handlers.onError(new Error('save_failed'), true, ctx)
+    expect(peekPortalQuery(key)).toEqual({ done: false })
+
+    // Removes entry when nothing was previously cached.
+    const emptyKey = portalQueryKey('actor-1', 'jobs.read', 'bookmark', 'item-9')
+    const emptyHandlers = createOptimisticMutationOptions<{ saved: boolean }, boolean>({
+      queryKey: emptyKey,
+      updater: (_prev, saved) => ({ saved }),
+    })
+    const emptyCtx = await emptyHandlers.onMutate(true)
+    expect(peekPortalQuery(emptyKey)).toEqual({ saved: true })
+    emptyHandlers.onError(new Error('failed'), true, emptyCtx)
+    expect(peekPortalQuery(emptyKey)).toBeUndefined()
+  })
+
+  it('uses in-memory session token in resolveCurrentSession without calling getSession', async () => {
+    const { resolveCurrentSession, setActivePortalSession } = await import('../app/lib/scoped-rpc')
+    const getSessionSpy = vi.fn().mockResolvedValue({ data: { session: sampleSession } })
+    const fakeClient = { auth: { getSession: getSessionSpy } } as unknown as SupabaseClient
+
+    try {
+      setActivePortalSession(sampleSession)
+      expect(await resolveCurrentSession(fakeClient, sampleSession)).toEqual({
+        session: sampleSession,
+        rotated: false,
+      })
+      expect(getSessionSpy).not.toHaveBeenCalled()
+
+      const rotated = { user: { id: 'actor-1' }, access_token: 'tok-rotated' } as Session
+      setActivePortalSession(rotated)
+      expect(await resolveCurrentSession(fakeClient, sampleSession)).toEqual({
+        session: rotated,
+        rotated: true,
+      })
+      expect(getSessionSpy).not.toHaveBeenCalled()
+
+      const other = { user: { id: 'actor-2' }, access_token: 'tok-other' } as Session
+      setActivePortalSession(other)
+      await expect(resolveCurrentSession(fakeClient, sampleSession)).rejects.toThrow('session_changed')
+      expect(getSessionSpy).not.toHaveBeenCalled()
+
+      // Fallback to getSession when in-memory session is cleared.
+      setActivePortalSession(null)
+      expect(await resolveCurrentSession(fakeClient, sampleSession)).toEqual({
+        session: sampleSession,
+        rotated: false,
+      })
+      expect(getSessionSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      setActivePortalSession(null)
+    }
+  })
+
+  it('does not clamp useScopedRead ttlMs to 30s when refreshMs is larger', async () => {
+    vi.useFakeTimers()
+    const rpc = ref<ScopedRpc | undefined>(vi.fn(async () => null) as unknown as ScopedRpc)
+    const read = vi
+      .fn<(r: ScopedRpc, key: string, signal?: AbortSignal) => Promise<{ n: number }>>()
+      .mockResolvedValueOnce({ n: 1 })
+      .mockResolvedValueOnce({ n: 2 })
+
+    let first!: ReturnType<typeof useScopedRead<{ n: number }>>
+    const First = defineComponent({
+      setup() {
+        first = useScopedRead(rpc, () => 'unclamped', read, 120_000, { cacheKey: 'test-unclamped' })
+        return () => null
+      },
+    })
+    const wrapper = track(mount(First))
+    await flushPromises()
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(first.value.value).toEqual({ n: 1 })
+    wrapper.unmount()
+
+    vi.advanceTimersByTime(45_000)
+    let second!: ReturnType<typeof useScopedRead<{ n: number }>>
+    const Second = defineComponent({
+      setup() {
+        second = useScopedRead(rpc, () => 'unclamped', read, 120_000, { cacheKey: 'test-unclamped' })
+        return () => null
+      },
+    })
+    track(mount(Second))
+    await flushPromises()
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(second.value.value).toEqual({ n: 1 })
   })
 })

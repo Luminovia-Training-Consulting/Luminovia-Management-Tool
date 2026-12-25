@@ -1,6 +1,6 @@
 use super::super::{PgConnection, Result};
 use crate::invoice_repository::builder::{auth_uid, statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Order, Query};
+use sea_query::{Expr, ExprTrait, Order, Query};
 
 pub(super) async fn inbox(
     db: &mut PgConnection,
@@ -139,7 +139,7 @@ pub(super) async fn renew(
         Query::update()
             .table(("private", "topics_write_invite"))
             .value("id", uuid(fresh))
-            .value("inviter_id", Func::cust("auth.uid"))
+            .value("inviter_id", crate::invoice_repository::builder::auth_uid())
             .value("status", "pending")
             .value("created_at", at(when))
             .value("decided_at", null())
@@ -170,7 +170,7 @@ pub(super) async fn create(
             ])
             .values_panic([
                 uuid(room),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(peer),
                 Expr::val("pending"),
                 at(when),
@@ -296,7 +296,7 @@ pub(super) async fn join(db: &mut PgConnection, room: &str, when: &str) -> Resul
             Query::insert()
                 .into_table(("private", "topics_write_join"))
                 .columns(["room_id", "user_id"])
-                .values_panic([uuid(room), Func::cust("auth.uid").into()]),
+                .values_panic([uuid(room), crate::invoice_repository::builder::auth_uid()]),
         );
         sqlx::query_with(sql, args).execute(db).await?;
     }

@@ -61,7 +61,7 @@ defineEmits<{
       :role="op.status === 'failed' ? 'alert' : 'status'"
       :description="op.status === 'failed' ? 'Löschung fehlgeschlagen' : 'Löschung ausstehend'"
     />
-    <p class="font-mono text-xs text-muted-foreground wrap-anywhere">{{ op.operation_id }}</p>
+    <p class="font-mono text-xs text-muted wrap-anywhere">{{ op.operation_id }}</p>
     <UButton
       :disabled="saving"
       color="neutral"

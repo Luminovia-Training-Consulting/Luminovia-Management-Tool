@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { provide } from 'vue'
+import { computed, provide } from 'vue'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import { COURSE_READINESS_KEY, useCourseDirectoryPanel } from '~/composables/courses/useCourseDirectoryPanel'
 import CourseDirectoryCard from '~/components/organisms/CourseDirectoryCard.vue'
 import CourseDirectoryPanelBulkArchiveModal from '~/components/organisms/CourseDirectoryPanelBulkArchiveModal.vue'
@@ -85,6 +86,9 @@ const {
   onRefresh: () => emit('refresh'),
 })
 
+const { roles } = useSessionRoles(() => false)
+const isAdmin = computed(() => roles.value.includes('admin') || roles.value.includes('owner'))
+
 provide(COURSE_READINESS_KEY, readinessByRun)
 </script>
 
@@ -108,6 +112,7 @@ provide(COURSE_READINESS_KEY, readinessByRun)
     :more="more"
     :failure="failure"
     :can-plan="canPlan"
+    :can-archive="isAdmin"
     :show-actions="showActions"
     :template-filter="normalizedTemplateFilter"
     :template-filter-label="templateFilterLabel"
@@ -162,7 +167,7 @@ provide(COURSE_READINESS_KEY, readinessByRun)
     :mode="bulkArchiveDialog"
     :rows="bulkArchiveDialog === 'archive' ? selectedActiveRows : selectedArchivedRows"
     :busy="bulkBusy"
-    @close="bulkArchiveDialog = undefined"
+    @close="clearSelection()"
     @confirm="executeBulkArchive"
   />
 

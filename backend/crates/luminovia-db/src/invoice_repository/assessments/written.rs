@@ -4,8 +4,10 @@ use super::*;
 use crate::invoice_repository::course_hooks::Milestone;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseTextExamActionInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Change {
+pub(crate) struct Change {
     p_run_id: String,
     p_action: String,
     #[serde(deserialize_with = "Option::deserialize")]

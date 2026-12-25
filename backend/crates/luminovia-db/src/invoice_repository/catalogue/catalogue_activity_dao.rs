@@ -241,7 +241,7 @@ fn placement_query(org: &str, user: &str, link: &str, class: Option<&str>) -> Wi
                 uuid(user),
                 Expr::Constant("pending".into()),
                 uuid(link),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 class_id(class),
             ])
             .returning_col("organisation_id")
@@ -266,7 +266,7 @@ fn account_name_query(name: &str) -> WithQuery {
         Query::update()
             .table(("private", "account_write_name"))
             .value("display_name", value(name))
-            .and_where(Expr::col("id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("id").eq(crate::invoice_repository::builder::auth_uid()))
             .take(),
         "profiles",
         "account_write_name",
@@ -465,7 +465,7 @@ fn language_query(locale: &str) -> WithQuery {
         Query::update()
             .table(("private", "settings_profile"))
             .value("locale", value(locale))
-            .and_where(Expr::col("id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("id").eq(crate::invoice_repository::builder::auth_uid()))
             .take(),
         "profiles",
         "settings_profile",
@@ -482,7 +482,7 @@ fn placement_update(version: i32, class: Option<&str>, link: Option<&str>) -> Wi
         .value("version", version)
         .value("class_id", class_id(class));
     if let Some(link) = link {
-        q.value("invited_by", Func::cust("auth.uid"))
+        q.value("invited_by", crate::invoice_repository::builder::auth_uid())
             .value("status", Expr::Constant("pending".into()))
             .value("invitation_id", Expr::null())
             .value("joined_at", Expr::null())
@@ -750,7 +750,11 @@ fn import_query(key: &str, hash: Vec<u8>) -> WithQuery {
     let insert = Query::insert()
         .into_table(("private", "table_input_receipts"))
         .columns(["actor_id", "row_key", "fingerprint"])
-        .values_panic([Func::cust("auth.uid").into(), uuid(key), Expr::val(hash)])
+        .values_panic([
+            crate::invoice_repository::builder::auth_uid(),
+            uuid(key),
+            Expr::val(hash),
+        ])
         .returning_col("row_key")
         .take();
     crate::invoice_repository::activity_dao::state_write_for(
@@ -798,7 +802,7 @@ fn role_query(user: &str, roles: Vec<String>) -> WithQuery {
         .take();
     let events = |source: &'static str, action: &'static str| {
         Query::select()
-            .expr(Func::cust("auth.uid"))
+            .expr(crate::invoice_repository::builder::auth_uid())
             .expr(Expr::Constant(action.into()))
             .column("user_id")
             .expr(Expr::Constant("user_roles".into()))

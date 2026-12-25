@@ -227,7 +227,7 @@ const visibilityModel = computed<string>({
               {{ entry.share_with_management ? 'Freigegeben' : 'Privat' }}
             </UBadge>
           </div>
-          <span class="text-xs text-muted-foreground">{{ entry.time_zone }}</span>
+          <span class="text-xs text-muted">{{ entry.time_zone }}</span>
         </div>
 
         <p class="font-medium tabular-nums">
@@ -235,7 +235,7 @@ const visibilityModel = computed<string>({
           {{ formatDateTimeDe(entry.ends_at, zone) }}
         </p>
 
-        <p v-if="entry.notes" class="whitespace-pre-wrap text-xs text-muted-foreground wrap-anywhere">
+        <p v-if="entry.notes" class="whitespace-pre-wrap text-xs text-muted wrap-anywhere">
           {{ entry.notes }}
         </p>
 

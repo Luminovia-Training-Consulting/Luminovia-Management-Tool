@@ -135,6 +135,7 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
     if changed.rows_affected() != 1 {
         return Err(CONFLICT);
     }
+    crate::storage::emit_pg_notify(&mut *db, "luminovia_mail_queue", "retry").await?;
     crate::invoice_repository::journal_dao::mail_retry_audit(db, &key).await?;
     Ok(json!(key))
 }

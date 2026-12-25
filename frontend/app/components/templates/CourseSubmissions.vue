@@ -117,7 +117,7 @@ function exportSubmissionsCsv() {
       >
     </div>
     <template v-if="page">
-      <p class="text-muted-foreground">
+      <p class="text-muted">
         {{
           !room.writable
             ? 'Kursabgaben sind derzeit schreibgeschützt.'

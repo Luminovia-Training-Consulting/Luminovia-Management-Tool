@@ -2,8 +2,9 @@ import { QueryClient, type QueryKey } from '@tanstack/vue-query'
 import { accessDenied } from './scoped-rpc'
 
 export const SWR_STALE_WINDOW_MS = 5 * 60_000
-export const DEFAULT_QUERY_STALE_MS = 30_000
-export const DEFAULT_QUERY_GC_MS = 5 * 60_000
+export const DEFAULT_QUERY_STALE_MS = 90_000
+export const REFERENCE_QUERY_STALE_MS = 10 * 60_000
+export const DEFAULT_QUERY_GC_MS = 30 * 60_000
 
 const clearHooks = new Set<() => void>()
 const invalidateDomainHooks = new Set<(prefixes: readonly string[]) => void>()
@@ -130,10 +131,18 @@ function queryKeySegments(queryKey: QueryKey): string[] {
   return segments
 }
 
+function prefixVariants(prefix: string): readonly string[] {
+  if (prefix === 'dashboard') return ['dashboard', 'dashboard:']
+  if (prefix === 'course-') return ['course-', 'course:']
+  if (prefix === 'course:') return ['course:', 'course-']
+  return [prefix]
+}
+
 function matchesPrefix(queryKey: QueryKey, prefix: string): boolean {
   if (!prefix) return Array.isArray(queryKey) && queryKey[0] === 'portal'
   const segments = queryKeySegments(queryKey)
-  return segments.some((seg) => seg.startsWith(prefix))
+  const variants = prefixVariants(prefix)
+  return segments.some((seg) => variants.some((variant) => seg.startsWith(variant)))
 }
 
 function matchesDomainPrefix(queryKey: QueryKey, prefixes: readonly string[]): boolean {
@@ -141,14 +150,14 @@ function matchesDomainPrefix(queryKey: QueryKey, prefixes: readonly string[]): b
   if (!segments.length) return false
   return prefixes.some((prefix) => {
     if (!prefix) return true
-    const normalized = prefix === 'dashboard' ? 'dashboard:' : prefix
-    return segments.some(
-      (key) =>
-        key.startsWith(prefix) ||
-        key.startsWith(normalized) ||
-        key.startsWith(`sr:${prefix}`) ||
-        key.startsWith(`sr:${normalized}`) ||
-        (key.startsWith('cq:') && key.includes(`:${prefix}`)),
+    const variants = prefixVariants(prefix)
+    return segments.some((key) =>
+      variants.some(
+        (variant) =>
+          key.startsWith(variant) ||
+          key.startsWith(`sr:${variant}`) ||
+          (key.startsWith('cq:') && key.includes(`:${variant}`)),
+      ),
     )
   })
 }
@@ -443,4 +452,96 @@ export function portalQueryCacheStats(): { entries: number; inflight: number } {
     if (query.state.fetchStatus === 'fetching') inflight++
   }
   return { entries, inflight }
+}
+
+export type BootstrapCacheResource =
+  | 'portal_access'
+  | 'get_my_permissions'
+  | 'installation_capabilities'
+  | 'session_directory'
+  | 'dashboard_preferences'
+  | 'profile_avatar'
+
+export interface BootstrapSeedPayload {
+  access: boolean
+  permissions: readonly string[]
+  capabilities: Record<string, unknown>
+  directory: readonly string[] | null
+  preferences: {
+    widget_order: string[]
+    hidden_widgets: string[]
+    version: number
+  } | null
+  avatar: {
+    version_id: string
+    updated_at: string
+  } | null
+}
+
+/** Build the actor-scoped Vue-Query key used by boot seeding and composables. */
+export function portalBootstrapKey(
+  userId: string,
+  resource: BootstrapCacheResource,
+  ...extra: readonly unknown[]
+): readonly ['portal', string, string, ...unknown[]] {
+  return portalQueryKey(userId, '', `bootstrap:${resource}`, ...extra)
+}
+
+/** Seed all 6 bootstrap entries (and the dashboard layout observer key) from one RPC payload. */
+export function seedBootstrapQueryData(userId: string, permKey: string, payload: BootstrapSeedPayload): void {
+  if (!userId) return
+  setPortalQueryData(portalBootstrapKey(userId, 'portal_access'), payload.access)
+  setPortalQueryData(portalBootstrapKey(userId, 'get_my_permissions'), [...payload.permissions])
+  setPortalQueryData(portalBootstrapKey(userId, 'installation_capabilities'), payload.capabilities)
+  if (payload.directory !== null) {
+    setPortalQueryData(portalBootstrapKey(userId, 'session_directory', 'roles'), [...payload.directory])
+  }
+  if (payload.preferences !== null) {
+    setPortalQueryData(portalBootstrapKey(userId, 'dashboard_preferences'), payload.preferences)
+    setPortalQueryData(portalQueryKey(userId, permKey, 'sr:dashboard:layout', userId), payload.preferences)
+  }
+  setPortalQueryData(portalBootstrapKey(userId, 'profile_avatar'), payload.avatar)
+}
+
+export interface OptimisticMutationContext<TData> {
+  previous: TData | undefined
+}
+
+/**
+ * Build reusable optimistic-update + rollback handlers for TanStack mutations
+ * (e.g. notification read flags, readiness checklist toggles, bookmarks, task states).
+ */
+export function createOptimisticMutationOptions<TData, TVariables>(config: {
+  queryKey: QueryKey | ((variables: TVariables) => QueryKey)
+  updater: (current: TData | undefined, variables: TVariables) => TData | undefined
+  invalidatePrefixes?: readonly string[]
+}) {
+  const resolve = (variables: TVariables): QueryKey =>
+    typeof config.queryKey === 'function' ? config.queryKey(variables) : config.queryKey
+  return {
+    async onMutate(variables: TVariables): Promise<OptimisticMutationContext<TData>> {
+      const queryKey = resolve(variables)
+      await portalQueryClient.cancelQueries({ queryKey, exact: true })
+      const previous = portalQueryClient.getQueryData<TData>(queryKey)
+      const next = config.updater(previous, variables)
+      if (next !== undefined) {
+        portalQueryClient.setQueryData<TData>(queryKey, next)
+      }
+      return { previous }
+    },
+    onError(_error: unknown, variables: TVariables, context?: OptimisticMutationContext<TData>): void {
+      if (!context) return
+      const queryKey = resolve(variables)
+      if (context.previous === undefined) {
+        portalQueryClient.removeQueries({ queryKey, exact: true })
+      } else {
+        portalQueryClient.setQueryData<TData>(queryKey, context.previous)
+      }
+    },
+    onSettled(): void {
+      if (config.invalidatePrefixes?.length) {
+        invalidateDomainQueries(...config.invalidatePrefixes)
+      }
+    },
+  }
 }

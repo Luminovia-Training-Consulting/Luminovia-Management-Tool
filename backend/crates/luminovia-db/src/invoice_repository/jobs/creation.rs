@@ -10,8 +10,10 @@ use super::{
 };
 use sha2::{Digest, Sha256};
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseRunJobDefaultsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Run {
+pub(crate) struct Run {
     p_course_run_id: String,
 }
 pub(super) async fn defaults(db: &mut PgConnection, p: Run) -> Result<Value> {
@@ -73,16 +75,16 @@ use super::super::{exchange::schedule, period::utc, pricing};
 use jiff::{Timestamp, tz::TimeZone};
 use std::collections::BTreeSet;
 mod dao;
-pub(super) mod draft;
+pub(crate) mod draft;
 mod linked;
 mod write;
 pub(in crate::invoice_repository) use linked::linked;
 pub(super) use linked::preset;
 pub(crate) use linked::{Linked, Preset};
 mod standalone;
-pub(crate) use standalone::Capacity;
 pub(in crate::invoice_repository) use standalone::publish_request;
-pub(super) use standalone::{Commission, Plain, capacity, commission, plain};
+pub(crate) use standalone::{Capacity, Commission, Plain};
+pub(super) use standalone::{capacity, commission, plain};
 
 fn string<'a>(p: &'a Value, k: &str, fallback: &'a str, max: usize) -> Result<&'a str> {
     let s = match p.get(k) {

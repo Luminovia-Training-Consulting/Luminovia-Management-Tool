@@ -20,17 +20,21 @@ defineEmits<{
 <template>
   <UCard :class="portalCardClass({ accent: 'mint' })">
     <div class="space-y-3">
-      <progress
+      <UProgress
         v-if="complete !== undefined && complete + commitCount > 0"
-        :value="complete"
+        :model-value="complete"
         :max="complete + commitCount"
+        color="primary"
+        size="sm"
         aria-label="Importfortschritt"
-        class="h-2 w-full appearance-none overflow-hidden rounded-full bg-secondary [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-tone [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-secondary [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-tone"
       />
-      <progress
+      <UProgress
         v-else-if="busy && hasPlan"
+        :model-value="null"
+        animation="carousel"
+        color="primary"
+        size="sm"
         aria-label="Import läuft"
-        class="h-2 w-full appearance-none overflow-hidden rounded-full bg-secondary [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-tone [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-secondary [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-tone"
       />
       <UCheckbox
         v-if="committing && commitCount"

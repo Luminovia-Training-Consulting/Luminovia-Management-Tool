@@ -248,7 +248,7 @@ function confirmDialog() {
     </template>
   </BulkSelectionBar>
   <p v-if="!items.length">Keine Auslagen im gewählten Zeitraum.</p>
-  <p v-else-if="!filteredItems.length" class="text-sm text-muted-foreground">
+  <p v-else-if="!filteredItems.length" class="text-sm text-muted">
     Keine Auslagen entsprechen den aktuellen Filtern.
   </p>
   <article
@@ -339,9 +339,7 @@ function confirmDialog() {
             Zahlungsreferenz
             <UInput v-model="dialogReference" maxlength="200" required :disabled="busy" />
           </label>
-          <p class="text-xs text-muted-foreground">
-            Das Zahlungsdatum muss ab dem jeweiligen Ausgabedatum liegen.
-          </p>
+          <p class="text-xs text-muted">Das Zahlungsdatum muss ab dem jeweiligen Ausgabedatum liegen.</p>
         </template>
         <label v-else class="grid gap-1 font-medium">
           {{ dialogAction === 'rejected' ? 'Begründung (erforderlich)' : 'Vermerk (optional)' }}

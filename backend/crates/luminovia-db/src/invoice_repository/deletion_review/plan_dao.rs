@@ -16,7 +16,7 @@ pub(super) async fn owned_plan(
             .expr(text("snapshot"))
             .from(("private", "deletion_plans"))
             .and_where(active(plan))
-            .and_where(Expr::col("actor_id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("actor_id").eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col("kind").eq("organisation_contact"))
             .lock_exclusive(),
     );

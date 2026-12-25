@@ -81,9 +81,9 @@ function toggle(item: ToggleGroupChoice) {
       :data-state="isSelected(item.value) ? 'on' : 'off'"
       :class="
         cn(
-          'min-h-10 gap-1.5 rounded-xl px-2 text-xs lg:min-h-8',
-          isSelected(item.value) ? 'shadow-sm' : 'text-muted-foreground',
-          props.compact ? 'w-8 justify-center px-1' : 'flex-1 justify-center',
+          'min-h-11 gap-1.5 rounded-xl px-2 text-xs lg:min-h-8',
+          isSelected(item.value) ? 'shadow-sm' : 'text-muted',
+          props.compact ? 'min-w-11 justify-center px-1 lg:w-8 lg:min-w-0' : 'flex-1 justify-center',
           props.itemClass,
         )
       "

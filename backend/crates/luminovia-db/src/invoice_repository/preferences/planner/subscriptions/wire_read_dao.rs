@@ -20,7 +20,7 @@ pub(super) async fn list(db: &mut PgConnection) -> Result<Vec<PgRow>, sqlx::Erro
 }
 
 use crate::invoice_repository::builder::{text, uuid};
-use sea_query::{Func, ReturningClause};
+use sea_query::ReturningClause;
 fn time(value: String) -> Expr {
     Expr::val(value).cast_as("text").cast_as("timestamptz")
 }
@@ -123,7 +123,7 @@ pub(super) async fn create(
                 "expires_at",
             ])
             .values_panic([
-                Expr::from(Func::cust("auth.uid")),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(p.label.to_owned()),
                 Expr::val(p.token_hash),
                 Expr::val(p.private),

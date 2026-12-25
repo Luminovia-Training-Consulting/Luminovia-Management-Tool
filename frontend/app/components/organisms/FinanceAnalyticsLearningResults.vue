@@ -69,40 +69,43 @@ const sortedCourses = computed(() => {
 <template>
   <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Lernanalyse-Kennzahlen">
     <UCard :class="portalCardClass({ accent: 'blue' })" :ui="{ body: 'grid gap-1 p-4' }">
-      <span class="text-xs font-medium text-muted-foreground">Kurse</span>
+      <span class="text-xs font-medium text-muted">Kurse</span>
       <span class="font-display text-2xl font-bold tabular-nums">{{ report.totals.courses }}</span>
-      <span class="text-xs text-muted-foreground tabular-nums">{{ report.totals.upcoming }} anstehend</span>
+      <span class="text-xs text-muted tabular-nums">{{ report.totals.upcoming }} anstehend</span>
     </UCard>
     <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'grid gap-1 p-4' }">
-      <span class="text-xs font-medium text-muted-foreground">Teilnehmende</span>
+      <span class="text-xs font-medium text-muted">Teilnehmende</span>
       <span class="font-display text-2xl font-bold tabular-nums">{{ report.totals.participants }}</span>
-      <span class="text-xs text-muted-foreground tabular-nums">
-        {{ report.totals.certificates }} Zertifikate
-      </span>
+      <span class="text-xs text-muted tabular-nums"> {{ report.totals.certificates }} Zertifikate </span>
     </UCard>
     <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'grid gap-1.5 p-4' }">
-      <span class="text-xs font-medium text-muted-foreground">Abschlussquote</span>
+      <span class="text-xs font-medium text-muted">Abschlussquote</span>
       <span class="font-display text-2xl font-bold tabular-nums">{{ totalCompletionPct }} %</span>
-      <progress
-        :value="totalCompletionPct"
-        max="100"
+      <UProgress
+        :model-value="totalCompletionPct"
+        :max="100"
+        size="sm"
+        color="primary"
         aria-label="Abschlussquote gesamt"
-        class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
+        :get-value-label="(value) => `Abschlussquote gesamt: ${value ?? 0} %`"
+        :ui="{ base: 'bg-surface-muted' }"
       />
     </UCard>
     <UCard :class="portalCardClass({ accent: 'peach' })" :ui="{ body: 'grid gap-1.5 p-4' }">
-      <span class="text-xs font-medium text-muted-foreground">Anwesenheitsquote</span>
+      <span class="text-xs font-medium text-muted">Anwesenheitsquote</span>
       <span class="font-display text-2xl font-bold tabular-nums">{{ totalAttendancePct }} %</span>
-      <progress
-        :value="totalAttendancePct"
-        max="100"
+      <UProgress
+        :model-value="totalAttendancePct"
+        :max="100"
+        size="sm"
         aria-label="Anwesenheitsquote gesamt"
-        class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-tone [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-tone"
+        :get-value-label="(value) => `Anwesenheitsquote gesamt: ${value ?? 0} %`"
+        :ui="{ base: 'bg-surface-muted', indicator: 'bg-tone' }"
       />
     </UCard>
   </div>
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <p class="text-sm text-muted-foreground tabular-nums">
+    <p class="text-sm text-muted tabular-nums">
       {{ report.time_zone }} · {{ report.totals.completions }} Abschlüsse ·
       {{ report.totals.certificates }} Zertifikate
     </p>
@@ -125,9 +128,7 @@ const sortedCourses = computed(() => {
   >
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="min-w-0 space-y-0.5">
-        <p class="text-sm text-muted-foreground">
-          {{ course.organisation }} · {{ statusLabels[course.status] }}
-        </p>
+        <p class="text-sm text-muted">{{ course.organisation }} · {{ statusLabels[course.status] }}</p>
         <h3 class="font-display font-semibold tracking-tight">
           <NuxtLink
             :to="{ path: academy ? '/lms' : '/courses', query: { run: course.id } }"
@@ -165,33 +166,38 @@ const sortedCourses = computed(() => {
     </p>
     <div class="grid gap-2 sm:grid-cols-2">
       <div class="grid gap-1 text-xs">
-        <div class="flex items-center justify-between text-muted-foreground">
+        <div class="flex items-center justify-between text-muted">
           <span>Abschlüsse</span>
           <span class="tabular-nums">{{ completionRate(course.completions, course.enrolments) }} %</span>
         </div>
-        <progress
-          :value="completionRate(course.completions, course.enrolments)"
-          max="100"
+        <UProgress
+          :model-value="completionRate(course.completions, course.enrolments)"
+          :max="100"
+          size="xs"
+          color="primary"
           :aria-label="'Abschlussquote ' + course.title"
-          class="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
+          :get-value-label="(value) => `Abschlussquote ${course.title}: ${value ?? 0} %`"
+          :ui="{ base: 'bg-surface-muted' }"
         />
       </div>
       <div class="grid gap-1 text-xs">
-        <div class="flex items-center justify-between text-muted-foreground">
+        <div class="flex items-center justify-between text-muted">
           <span>Anwesenheit</span>
           <span class="tabular-nums">
             {{ attendanceRate(course.present, course.excused, course.absent) }} %
           </span>
         </div>
-        <progress
-          :value="attendanceRate(course.present, course.excused, course.absent)"
-          max="100"
+        <UProgress
+          :model-value="attendanceRate(course.present, course.excused, course.absent)"
+          :max="100"
+          size="xs"
           :aria-label="'Anwesenheitsquote ' + course.title"
-          class="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-tone [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-tone"
+          :get-value-label="(value) => `Anwesenheitsquote ${course.title}: ${value ?? 0} %`"
+          :ui="{ base: 'bg-surface-muted', indicator: 'bg-tone' }"
         />
       </div>
     </div>
-    <p class="text-xs text-muted-foreground tabular-nums">
+    <p class="text-xs text-muted tabular-nums">
       {{ course.sessions }} Termine · {{ course.minutes }} Minuten · {{ course.present }} anwesend ·
       {{ course.excused }} entschuldigt · {{ course.absent }} abwesend
     </p>
@@ -205,7 +211,7 @@ const sortedCourses = computed(() => {
       @click="emit('page', page - 1)"
       >Zurück</UButton
     >
-    <span class="text-sm text-muted-foreground tabular-nums">Seite {{ page }}</span>
+    <span class="text-sm text-muted tabular-nums">Seite {{ page }}</span>
     <UButton
       color="primary"
       variant="soft"

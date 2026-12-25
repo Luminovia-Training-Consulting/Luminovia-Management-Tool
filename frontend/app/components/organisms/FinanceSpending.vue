@@ -84,7 +84,7 @@ onMounted(() => void load())
     />
     <AsyncState v-if="!result.rows.length" state="empty" />
     <template v-else>
-      <p class="text-sm text-muted-foreground">{{ result.rows[0]?.time_zone }} · Nach Monat und Währung</p>
+      <p class="text-sm text-muted">{{ result.rows[0]?.time_zone }} · Nach Monat und Währung</p>
       <label v-if="currencies.length > 1" class="grid max-w-40 gap-1 text-sm font-medium"
         >Währung<USelect
           :model-value="activeCurrency"

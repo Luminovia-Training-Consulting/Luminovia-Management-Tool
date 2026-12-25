@@ -1,9 +1,11 @@
-//! Sign-in challenges and the three fixed bootstrap reads. The public
+//! Sign-in challenges and the fixed bootstrap reads. The public
 //! capability check cannot dispatch a session-bound request.
-use super::{InvoiceRepository, InvoiceSession, ReadError, arguments, period::stamp};
+use super::{
+    InvoiceRepository, InvoiceSession, ReadError, arguments, period::stamp, records::instant,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{PgConnection, Row};
+use sqlx::{Connection, PgConnection, Row};
 
 mod wire_read_dao;
 
@@ -13,12 +15,21 @@ const INVALID: ReadError = ReadError::Invalid;
 const ACCESS: &str = "/rpc/portal_access";
 const GRANTS: &str = "/rpc/get_my_permissions";
 const CAPABILITIES: &str = "/rpc/installation_capabilities";
+const BOOTSTRAP: &str = "/rpc/portal_bootstrap";
+const DEFAULT_WIDGETS: [&str; 5] = [
+    "teaching_day",
+    "activity",
+    "contracts",
+    "files",
+    "followups",
+];
 
 super::api_routes::api_routes! {
  PORTAL_ROUTES,PortalAccessRequest,portal;
  Access(Access),"portal_access",false,access;
  Grants(Empty),"get_my_permissions",false,permissions;
  Installation(Empty),"installation_capabilities",false,capabilities;
+ Bootstrap(Empty),"portal_bootstrap",false,bootstrap_payload;
 }
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -36,8 +47,37 @@ pub(crate) struct Access {
     p_include_actor: bool,
 }
 
+#[derive(Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PortalBootstrapPreferences"))]
+pub(crate) struct BootstrapPreferences {
+    widget_order: Vec<String>,
+    hidden_widgets: Vec<String>,
+    version: i32,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PortalBootstrapAvatar"))]
+pub(crate) struct BootstrapAvatar {
+    version_id: String,
+    updated_at: String,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PortalBootstrapResponse"))]
+pub(crate) struct PortalBootstrapResponse {
+    access: bool,
+    permissions: Vec<String>,
+    capabilities: InstallationCapabilities,
+    directory: Option<Vec<String>>,
+    preferences: Option<BootstrapPreferences>,
+    avatar: Option<BootstrapAvatar>,
+}
+
 pub(super) fn bootstrap(path: &str) -> bool {
-    matches!(path, ACCESS | GRANTS | CAPABILITIES)
+    matches!(path, ACCESS | GRANTS | CAPABILITIES | BOOTSTRAP)
 }
 
 // Return true only if this method fully authorized a fixed bootstrap
@@ -76,20 +116,54 @@ pub(super) async fn authorize(
         return Err(DENIED);
     }
     let actor = row;
-    let learning =
-        actor.try_get::<bool, _>("operational")? || actor.try_get::<bool, _>("participant")?;
-    let allowed = if install.internal() {
-        learning || (path != CAPABILITIES && actor.try_get::<bool, _>("guest")?)
-    } else {
-        path == ACCESS
-            && learning
-            && install.matching_release
-            && matches!(install.status, "active" | "grace")
-    };
+    let operational = actor.try_get::<bool, _>("operational")?;
+    let participant = actor.try_get::<bool, _>("participant")?;
+    let guest = actor.try_get::<bool, _>("guest")?;
+    let allowed = bootstrap_allowed(
+        install.internal(),
+        path,
+        operational,
+        participant,
+        guest,
+        install.matching_release,
+        install.status,
+    );
     if !allowed {
         return Err(DENIED);
     }
     Ok(true)
+}
+
+fn bootstrap_allowed(
+    internal: bool,
+    path: &str,
+    operational: bool,
+    participant: bool,
+    guest: bool,
+    matching_release: bool,
+    status: &str,
+) -> bool {
+    let learning = operational || participant;
+    if internal {
+        learning || guest
+    } else {
+        matches!(path, ACCESS | BOOTSTRAP)
+            && learning
+            && matching_release
+            && matches!(status, "active" | "grace")
+    }
+}
+
+fn optional_bootstrap_reads(
+    internal: bool,
+    status: &str,
+    operational: bool,
+    participant: bool,
+    guest: bool,
+) -> (bool, bool, bool) {
+    let allow_directory = operational || participant || guest;
+    let allow_account_reads = operational && (internal || status == "active");
+    (allow_directory, allow_account_reads, allow_account_reads)
 }
 
 async fn access(db: &mut PgConnection, input: Access) -> Result<Value> {
@@ -191,6 +265,143 @@ impl Installation {
         }
     }
 }
+fn is_pg_denied(err: &ReadError) -> bool {
+    matches!(err, ReadError::Denied)
+}
+
+async fn optional_roles(db: &mut PgConnection, user_id: &str) -> Result<Option<Vec<String>>> {
+    let mut savepoint = db.begin().await?;
+    let outcome = crate::invoice_repository::projection_dao::directory_roles_for_user_id(user_id)
+        .scalar_all::<String>(&mut savepoint)
+        .await;
+    match outcome {
+        Ok(roles) => {
+            savepoint.commit().await?;
+            Ok(Some(roles))
+        }
+        Err(err) => {
+            savepoint.rollback().await?;
+            let mapped = ReadError::from(err);
+            if is_pg_denied(&mapped) {
+                Ok(None)
+            } else {
+                Err(mapped)
+            }
+        }
+    }
+}
+
+async fn optional_preferences(db: &mut PgConnection) -> Result<Option<BootstrapPreferences>> {
+    let mut savepoint = db.begin().await?;
+    let outcome: Result<Option<BootstrapPreferences>> = async {
+        let Some(r) = crate::invoice_repository::projection_dao::account_dashboard()
+            .row_optional(&mut savepoint)
+            .await?
+        else {
+            return Ok(Some(BootstrapPreferences {
+                widget_order: DEFAULT_WIDGETS.into_iter().map(str::to_owned).collect(),
+                hidden_widgets: Vec::new(),
+                version: 0,
+            }));
+        };
+        Ok(Some(BootstrapPreferences {
+            widget_order: r.try_get::<Vec<String>, _>("widget_order")?,
+            hidden_widgets: r.try_get::<Vec<String>, _>("hidden_widgets")?,
+            version: r.try_get::<i32, _>("version")?,
+        }))
+    }
+    .await;
+    match outcome {
+        Ok(prefs) => {
+            savepoint.commit().await?;
+            Ok(prefs)
+        }
+        Err(err) if is_pg_denied(&err) => {
+            savepoint.rollback().await?;
+            Ok(None)
+        }
+        Err(err) => {
+            savepoint.rollback().await?;
+            Err(err)
+        }
+    }
+}
+
+async fn optional_avatar(db: &mut PgConnection, user_id: &str) -> Result<Option<BootstrapAvatar>> {
+    let mut savepoint = db.begin().await?;
+    let outcome: Result<Option<BootstrapAvatar>> = async {
+        let Some((Some(version_id), raw_updated_at, mime_type, size_bytes)) =
+            wire_read_dao::account_picture(&mut savepoint, user_id).await?
+        else {
+            return Ok(None);
+        };
+        let is_png = mime_type == "image/png" && (1..=2_097_152).contains(&size_bytes);
+        if !is_png {
+            return Ok(None);
+        }
+        let updated_at = instant(&raw_updated_at)?;
+        Ok(Some(BootstrapAvatar {
+            version_id,
+            updated_at,
+        }))
+    }
+    .await;
+    match outcome {
+        Ok(avatar) => {
+            savepoint.commit().await?;
+            Ok(avatar)
+        }
+        Err(err) if is_pg_denied(&err) => {
+            savepoint.rollback().await?;
+            Ok(None)
+        }
+        Err(err) => {
+            savepoint.rollback().await?;
+            Err(err)
+        }
+    }
+}
+
+async fn bootstrap_payload(db: &mut PgConnection, _: Empty) -> Result<Value> {
+    let actor = wire_read_dao::identity(db).await?;
+    let (user_id, operational, participant, guest) = match actor {
+        Some((id, operational, participant, guest)) => (Some(id), operational, participant, guest),
+        None => (None, false, false, false),
+    };
+    let admitted = operational || participant || guest;
+    let permissions = wire_read_dao::permissions(db).await?;
+    let install = Installation::load(db).await?;
+    let (allow_directory, allow_preferences, allow_avatar) = optional_bootstrap_reads(
+        install.internal(),
+        install.status,
+        operational,
+        participant,
+        guest,
+    );
+    let directory = match (allow_directory, user_id.as_deref()) {
+        (true, Some(uid)) => optional_roles(db, &uid.to_ascii_lowercase()).await?,
+        _ => None,
+    };
+    let preferences = if allow_preferences {
+        optional_preferences(db).await?
+    } else {
+        None
+    };
+    let avatar = match (allow_avatar, user_id.as_deref()) {
+        (true, Some(uid)) => optional_avatar(db, &uid.to_ascii_lowercase()).await?,
+        _ => None,
+    };
+    let payload = PortalBootstrapResponse {
+        access: admitted,
+        permissions,
+        capabilities: install.public_fields(),
+        directory,
+        preferences,
+        avatar,
+    };
+    serde_json::to_value(payload).map_err(|_| INVALID)
+}
+
 async fn capabilities(db: &mut PgConnection, _: Empty) -> Result<Value> {
     serde_json::to_value(Installation::load(db).await?.public_fields()).map_err(|_| INVALID)
 }
@@ -214,5 +425,72 @@ impl InvoiceRepository {
     }
     pub async fn is_internal_installation(&self) -> Result<bool> {
         Ok(self.public_installation().await?.internal())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guest_can_bootstrap_capabilities_on_internal_installation() {
+        for path in [CAPABILITIES, ACCESS, GRANTS, BOOTSTRAP] {
+            assert!(
+                bootstrap_allowed(true, path, false, false, true, false, "not-required"),
+                "internal {path}"
+            );
+            assert!(
+                !bootstrap_allowed(true, path, false, false, false, false, "not-required"),
+                "internal no-role {path}"
+            );
+        }
+        for path in [ACCESS, GRANTS, BOOTSTRAP] {
+            assert!(
+                !bootstrap_allowed(false, path, false, false, true, true, "active"),
+                "dedicated guest denied {path}"
+            );
+        }
+        for path in [ACCESS, BOOTSTRAP] {
+            assert!(bootstrap_allowed(
+                false, path, true, false, false, true, "active"
+            ));
+            assert!(bootstrap_allowed(
+                false, path, false, true, false, true, "grace"
+            ));
+            assert!(!bootstrap_allowed(
+                false, path, true, false, false, false, "active"
+            ));
+            assert!(!bootstrap_allowed(
+                false, path, true, false, false, true, "expired"
+            ));
+        }
+    }
+
+    #[test]
+    fn optional_bootstrap_reads_respect_role_and_licence_state() {
+        assert_eq!(
+            optional_bootstrap_reads(true, "not-required", false, false, true),
+            (true, false, false)
+        );
+        assert_eq!(
+            optional_bootstrap_reads(true, "not-required", false, true, false),
+            (true, false, false)
+        );
+        assert_eq!(
+            optional_bootstrap_reads(true, "not-required", true, false, false),
+            (true, true, true)
+        );
+        assert_eq!(
+            optional_bootstrap_reads(false, "active", true, false, false),
+            (true, true, true)
+        );
+        assert_eq!(
+            optional_bootstrap_reads(false, "grace", true, false, false),
+            (true, false, false)
+        );
+        assert_eq!(
+            optional_bootstrap_reads(false, "active", false, false, false),
+            (false, false, false)
+        );
     }
 }

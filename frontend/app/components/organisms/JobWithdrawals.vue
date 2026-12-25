@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import { downloadCsv } from '~/lib/csv-export'
 import type { WithdrawalCase } from '~/lib/job-board'
@@ -12,11 +12,16 @@ const props = defineProps<{
   busy: boolean
   failed: boolean
 }>()
-defineEmits<{ close: []; decide: [row: WithdrawalCase, approve: boolean, reason: string] }>()
+const emit = defineEmits<{
+  close: []
+  reload: []
+  decide: [row: WithdrawalCase, approve: boolean, reason: string]
+}>()
 const selected = ref(props.items.some((r) => r.id === props.preferred) ? props.preferred! : '')
 const reason = ref('')
 const choice = ref('')
 const search = ref('')
+const submittedId = ref('')
 
 const decisionItems: PortalSelectItem[] = [
   selectItem('Bitte auswählen', ''),
@@ -34,9 +39,43 @@ const filteredItems = computed(() => {
   )
 })
 
+watch(
+  () => props.items,
+  (next) => {
+    if (selected.value && !next.some((row) => row.id === selected.value)) {
+      selected.value = ''
+      reason.value = ''
+      choice.value = ''
+    }
+    if (submittedId.value && !next.some((row) => row.id === submittedId.value)) {
+      submittedId.value = ''
+    }
+  },
+)
+
+watch(
+  () => [props.busy, props.failed] as const,
+  ([isBusy, hasFailed], [wasBusy]) => {
+    if (wasBusy && !isBusy && !hasFailed && submittedId.value) {
+      if (selected.value === submittedId.value) {
+        selected.value = ''
+        reason.value = ''
+        choice.value = ''
+      }
+      submittedId.value = ''
+    }
+  },
+)
+
 function toggle(id: string) {
   selected.value = id
   reason.value = choice.value = ''
+}
+
+function submitDecision(row: WithdrawalCase) {
+  if (props.busy || !choice.value || reason.value.trim().length < 5) return
+  submittedId.value = row.id
+  emit('decide', row, choice.value === 'approve', reason.value)
 }
 
 function exportCsv() {
@@ -59,25 +98,41 @@ function exportCsv() {
   <UModal
     open
     title="Rückgaben prüfen"
+    description="Offene und bereits bearbeitete Rückgabeanträge zu Aufträgen prüfen."
     :dismissible="!busy"
     :ui="{
       content: 'max-h-[92dvh] w-[min(48rem,calc(100%-2rem))] max-w-3xl',
       body: 'min-h-0 flex-1 overflow-y-auto',
     }"
-    @update:open="!$event && !busy && $emit('close')"
+    @update:open="!$event && !busy && emit('close')"
   >
     <template #body>
-      <p v-if="limited" class="text-sm text-muted-foreground">
+      <p v-if="limited" class="mb-3 text-sm text-muted">
         Die Ansicht berücksichtigt bis zu 200 Anträge. Offene Anträge werden zuerst geladen.
       </p>
-      <div v-if="items.length" class="mb-3 flex flex-wrap items-center gap-2">
+      <div class="mb-3 flex flex-wrap items-center gap-2">
         <SearchField
+          v-if="items.length"
           v-model="search"
           class="min-w-0 flex-1"
           label="Rückgaben durchsuchen"
           placeholder="Auftrag, Lehrkraft oder Begründung suchen…"
         />
         <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-refresh-cw"
+          :ui="{ leadingIcon: busy ? 'animate-spin' : '' }"
+          class="rounded-full"
+          :disabled="busy"
+          @click="emit('reload')"
+        >
+          Neu laden
+        </UButton>
+        <UButton
+          v-if="items.length"
           type="button"
           color="neutral"
           variant="outline"
@@ -91,9 +146,7 @@ function exportCsv() {
         </UButton>
       </div>
       <p v-if="!items.length">Keine offenen Rückgaben zur Prüfung.</p>
-      <p v-else-if="!filteredItems.length" class="text-sm text-muted-foreground">
-        Keine passenden Rückgaben gefunden.
-      </p>
+      <p v-else-if="!filteredItems.length" class="text-sm text-muted">Keine passenden Rückgaben gefunden.</p>
       <ul v-else class="divide-y">
         <li v-for="row in filteredItems" :key="row.id" class="space-y-2 py-4 text-sm wrap-anywhere">
           <h3 class="font-semibold">{{ row.job_title }}</h3>
@@ -108,7 +161,7 @@ function exportCsv() {
           >
             Antrag prüfen
           </UButton>
-          <form v-else class="space-y-3" @submit.prevent="$emit('decide', row, choice === 'approve', reason)">
+          <form v-else class="space-y-3" @submit.prevent="submitDecision(row)">
             <label class="grid gap-1">
               Entscheidung
               <USelect

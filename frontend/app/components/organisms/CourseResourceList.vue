@@ -13,7 +13,7 @@ const removing = defineModel<string>('removing', { required: true })
 <template>
   <section class="grid min-w-0 gap-2 text-sm">
     <h3 class="font-display text-base font-semibold tracking-tight">
-      {{ title }} <span class="text-muted-foreground tabular-nums">({{ items.length }})</span>
+      {{ title }} <span class="text-muted tabular-nums">({{ items.length }})</span>
     </h3>
     <ul class="divide-y divide-hairline/80">
       <li v-for="row in items" :key="row.id" class="space-y-2.5 py-3.5 first:pt-1 last:pb-1">
@@ -23,7 +23,7 @@ const removing = defineModel<string>('removing', { required: true })
           <UBadge color="neutral" variant="soft">{{ audienceLabels[row.audience] }}</UBadge>
           <UBadge v-if="row.acknowledged && acknowledge" color="success" variant="subtle">Gelesen</UBadge>
         </div>
-        <p v-if="!downloadable(row)" class="text-xs text-muted-foreground">
+        <p v-if="!downloadable(row)" class="text-xs text-muted">
           Kein Download für diese Freigabe verfügbar.
         </p>
         <UAlert

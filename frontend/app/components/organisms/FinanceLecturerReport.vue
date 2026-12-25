@@ -55,37 +55,37 @@ const monthColumns: TableColumn<LecturerMonthRow>[] = [
   {
     accessorKey: 'monthLabel',
     header: 'Monat',
-    meta: { class: { th: 'px-3 py-2 text-left', td: 'px-3 py-2 font-medium text-foreground' } },
+    meta: { class: { th: 'px-3 py-2 text-left', td: 'px-3 py-2 font-medium text-default' } },
   },
   {
     accessorKey: 'sessions',
     header: 'Termine',
-    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-foreground' } },
+    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-default' } },
   },
   {
     accessorKey: 'teaching_minutes',
     header: 'Min.',
-    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-foreground' } },
+    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-default' } },
   },
   {
     accessorKey: 'currency',
     header: 'Währung',
-    meta: { class: { th: 'px-3 py-2 text-left', td: 'px-3 py-2 text-foreground' } },
+    meta: { class: { th: 'px-3 py-2 text-left', td: 'px-3 py-2 text-default' } },
   },
   {
     accessorKey: 'confirmed_fee',
     header: 'Honorar',
-    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-foreground' } },
+    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-default' } },
   },
   {
     accessorKey: 'paid',
     header: 'Bezahlt',
-    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-foreground' } },
+    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-default' } },
   },
   {
     accessorKey: 'outstanding',
     header: 'Offen',
-    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-foreground' } },
+    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-default' } },
   },
 ]
 
@@ -120,12 +120,12 @@ const monthRows = computed<LecturerMonthRow[]>(() =>
 )
 
 const tableUi = {
-  root: 'w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-card shadow-2xs',
+  root: 'w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-default shadow-2xs',
   base: 'w-full border-collapse text-left text-sm tabular-nums',
   thead: 'bg-surface-muted/60',
   tbody: 'divide-y divide-hairline [&>tr]:transition-colors [&>tr:hover]:bg-surface-muted/40',
-  th: 'px-3 py-2 font-display text-xs font-semibold tracking-wider text-muted-foreground uppercase',
-  td: 'px-3 py-2 text-sm text-foreground',
+  th: 'px-3 py-2 font-display text-xs font-semibold tracking-wider text-muted uppercase',
+  td: 'px-3 py-2 text-sm text-default',
 }
 </script>
 
@@ -190,7 +190,7 @@ const tableUi = {
       >
         <template #currency-cell="{ row }">
           <span v-if="row.original.currency">{{ row.original.currency }}</span>
-          <span v-else class="text-muted-foreground">Keine Honorare</span>
+          <span v-else class="text-muted">Keine Honorare</span>
         </template>
         <template #confirmed_fee-cell="{ row }">{{ row.original.confirmed_fee ?? '–' }}</template>
         <template #paid-cell="{ row }">{{ row.original.paid ?? '–' }}</template>
@@ -199,7 +199,7 @@ const tableUi = {
       </UTable>
     </PortalDisclosure>
     <PortalDisclosure label="Berechnungsgrundlage">
-      <p class="space-y-1 text-sm text-muted-foreground">
+      <p class="space-y-1 text-sm text-muted">
         Grundlagen: Honorare zählen im Monat der Termine, Beträge werden je Währung ohne Umrechnung
         ausgewiesen. „Berechnet“ sind eingereichte Rechnungen, „Bezahlt“ erfasste Zahlungen abzüglich
         Rückzahlungen, „Offen“ die Differenz zum bestätigten Honorar. Zeitzone {{ report.time_zone }}.

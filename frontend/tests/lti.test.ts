@@ -51,6 +51,18 @@ const sampleTool: LtiTool = {
 const portalRef = shallowRef<SupabaseClient | null>(null)
 const sessionRef = shallowRef<Session | null>(null)
 
+vi.mock('#imports', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#imports')>()
+  return {
+    ...actual,
+    useRuntimeConfig: () => ({
+      public: {
+        supabaseUrl: 'https://api.luminovia.example/',
+      },
+    }),
+  }
+})
+
 vi.mock('~/composables/usePortal', () => ({
   usePortal: () => portalRef.value,
 }))
@@ -239,8 +251,109 @@ describe('CourseLtiTools', () => {
     const editClientInput = document.body.querySelector<HTMLInputElement>('input[name="client_id"]')
     expect(editClientInput).not.toBeNull()
     expect(editClientInput?.getAttribute('readonly')).not.toBeNull()
+    expect(view.text()).toContain('https://api.luminovia.example/functions/v1/learning-lti/jwks')
 
     view.unmount()
+  })
+
+  it('allows staff teachers to access Deep-Link selection, Withdraw, and AGS Grades without manager forms', async () => {
+    const staffTool: LtiTool = {
+      id: toolId,
+      title: 'GeoGebra Lab',
+      active: true,
+      version: 2,
+      view_grades: true,
+      can_select: true,
+      can_withdraw: true,
+      links: [{ id: linkId, title: 'Geometrie Modul 1' }],
+    }
+    const list: LtiToolList = {
+      can_manage: false,
+      can_launch: true,
+      tools: [staffTool],
+    }
+    const abortSignal = vi.fn().mockResolvedValue({ data: list, error: null })
+    const rpc = vi.fn(() => ({ abortSignal }))
+    portalRef.value = { rpc } as unknown as SupabaseClient
+    sessionRef.value = {
+      access_token: makeJwt(sessionA, 'aal2'),
+      user: { id: actorId },
+    } as Session
+
+    const view = mount(CourseLtiTools, { props: { run: runId, readOnly: false } })
+    await flushPromises()
+
+    const staffTrigger = await vi.waitFor(() => {
+      const btn = view.findAll('button').find((b) => b.text().includes('Lernwerkzeug-Funktionen'))
+      expect(btn).toBeDefined()
+      return btn!
+    })
+    await staffTrigger.trigger('click')
+    await flushPromises()
+
+    const settingsTrigger = view
+      .findAll('button')
+      .find((b) => b.text().includes('Einstellungen für GeoGebra Lab'))
+    expect(settingsTrigger).toBeDefined()
+    await settingsTrigger!.trigger('click')
+    await flushPromises()
+
+    expect(view.text()).toContain('Material aus Werkzeug auswählen')
+    expect(view.text()).toContain('Geometrie Modul 1 ausblenden')
+    expect(view.text()).toContain('AGS-Bewertungen')
+    expect(view.text()).not.toContain('Lernwerkzeug registrieren')
+    expect(view.text()).not.toContain('LTI Advantage (RSA-JWK & NRPS)')
+    expect(view.text()).not.toContain('xAPI-Überwachung')
+
+    view.unmount()
+  })
+
+  it('resyncs drafts on version change and pre-validates RSA public JWK JSON before submit', async () => {
+    const CourseLtiToolSettings = (await import('../app/components/organisms/CourseLtiToolSettings.vue'))
+      .default
+    const wrapper = mount(CourseLtiToolSettings, {
+      props: {
+        manageOpen: true,
+        canManage: true,
+        tools: [{ ...sampleTool, version: 1, deep_link_uri: 'https://old.example/dl', nrps_enabled: false }],
+        openTools: { [toolId]: true },
+        editingId: '',
+        saving: false,
+        busy: false,
+        formError: '',
+      },
+    })
+    await flushPromises()
+
+    const jwkInput = wrapper.get(`textarea#lti-jwk-${toolId}`)
+    await jwkInput.setValue('{"kty":"EC","kid":"k1","x":"a","y":"b"}')
+    const saveAdvBtn = wrapper.findAll('button').find((b) => b.text().includes('Advantage speichern'))
+    await saveAdvBtn!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('saveAdvantage')).toBeUndefined()
+    expect(wrapper.text()).toContain('öffentlichen RSA-JWK')
+
+    await wrapper.setProps({
+      tools: [
+        {
+          ...sampleTool,
+          version: 2,
+          deep_link_uri: 'https://new.example/dl',
+          nrps_enabled: true,
+          tool_public_key: { kty: 'RSA', kid: 'k2', n: 'mod', e: 'AQAB' },
+        },
+      ],
+    })
+    await flushPromises()
+
+    expect((wrapper.get(`input#lti-dl-${toolId}`).element as HTMLInputElement).value).toBe(
+      'https://new.example/dl',
+    )
+    expect((wrapper.get(`textarea#lti-jwk-${toolId}`).element as HTMLTextAreaElement).value).toContain(
+      '"kid": "k2"',
+    )
+    wrapper.unmount()
   })
 })
 

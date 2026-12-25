@@ -260,6 +260,13 @@ watch(
     if (course.value && props.canPlan) adminEditOpen.value = true
   },
 )
+watch(open, (isOpen) => {
+  if (!isOpen) {
+    detailRequest?.abort()
+    accessRequest?.abort()
+    priceRequest?.abort()
+  }
+})
 onScopeDispose(() => {
   detailRequest?.abort()
   accessRequest?.abort()

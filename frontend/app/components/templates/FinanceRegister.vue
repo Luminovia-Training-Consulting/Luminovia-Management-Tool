@@ -217,7 +217,7 @@ onMounted(() => load())
       <UTextarea v-model="fields.reason" maxlength="1000" :disabled="busy" />
     </label>
     <PortalFilePicker label="PDF auswählen" accept=".pdf" :disabled="busy" @select="select" />
-    <p v-if="file" class="text-muted-foreground wrap-anywhere">{{ file.name }}</p>
+    <p v-if="file" class="text-muted wrap-anywhere">{{ file.name }}</p>
     <UButton
       v-if="!version"
       :disabled="busy || !file"

@@ -25,16 +25,14 @@ function colours(item: Appointment) {
 <template>
   <div class="grid gap-5">
     <section v-for="(rows, date) in groups" :key="date" class="grid gap-2">
-      <h3
-        class="flex items-center gap-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase"
-      >
+      <h3 class="flex items-center gap-2 text-xs font-semibold tracking-wider text-muted uppercase">
         <span class="size-2 rounded-full bg-calendar" aria-hidden="true" />{{ date }}
       </h3>
       <div class="grid gap-2">
         <div
           v-for="item in rows"
           :key="(item.job ? 'job-' : '') + item.id"
-          class="flex items-center overflow-hidden rounded-2xl border border-hairline bg-card shadow-xs transition-colors hover:border-calendar/50"
+          class="flex items-center overflow-hidden rounded-2xl border border-hairline bg-default shadow-xs transition-colors hover:border-calendar/50"
         >
           <span class="w-1.5 self-stretch" :class="colours(item).dot" aria-hidden="true" />
           <div class="flex min-w-0 flex-1 flex-wrap items-center">
@@ -71,7 +69,7 @@ function colours(item: Appointment) {
                 size="sm"
                 square
                 icon="i-lucide-chevron-down"
-                :ui="{ leadingIcon: 'text-muted-foreground' }"
+                :ui="{ leadingIcon: 'text-muted' }"
                 class="mr-2 min-h-0 size-9 shrink-0 rounded-full"
                 aria-label="Details einblenden"
                 @click="$emit('select', item)"

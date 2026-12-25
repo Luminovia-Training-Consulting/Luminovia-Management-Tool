@@ -1,10 +1,10 @@
 //! Bound writes for course outlines and attendance evidence.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
+use sea_query::{Expr, ExprTrait, OnConflict, Query};
 use sqlx::{PgConnection, postgres::PgQueryResult};
 
 fn actor() -> Expr {
-    Func::cust("auth.uid").into()
+    crate::invoice_repository::builder::auth_uid()
 }
 
 pub(super) async fn insert_outline(

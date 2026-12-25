@@ -61,7 +61,7 @@ const kindBadge: Record<string, { label: string; color: 'primary' | 'info' | 'su
           <UIcon
             v-if="room.muted"
             name="i-lucide-bell-off"
-            class="size-3.5 shrink-0 text-muted-foreground"
+            class="size-3.5 shrink-0 text-muted"
             aria-label="Stummgeschaltet"
           />
         </span>
@@ -70,16 +70,16 @@ const kindBadge: Record<string, { label: string; color: 'primary' | 'info' | 'su
             {{ kindBadge[room.kind]!.label }}
           </UBadge>
         </span>
-        <span v-else-if="room.kind !== 'general'" class="block truncate text-xs text-muted-foreground">{{
+        <span v-else-if="room.kind !== 'general'" class="block truncate text-xs text-muted">{{
           chatKinds[room.kind]
         }}</span>
-        <span class="block truncate text-xs font-normal text-muted-foreground">{{
+        <span class="block truncate text-xs font-normal text-muted">{{
           room.last_message_preview ? formatChatBodyPreview(room.last_message_preview) : 'Keine Textvorschau'
         }}</span>
         <time
           v-if="room.last_message_at"
           :datetime="room.last_message_at"
-          class="block text-[0.7rem] text-muted-foreground"
+          class="block text-[0.7rem] text-muted"
           >{{ chatTime(room.last_message_at) }}</time
         >
       </span>
@@ -92,12 +92,7 @@ const kindBadge: Record<string, { label: string; color: 'primary' | 'info' | 'su
         <template v-if="room.unread_count">{{ room.unread_count }}</template>
         <UIcon v-else name="i-lucide-mail" class="size-3.5" aria-hidden="true" />
       </UBadge>
-      <UIcon
-        v-else
-        name="i-lucide-chevron-right"
-        class="size-4 shrink-0 text-muted-foreground"
-        aria-hidden="true"
-      />
+      <UIcon v-else name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted" aria-hidden="true" />
     </UButton>
     <UButton
       v-if="!selectMode"
@@ -106,7 +101,7 @@ const kindBadge: Record<string, { label: string; color: 'primary' | 'info' | 'su
       size="sm"
       square
       icon="i-lucide-trash-2"
-      class="my-auto me-2 shrink-0 text-muted-foreground hover:text-destructive"
+      class="my-auto me-2 shrink-0 text-muted hover:text-error"
       :aria-label="'Chat für mich löschen: ' + room.title"
       title="Chat für mich löschen"
       :disabled="busy"

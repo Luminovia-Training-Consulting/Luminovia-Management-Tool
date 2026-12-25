@@ -2,7 +2,7 @@
 use super::LIMIT;
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use futures_core::stream::BoxStream;
-use sea_query::{Expr, ExprTrait, Func, Order, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use sqlx::{Error, PgConnection, postgres::PgRow};
 type Rows<'a> = BoxStream<'a, Result<PgRow, Error>>;
 
@@ -23,7 +23,10 @@ pub(super) async fn receipt(db: &mut PgConnection) -> Result<Option<PgRow>, Erro
         )
         .column("time_zone")
         .expr_as(Expr::col("run_ids").cast_as("text[]"), "run_ids")
-        .expr_as(Expr::from(Func::cust("auth.uid")).cast_as("text"), "caller"),
+        .expr_as(
+            crate::invoice_repository::builder::auth_uid().cast_as("text"),
+            "caller",
+        ),
     );
     sqlx::query_with(sql, args).fetch_optional(db).await
 }

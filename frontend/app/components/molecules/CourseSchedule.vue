@@ -73,9 +73,9 @@ async function copySessions() {
         </UButton>
       </div>
     </div>
-    <p v-if="!sessions.length" class="text-muted-foreground">Noch keine Termine geplant.</p>
+    <p v-if="!sessions.length" class="text-muted">Noch keine Termine geplant.</p>
     <template v-else>
-      <p class="text-xs text-muted-foreground">{{ zone || 'UTC' }}</p>
+      <p class="text-xs text-muted">{{ zone || 'UTC' }}</p>
       <ol class="max-h-72 divide-y overflow-y-auto tabular-nums">
         <li v-for="slot in sessions" :key="slot.id" class="flex items-center justify-between gap-2 py-2">
           <time :datetime="slot.starts_at">{{

@@ -5,14 +5,21 @@ use sha2::{Digest, Sha256};
 use validation::Times;
 pub use wire_read_dao::{block_load_template_hooks, block_load_times_hooks};
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "PreviewTrainingBlockImportInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Preview {
+pub(crate) struct Preview {
     p_organisation_id: String,
     p_package: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ImportTrainingBlocksInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Import {
+pub(crate) struct Import {
     p_organisation_id: String,
     p_package: Value,
     p_review_token: String,

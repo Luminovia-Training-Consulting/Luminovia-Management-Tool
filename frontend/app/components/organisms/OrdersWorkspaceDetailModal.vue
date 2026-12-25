@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import OrderActivity from '~/components/organisms/OrderActivity.vue'
 import OrderDetails from '~/components/organisms/OrderDetails.vue'
@@ -6,7 +7,7 @@ import { jobCustomer, jobMode, jobTime, jobTotal, type JobDetail, type JobError 
 import type { OrderContext, Withdrawal } from '~/lib/order-inspector'
 import type { Allocation, Order, OrderFile } from '~/lib/orders'
 
-defineProps<{
+const props = defineProps<{
   selected?: Order
   detailError?: JobError
   allocation?: Allocation
@@ -42,12 +43,30 @@ const emit = defineEmits<{
   openPropose: []
   withdraw: [reason: string]
 }>()
+
+const modalDescription = computed(() => {
+  const detail = props.selectedJobDetail
+  if (detail) {
+    const firstSession = detail.job_sessions[0]
+    const parts = [
+      jobCustomer(detail),
+      firstSession ? jobTime(detail.time_zone, firstSession.starts_at, firstSession.ends_at) : '',
+      jobMode(detail),
+    ].filter(Boolean)
+    if (parts.length) return parts.join(' · ')
+  }
+  if (props.selected?.assigned_lecturers?.length) {
+    return `Zugewiesen an: ${props.selected.assigned_lecturers.map((person) => person.name).join(', ')}`
+  }
+  return 'Auftragsdetails, Dateien und Aktivitäten.'
+})
 </script>
 
 <template>
   <UModal
     :open="!!selected"
     :title="selected?.title ?? 'Auftrag'"
+    :description="modalDescription"
     :ui="{ content: 'max-h-[92dvh] w-[min(60rem,calc(100%-2rem))] sm:max-w-none' }"
     @update:open="
       (open) => {
@@ -133,16 +152,16 @@ const emit = defineEmits<{
             <UBadge color="success" variant="subtle" class="justify-self-start"
               >Besetzt · Bestätigter Auftrag</UBadge
             >
-            <p v-if="selected?.assigned_lecturers?.length" class="text-sm text-muted-foreground">
+            <p v-if="selected?.assigned_lecturers?.length" class="text-sm text-muted">
               Zugewiesen an:
-              <span class="font-medium text-foreground">
+              <span class="font-medium text-default">
                 {{ selected.assigned_lecturers.map((person) => person.name).join(', ') }}
               </span>
             </p>
-            <p v-if="jobCustomer(selectedJobDetail)" class="text-sm text-muted-foreground">
+            <p v-if="jobCustomer(selectedJobDetail)" class="text-sm text-muted">
               Unternehmen: {{ jobCustomer(selectedJobDetail) }}
             </p>
-            <p class="text-sm text-muted-foreground">
+            <p class="text-sm text-muted">
               Durchführung: {{ jobMode(selectedJobDetail) }}
               <template v-if="selectedJobDetail.location"> · {{ selectedJobDetail.location }}</template>
             </p>
@@ -152,7 +171,7 @@ const emit = defineEmits<{
           </div>
           <section v-if="selectedJobDetail.job_sessions.length" class="space-y-2">
             <h3 class="font-semibold">Auftragstermine</h3>
-            <p class="text-xs text-muted-foreground">Zeitzone · {{ selectedJobDetail.time_zone }}</p>
+            <p class="text-xs text-muted">Zeitzone · {{ selectedJobDetail.time_zone }}</p>
             <ol class="border-s ps-4">
               <li
                 v-for="slot in selectedJobDetail.job_sessions"

@@ -90,9 +90,7 @@ async function save() {
       :alt="previewSrc ? 'Vorschau des ausgewählten Profilbilds' : 'Aktuelles Profilbild'"
       class="size-24 rounded-full object-cover"
     />
-    <p class="text-sm text-muted-foreground">
-      PNG, JPEG oder WebP unter 1 MB. Das Bild wird quadratisch zugeschnitten.
-    </p>
+    <p class="text-sm text-muted">PNG, JPEG oder WebP unter 1 MB. Das Bild wird quadratisch zugeschnitten.</p>
     <template v-if="saved !== undefined">
       <template v-if="!clearing">
         <PortalFilePicker

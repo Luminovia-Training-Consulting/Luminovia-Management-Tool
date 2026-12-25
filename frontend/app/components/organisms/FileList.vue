@@ -114,12 +114,12 @@ function requestPermanentDelete(row: LibraryFile) {
   <UCard :class="portalCardClass({ accent: 'pink' })" class="overflow-hidden" :ui="{ body: 'p-0 sm:p-0' }">
     <div
       v-if="selectable && rows.length"
-      class="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/80 bg-surface-muted/40 px-4 py-2 text-xs text-muted-foreground"
+      class="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/80 bg-surface-muted/40 px-4 py-2 text-xs text-muted"
     >
       <UCheckbox
         :model-value="allSelected"
         :disabled="batchActive"
-        class="min-h-8 text-xs font-medium text-foreground"
+        class="min-h-8 text-xs font-medium text-default"
         aria-label="Alle geladenen Dateien auswählen"
         :label="selectedCount ? `${selectedCount} / ${rows.length} ausgewählt` : 'Alle auswählen'"
         @update:model-value="emit('toggle-all', $event === true)"
@@ -131,7 +131,7 @@ function requestPermanentDelete(row: LibraryFile) {
         v-for="row in rows"
         :key="row.id"
         class="list-row-virtual flex min-w-0 items-center"
-        :class="selection.has(row.id) ? 'bg-accent/35' : ''"
+        :class="selection.has(row.id) ? 'bg-accented/35' : ''"
       >
         <div v-if="selectable" class="flex shrink-0 items-center ps-3" @click.capture="captureShift">
           <UCheckbox
@@ -157,7 +157,7 @@ function requestPermanentDelete(row: LibraryFile) {
           <UIcon v-else :name="mimeIcon(row)" class="size-4 shrink-0 text-tone" aria-hidden="true" />
           <span class="grid min-w-0 flex-1 gap-1">
             <strong class="wrap-anywhere">{{ row.original_name }}</strong>
-            <span class="text-xs font-normal text-muted-foreground">
+            <span class="text-xs font-normal text-muted">
               {{ kinds[row.kind as keyof typeof kinds] ?? row.kind }} · {{ scopes[row.scope] }} ·
               {{ fileSize(row.size_bytes) }}
             </span>
@@ -171,11 +171,7 @@ function requestPermanentDelete(row: LibraryFile) {
           <UBadge v-if="row.status !== 'clean'" color="neutral" variant="soft">
             {{ statuses[row.status] ?? row.status }}
           </UBadge>
-          <UIcon
-            name="i-lucide-chevron-right"
-            class="size-4 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
+          <UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted" aria-hidden="true" />
         </UButton>
         <div v-if="!selecting" class="flex shrink-0 items-center gap-0.5 pe-2">
           <UButton
@@ -185,7 +181,7 @@ function requestPermanentDelete(row: LibraryFile) {
             size="sm"
             square
             icon="i-lucide-download"
-            class="rounded-full text-muted-foreground hover:text-foreground"
+            class="rounded-full text-muted hover:text-default"
             :aria-label="`${row.original_name} herunterladen`"
             title="Herunterladen"
             :disabled="batchActive"
@@ -204,7 +200,7 @@ function requestPermanentDelete(row: LibraryFile) {
               size="sm"
               square
               icon="i-lucide-trash-2"
-              class="rounded-full text-muted-foreground hover:text-destructive"
+              class="rounded-full text-muted hover:text-error"
               aria-label="Dateioptionen"
               title="Dateioptionen"
               :disabled="batchActive"

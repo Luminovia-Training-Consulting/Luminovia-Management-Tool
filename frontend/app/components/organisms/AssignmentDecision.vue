@@ -9,7 +9,6 @@ import {
   type Decision,
 } from '~/lib/assignment-changes'
 import type { commandFailure } from '~/lib/review-command'
-import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import ReviewStatus from '~/components/molecules/ReviewStatus.vue'
 const props = defineProps<{
   item: AssignmentChange
@@ -49,12 +48,13 @@ const valid = computed(() => decisionReady(props.item, props.action, note.value,
           Die Korrektur wird sofort ohne eine weitere Zustimmungsrunde übernommen.
         </p>
         <p v-if="item.retired_session">Die ausgewählte Unterrichtseinheit entfällt.</p>
-        <FieldLabel
+        <UFormField
           :label="requiresNote(action) ? 'Begründung' : 'Anmerkung (optional)'"
           :hint="requiresNote(action) ? 'Mindestens fünf Zeichen.' : undefined"
+          name="assignment-decision-note"
         >
-          <UTextarea v-model="note" :disabled="locked" maxlength="2000" />
-        </FieldLabel>
+          <UTextarea v-model="note" :disabled="locked" maxlength="2000" class="w-full" />
+        </UFormField>
         <UCheckbox
           v-if="requiresReview(item, action)"
           :model-value="consent"

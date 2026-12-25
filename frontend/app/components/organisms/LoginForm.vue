@@ -93,19 +93,19 @@ function submit() {
       <h1 class="font-display text-2xl font-semibold tracking-tight">
         {{ title }}
       </h1>
-      <p v-if="enrollmentRequired || enrollment" class="text-sm text-muted-foreground">
+      <p v-if="enrollmentRequired || enrollment" class="text-sm text-muted">
         Verbinde eine Authenticator-App, um dein Konto mit einem zweiten Faktor zu schützen.
       </p>
-      <p v-else-if="challenge" class="text-sm text-muted-foreground">
+      <p v-else-if="challenge" class="text-sm text-muted">
         Gib den sechsstelligen Code aus deiner Authenticator-App ein.
       </p>
-      <p v-else-if="!connected && configured && !linkType" class="text-sm text-muted-foreground">
+      <p v-else-if="!connected && configured && !linkType" class="text-sm text-muted">
         Verwende die E-Mail-Adresse deines Luminovia-Kontos.
       </p>
     </header>
     <UAlert v-if="notice && recover" color="success" variant="subtle" role="status" :description="notice" />
     <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
-    <p v-if="!ready" role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
+    <p v-if="!ready" role="status" class="flex items-center gap-2 text-sm text-muted">
       <UIcon name="i-lucide-loader-circle" aria-hidden="true" class="size-4 animate-spin" /> Zugriff wird
       geprüft …
     </p>
@@ -114,7 +114,7 @@ function submit() {
         v-if="linkType !== 'invalid'"
         color="primary"
         variant="solid"
-        class="justify-center rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+        class="justify-center rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
         :disabled="busy"
         @click="emit('accept')"
       >
@@ -134,7 +134,7 @@ function submit() {
       v-else-if="enrollmentRequired"
       color="primary"
       variant="solid"
-      class="w-full justify-center rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+      class="w-full justify-center rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
       :disabled="busy"
       @click="emit('enroll')"
     >
@@ -190,7 +190,7 @@ function submit() {
           class="w-full"
           @update:model-value="password = String($event ?? '')"
         />
-        <p id="password-hint" class="text-sm text-muted-foreground">
+        <p id="password-hint" class="text-sm text-muted">
           8 bis 128 Zeichen mit Groß- und Kleinbuchstaben, Zahl und Sonderzeichen.
         </p>
       </div>
@@ -233,7 +233,7 @@ function submit() {
               size="md"
               square
               :icon="visible ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-              class="absolute inset-y-0 right-0 text-muted-foreground"
+              class="absolute inset-y-0 right-0 text-muted"
               :aria-label="visible ? 'Passwort ausblenden' : 'Passwort anzeigen'"
               :disabled="busy"
               @click="visible = !visible"
@@ -248,7 +248,7 @@ function submit() {
         :loading="busy"
         :icon="!busy && challenge ? 'i-lucide-shield-check' : undefined"
         :trailing-icon="!busy && !challenge ? 'i-lucide-arrow-right' : undefined"
-        class="w-full justify-center rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+        class="w-full justify-center rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
         :disabled="busy"
       >
         {{

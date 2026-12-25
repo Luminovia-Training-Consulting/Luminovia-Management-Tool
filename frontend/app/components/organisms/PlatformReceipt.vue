@@ -35,7 +35,7 @@ async function copyValue(key: string, value: string) {
         >{{ result.results.length }} {{ result.results.length === 1 ? 'Schritt' : 'Schritte' }}</UBadge
       >
     </header>
-    <div class="flex flex-wrap items-center gap-1.5 text-xs break-all text-muted-foreground">
+    <div class="flex flex-wrap items-center gap-1.5 text-xs break-all text-muted">
       <span>Import-ID <code>{{ request }}</code></span>
       <UButton
         type="button"
@@ -60,13 +60,9 @@ async function copyValue(key: string, value: string) {
           ><UBadge
             :color="row.action === 'delete' ? 'error' : 'neutral'"
             :variant="row.action === 'delete' ? 'subtle' : 'outline'"
-            >{{ actionLabels[row.action] }}</UBadge
-          ><code class="break-all text-muted-foreground">{{ row.key }}</code>
+            >{{ actionLabels[row.action] }}</UBadge><code class="break-all text-muted">{{ row.key }}</code>
         </div>
-        <div
-          v-if="row.id"
-          class="flex flex-wrap items-center gap-1.5 font-mono text-xs break-all text-muted-foreground"
-        >
+        <div v-if="row.id" class="flex flex-wrap items-center gap-1.5 font-mono text-xs break-all text-muted">
           <span>{{ row.id }}</span>
           <UButton
             type="button"

@@ -304,7 +304,7 @@ onMounted(() => {
           <h3 class="font-display text-lg font-semibold tracking-tight">
             {{ visible.report.lecturer.display_name }}
           </h3>
-          <p class="text-sm text-muted-foreground tabular-nums">
+          <p class="text-sm text-muted tabular-nums">
             {{ visible.report.time_zone }} · {{ visible.report.totals.sessions }} Termine ·
             {{ visible.report.totals.teaching_minutes }} Minuten
           </p>
@@ -317,7 +317,7 @@ onMounted(() => {
         />
       </div>
       <FinanceLecturerReport :report="visible.report" />
-      <p v-if="visible.assignments.summary" class="text-sm text-muted-foreground tabular-nums">
+      <p v-if="visible.assignments.summary" class="text-sm text-muted tabular-nums">
         {{ visible.assignments.summary.assignments }} Aufträge ·
         {{ visible.assignments.summary.upcoming }} anstehend ·
         {{ visible.assignments.summary.in_progress }} laufend ·

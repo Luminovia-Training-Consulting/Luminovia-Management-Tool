@@ -103,6 +103,8 @@
 		reverse_proxy @nativeAcademyOverlay unix//srv/.platform-finance.sock {
 			header_up -apikey
 			header_up -sb-api-key
+			header_up X-Real-IP {remote_host}
+			header_up -CF-Connecting-IP
 			header_down -X-Request-Id
 			transport http {
 				dial_timeout 2s
@@ -181,6 +183,7 @@
 	encode zstd gzip
 	import {$PORTAL_CADDY_ERROR_PROFILE:portal_standard_errors}
 	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy no-referrer
@@ -274,6 +277,8 @@
 					header_up -Cookie
 					header_up -Referer
 					header_up -sb-api-key
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					header_down -X-Request-Id
 					transport http {
 						dial_timeout 2s
@@ -292,6 +297,8 @@
 					header_up -Referer
 					header_up -apikey
 					header_up -sb-api-key
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					header_down -X-Request-Id
 					transport http {
 						dial_timeout 2s
@@ -629,7 +636,8 @@
 					header_up -X-Forwarded-For
 					header_up -X-Forwarded-Host
 					header_up -X-Forwarded-Proto
-					header_up -X-Real-IP
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					header_up -Proxy-Authorization
 					header_up -X-API-Key
 					header_up -X-Supabase-Api-Key
@@ -696,7 +704,8 @@
 					header_up -X-Forwarded-For
 					header_up -X-Forwarded-Host
 					header_up -X-Forwarded-Proto
-					header_up -X-Real-IP
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					header_up -Proxy-Authorization
 					header_up -X-API-Key
 					header_up -X-Supabase-Api-Key
@@ -855,7 +864,8 @@
 					header_up -X-Forwarded-For
 					header_up -X-Forwarded-Host
 					header_up -X-Forwarded-Proto
-					header_up -X-Real-IP
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					header_up -Proxy-Authorization
 					header_up -X-API-Key
 					header_up -X-Supabase-Api-Key
@@ -879,7 +889,8 @@
 					header_up -X-Forwarded-For
 					header_up -X-Forwarded-Host
 					header_up -X-Forwarded-Proto
-					header_up -X-Real-IP
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					header_up -Proxy-Authorization
 					header_up -X-API-Key
 					header_up -X-Supabase-Api-Key
@@ -898,6 +909,8 @@
 					header_up -Cookie
 					header_up -Referer
 					header_up -apikey
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					transport http {
 						dial_timeout 2s
 						response_header_timeout 12s
@@ -906,11 +919,13 @@
 				@rustBootstrap {
 					expression `"{$PORTAL_RUST_FINANCE:0}" == "1"`
 					method GET HEAD POST
-					path /rest/v1/rpc/academy_public_brand_links /rest/v1/rpc/academy_public_branding /rest/v1/rpc/academy_public_logo /rest/v1/rpc/academy_pwa_icon /rest/v1/rpc/academy_pwa_manifest /rest/v1/rpc/get_my_permissions /rest/v1/rpc/installation_capabilities /rest/v1/rpc/portal_access /rest/v1/rpc/read_academy_pwa_icon
+					path /rest/v1/rpc/academy_public_brand_links /rest/v1/rpc/academy_public_branding /rest/v1/rpc/academy_public_logo /rest/v1/rpc/academy_pwa_icon /rest/v1/rpc/academy_pwa_manifest /rest/v1/rpc/get_my_permissions /rest/v1/rpc/installation_capabilities /rest/v1/rpc/portal_access /rest/v1/rpc/portal_bootstrap /rest/v1/rpc/read_academy_pwa_icon
 				}
 				reverse_proxy @rustBootstrap unix//srv/.platform-finance.sock {
 					header_up -Cookie
 					header_up -Referer
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					transport http {
 						dial_timeout 2s
 						response_header_timeout 12s
@@ -925,6 +940,8 @@
 					header_up -Cookie
 					header_up -Referer
 					header_up -apikey
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					transport http {
 						dial_timeout 2s
 						response_header_timeout 12s
@@ -939,6 +956,8 @@
 					header_up -Cookie
 					header_up -Referer
 					header_up -apikey
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					transport http {
 						dial_timeout 2s
 						response_header_timeout 12s
@@ -953,6 +972,8 @@
 					header_up -Cookie
 					header_up -Referer
 					header_up -apikey
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					transport http {
 						dial_timeout 2s
 						response_header_timeout 45s
@@ -967,6 +988,8 @@
 					header_up -Cookie
 					header_up -Referer
 					header_up -apikey
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					transport http {
 						dial_timeout 2s
 						response_header_timeout 12s
@@ -981,6 +1004,8 @@
 					header_up -Cookie
 					header_up -Referer
 					header_up -apikey
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					transport http {
 						dial_timeout 2s
 						response_header_timeout 45s
@@ -995,6 +1020,8 @@
 					header_up -Cookie
 					header_up -Referer
 					header_up -apikey
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					transport http {
 						dial_timeout 2s
 						response_header_timeout 12s
@@ -1009,6 +1036,8 @@
 					header_up -Cookie
 					header_up -Referer
 					header_up -apikey
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					transport http {
 						dial_timeout 2s
 						response_header_timeout 12s
@@ -1017,12 +1046,14 @@
 				@rustFinance {
 					expression `"{$PORTAL_RUST_FINANCE:0}" == "1"`
 					method POST
-					path /rest/v1/rpc/academy_administration /rest/v1/rpc/academy_attendance_upload_status /rest/v1/rpc/academy_course_archive_runs /rest/v1/rpc/academy_course_draft_options /rest/v1/rpc/academy_course_instructor_candidates /rest/v1/rpc/academy_course_material_status /rest/v1/rpc/academy_course_participation_report /rest/v1/rpc/academy_course_publication /rest/v1/rpc/academy_draft_schedule /rest/v1/rpc/academy_lecturer_block_organisations /rest/v1/rpc/academy_licence_receipt /rest/v1/rpc/academy_member_roles /rest/v1/rpc/academy_personal_settings /rest/v1/rpc/academy_public_brand_links /rest/v1/rpc/academy_public_branding /rest/v1/rpc/academy_public_logo /rest/v1/rpc/academy_pwa_icon /rest/v1/rpc/academy_student_exam_pdf_options /rest/v1/rpc/academy_timetable /rest/v1/rpc/account_api_access /rest/v1/rpc/account_me /rest/v1/rpc/account_role_catalog /rest/v1/rpc/account_users /rest/v1/rpc/accounting_access /rest/v1/rpc/accounting_company_settlement /rest/v1/rpc/accounting_customer_claims /rest/v1/rpc/accounting_customer_claims_page /rest/v1/rpc/accounting_customer_credit_notes /rest/v1/rpc/accounting_customer_settlement /rest/v1/rpc/accounting_export /rest/v1/rpc/accounting_invoice_search /rest/v1/rpc/accounting_invoices /rest/v1/rpc/accounting_settlement_journal /rest/v1/rpc/accounting_settlement_with_expenses /rest/v1/rpc/admin_announcement /rest/v1/rpc/admin_announcements /rest/v1/rpc/admin_audit_events /rest/v1/rpc/analytics_access /rest/v1/rpc/analytics_report /rest/v1/rpc/announcement /rest/v1/rpc/announcements /rest/v1/rpc/archived_personal_materials /rest/v1/rpc/assignment_calendar_metadata /rest/v1/rpc/assignment_case_rows /rest/v1/rpc/assignment_change_cases_page /rest/v1/rpc/assignment_changes /rest/v1/rpc/assignment_changes_for_view /rest/v1/rpc/assignment_confirmation /rest/v1/rpc/assignment_customer_settings /rest/v1/rpc/assignment_finance_export /rest/v1/rpc/assignment_finance_reconciliation /rest/v1/rpc/assignment_job_titles /rest/v1/rpc/assignment_removal_appeals /rest/v1/rpc/assignment_withdrawal_cases /rest/v1/rpc/assignment_withdrawals /rest/v1/rpc/attention_preferences /rest/v1/rpc/authenticator_settings_available /rest/v1/rpc/calendar_assignment_start /rest/v1/rpc/calendar_course_runs /rest/v1/rpc/calendar_invitation_recipients /rest/v1/rpc/calendar_invitations /rest/v1/rpc/can_finalize_invoice_upload /rest/v1/rpc/changeable_assignments /rest/v1/rpc/changeable_assignments_for_link /rest/v1/rpc/chat_contacts /rest/v1/rpc/chat_directory_filters /rest/v1/rpc/chat_group_settings /rest/v1/rpc/chat_mention_candidates /rest/v1/rpc/chat_personal_archives /rest/v1/rpc/chat_pinned_rooms /rest/v1/rpc/chat_retention_policy /rest/v1/rpc/chat_room_members /rest/v1/rpc/class_feedback /rest/v1/rpc/client_organisations /rest/v1/rpc/client_request_brief /rest/v1/rpc/client_request_document_access /rest/v1/rpc/client_request_history /rest/v1/rpc/client_requests /rest/v1/rpc/client_spend_summary /rest/v1/rpc/comment_context /rest/v1/rpc/commercial_access /rest/v1/rpc/commercial_people /rest/v1/rpc/commission_report /rest/v1/rpc/commission_report_snapshot /rest/v1/rpc/company_class_directory /rest/v1/rpc/company_course_assignments /rest/v1/rpc/company_course_draft_access /rest/v1/rpc/company_course_draft_snapshot /rest/v1/rpc/company_course_webhook_list /rest/v1/rpc/company_employee_accounts /rest/v1/rpc/company_integration_keys /rest/v1/rpc/company_invoice_intake_candidates /rest/v1/rpc/company_invoice_intake_candidates_page /rest/v1/rpc/company_invoice_intakes /rest/v1/rpc/company_invoice_reviews /rest/v1/rpc/company_jobs_for_deletion /rest/v1/rpc/company_lecturer_blocks /rest/v1/rpc/company_lecturer_decisions /rest/v1/rpc/company_lecturer_feedback /rest/v1/rpc/company_lecturer_roster /rest/v1/rpc/company_lms_activation /rest/v1/rpc/company_monthly_accepted_spending /rest/v1/rpc/company_monthly_spending_window /rest/v1/rpc/company_participant_access /rest/v1/rpc/company_participant_assignable_courses /rest/v1/rpc/company_participant_history /rest/v1/rpc/company_participant_overview /rest/v1/rpc/company_participant_profile /rest/v1/rpc/company_participants /rest/v1/rpc/company_premium_settings /rest/v1/rpc/company_rejected_lecturers /rest/v1/rpc/contact_visibility_preferences /rest/v1/rpc/contract_records /rest/v1/rpc/contract_registration_candidates /rest/v1/rpc/control_center /rest/v1/rpc/course_assignments /rest/v1/rpc/course_attendance_summary /rest/v1/rpc/course_card_readiness /rest/v1/rpc/course_catalogue_json_read /rest/v1/rpc/course_chat_upload_status /rest/v1/rpc/course_class_options /rest/v1/rpc/course_closeout /rest/v1/rpc/course_closeout_followup /rest/v1/rpc/course_closeout_followups /rest/v1/rpc/course_competencies /rest/v1/rpc/course_completion_policy /rest/v1/rpc/course_completion_status /rest/v1/rpc/course_content_studio /rest/v1/rpc/course_creator_drafts /rest/v1/rpc/course_curriculum_catalogue /rest/v1/rpc/course_document_access /rest/v1/rpc/course_enrolment_candidates /rest/v1/rpc/course_enrolments /rest/v1/rpc/course_evaluation_comments /rest/v1/rpc/course_evaluations /rest/v1/rpc/course_exam_state /rest/v1/rpc/course_gradebook /rest/v1/rpc/course_gradebook_export /rest/v1/rpc/course_gradebook_history /rest/v1/rpc/course_h5p_download /rest/v1/rpc/course_h5p_packages /rest/v1/rpc/course_h5p_upload_status /rest/v1/rpc/course_instructor_rating_overview /rest/v1/rpc/course_json_batch_existing /rest/v1/rpc/course_json_export /rest/v1/rpc/course_json_lecturer_candidates /rest/v1/rpc/course_json_marketplace_lecturer_candidates /rest/v1/rpc/course_lesson_log_detail /rest/v1/rpc/course_lesson_log_list /rest/v1/rpc/course_library /rest/v1/rpc/course_lti_ags_grades /rest/v1/rpc/course_lti_tools /rest/v1/rpc/course_material_metadata_history /rest/v1/rpc/course_material_reuse_targets /rest/v1/rpc/course_material_usage /rest/v1/rpc/course_offer_publication_preview /rest/v1/rpc/course_operation_destinations /rest/v1/rpc/course_peer_feedback /rest/v1/rpc/course_peer_feedback_attachment /rest/v1/rpc/course_question_bank /rest/v1/rpc/course_questions /rest/v1/rpc/course_readiness /rest/v1/rpc/course_readiness_overview /rest/v1/rpc/course_run_job_defaults /rest/v1/rpc/course_scorm_download /rest/v1/rpc/course_scorm_packages /rest/v1/rpc/course_scorm_upload_status /rest/v1/rpc/course_series_classes /rest/v1/rpc/course_series_for_run /rest/v1/rpc/course_session_register /rest/v1/rpc/course_start_planning /rest/v1/rpc/course_statistics /rest/v1/rpc/course_statistics_with_attendance_filter /rest/v1/rpc/course_submission_status /rest/v1/rpc/course_submissions /rest/v1/rpc/course_teaching_outline_access /rest/v1/rpc/course_template_planning_budget /rest/v1/rpc/course_text_exam /rest/v1/rpc/course_text_exam_grade_export /rest/v1/rpc/course_timeline /rest/v1/rpc/course_weighted_gradebook /rest/v1/rpc/course_welcome_content /rest/v1/rpc/course_withdrawal_window /rest/v1/rpc/course_workspace /rest/v1/rpc/course_workspace_entitlement /rest/v1/rpc/course_workspace_navigation /rest/v1/rpc/course_xapi_delivery_monitor /rest/v1/rpc/dashboard_financial_summary /rest/v1/rpc/dashboard_next_course_preparation /rest/v1/rpc/dashboard_preferences /rest/v1/rpc/deletion_access /rest/v1/rpc/deletion_contact_choices /rest/v1/rpc/deletion_operations /rest/v1/rpc/deletion_resources /rest/v1/rpc/deletion_status /rest/v1/rpc/delivery_history /rest/v1/rpc/delivery_preferences /rest/v1/rpc/delivery_session /rest/v1/rpc/delivery_sessions /rest/v1/rpc/document_discovery /rest/v1/rpc/document_index /rest/v1/rpc/enquiry_context /rest/v1/rpc/enquiry_detail /rest/v1/rpc/enquiry_inbox /rest/v1/rpc/expense_receipt_download /rest/v1/rpc/expense_receipt_upload_status /rest/v1/rpc/export_admin_audit_events /rest/v1/rpc/export_my_calendar /rest/v1/rpc/file_delivery_metadata /rest/v1/rpc/finance_earnings /rest/v1/rpc/finance_earnings_export /rest/v1/rpc/finance_earnings_snapshot /rest/v1/rpc/finance_forecast /rest/v1/rpc/finance_pending_invoice_exceptions /rest/v1/rpc/finance_statement /rest/v1/rpc/forum_posts /rest/v1/rpc/forum_quote /rest/v1/rpc/forum_reports /rest/v1/rpc/forum_thread /rest/v1/rpc/forum_threads_list /rest/v1/rpc/get_mail_configuration /rest/v1/rpc/get_my_calendar_color_preferences /rest/v1/rpc/get_my_permissions /rest/v1/rpc/get_welcome_progress /rest/v1/rpc/global_calendar_events /rest/v1/rpc/installation_capabilities /rest/v1/rpc/invoice_browser_inputs /rest/v1/rpc/invoice_exception_options /rest/v1/rpc/invoice_history /rest/v1/rpc/invoice_history_overview /rest/v1/rpc/invoice_payments /rest/v1/rpc/invoice_record /rest/v1/rpc/invoice_records /rest/v1/rpc/invoice_review_cases /rest/v1/rpc/invoice_series_corrections /rest/v1/rpc/invoice_series_options /rest/v1/rpc/invoice_series_records /rest/v1/rpc/job_board /rest/v1/rpc/job_board_page /rest/v1/rpc/job_briefing /rest/v1/rpc/job_building_block_reference /rest/v1/rpc/job_commission_report /rest/v1/rpc/job_dashboard /rest/v1/rpc/job_detail /rest/v1/rpc/job_direct_edit_snapshot /rest/v1/rpc/job_discovery /rest/v1/rpc/job_dispatch_options /rest/v1/rpc/job_lifecycle /rest/v1/rpc/job_matching_requirements /rest/v1/rpc/job_offers /rest/v1/rpc/job_picker /rest/v1/rpc/job_publication_candidates /rest/v1/rpc/job_publication_plan /rest/v1/rpc/job_related_navigation /rest/v1/rpc/job_replacement_candidates /rest/v1/rpc/job_source_metadata /rest/v1/rpc/job_substitutions /rest/v1/rpc/job_waitlist /rest/v1/rpc/json_calendar_snapshot /rest/v1/rpc/knowledge_access /rest/v1/rpc/knowledge_categories /rest/v1/rpc/learning_analytics_access /rest/v1/rpc/learning_analytics_report /rest/v1/rpc/learning_portfolio /rest/v1/rpc/learning_portfolio_evidence_access /rest/v1/rpc/learning_portfolio_evidence_upload_status /rest/v1/rpc/learning_program_class_progress /rest/v1/rpc/learning_program_cohort_grades /rest/v1/rpc/learning_program_grade_report /rest/v1/rpc/learning_programs /rest/v1/rpc/lecturer_expense_invoices /rest/v1/rpc/lecturer_expense_options /rest/v1/rpc/lecturer_expense_report /rest/v1/rpc/lecturer_reviews /rest/v1/rpc/list_training_block_imports /rest/v1/rpc/list_training_block_offers /rest/v1/rpc/mail_delivery_failures /rest/v1/rpc/managed_profile /rest/v1/rpc/managed_profile_details /rest/v1/rpc/manual_assignment_candidates /rest/v1/rpc/my_assignment_fees /rest/v1/rpc/my_availability /rest/v1/rpc/my_calendar_subscriptions /rest/v1/rpc/my_company_participant_invitations /rest/v1/rpc/my_course_workspaces /rest/v1/rpc/my_favourites /rest/v1/rpc/my_invoice_exceptions /rest/v1/rpc/my_invoice_review_candidates /rest/v1/rpc/my_job_allocation /rest/v1/rpc/my_job_waitlist /rest/v1/rpc/my_push_devices /rest/v1/rpc/notification_channel_preferences /rest/v1/rpc/notification_inbox /rest/v1/rpc/notification_preferences /rest/v1/rpc/organisation_assignment_customer_settings /rest/v1/rpc/organisation_contract_download /rest/v1/rpc/organisation_contract_upload_status /rest/v1/rpc/organisation_contracts /rest/v1/rpc/organisation_directory /rest/v1/rpc/own_lecturer_matching_preferences /rest/v1/rpc/own_profile_details /rest/v1/rpc/own_qualification_certificates /rest/v1/rpc/own_qualification_passport /rest/v1/rpc/people_directory /rest/v1/rpc/person_contact /rest/v1/rpc/person_profile /rest/v1/rpc/person_rating /rest/v1/rpc/personal_calendar_window /rest/v1/rpc/platform_json_targets /rest/v1/rpc/platform_lms_settings /rest/v1/rpc/platform_system_overview /rest/v1/rpc/portal_access /rest/v1/rpc/preview_training_block_import /rest/v1/rpc/profile_avatar /rest/v1/rpc/profile_courses /rest/v1/rpc/profile_topic_preferences /rest/v1/rpc/published_course_exam_results /rest/v1/rpc/qualification_evidence_access /rest/v1/rpc/qualification_history /rest/v1/rpc/qualification_review /rest/v1/rpc/read_course_scorm_runtime /rest/v1/rpc/recommended_jobs /rest/v1/rpc/replacement_assignments /rest/v1/rpc/replacement_marketplace /rest/v1/rpc/resource_comments /rest/v1/rpc/reviewable_courses /rest/v1/rpc/saved_job_views /rest/v1/rpc/search_course_materials /rest/v1/rpc/session_directory /rest/v1/rpc/shared_availability /rest/v1/rpc/staff_lecturer_finance_accounts /rest/v1/rpc/staff_lecturer_finance_assignments /rest/v1/rpc/staff_lecturer_finance_report /rest/v1/rpc/substitution_candidates /rest/v1/rpc/support_context /rest/v1/rpc/support_inbox /rest/v1/rpc/support_ticket /rest/v1/rpc/support_tickets /rest/v1/rpc/takeover_exemption /rest/v1/rpc/taxonomy_catalogue /rest/v1/rpc/teaching_day /rest/v1/rpc/timesheet_history /rest/v1/rpc/timesheets /rest/v1/rpc/topic_invitation_inbox /rest/v1/rpc/topic_invitation_only /rest/v1/rpc/topic_invitation_sent /rest/v1/rpc/training_assignment_compensation /rest/v1/rpc/training_block_internal_schedule /rest/v1/rpc/training_block_review /rest/v1/rpc/training_control_center /rest/v1/rpc/training_delivery_view /rest/v1/rpc/training_escalation_assignees /rest/v1/rpc/training_escalation_detail /rest/v1/rpc/training_offer_creator_drafts /rest/v1/rpc/training_offer_delivery /rest/v1/rpc/training_operational_presets /rest/v1/rpc/training_venue_directory /rest/v1/rpc/ui_preferences /rest/v1/rpc/wiki_attachment_access /rest/v1/rpc/wiki_attachments /rest/v1/rpc/wiki_course_template_choices /rest/v1/rpc/wiki_course_templates /rest/v1/rpc/wiki_page /rest/v1/rpc/wiki_page_history /rest/v1/rpc/wiki_pages_list /rest/v1/rpc/work_task_detail /rest/v1/rpc/work_task_history /rest/v1/rpc/work_tasks
+					path /rest/v1/rpc/academy_administration /rest/v1/rpc/academy_attendance_upload_status /rest/v1/rpc/academy_course_archive_runs /rest/v1/rpc/academy_course_draft_options /rest/v1/rpc/academy_course_instructor_candidates /rest/v1/rpc/academy_course_material_status /rest/v1/rpc/academy_course_participation_report /rest/v1/rpc/academy_course_publication /rest/v1/rpc/academy_draft_schedule /rest/v1/rpc/academy_lecturer_block_organisations /rest/v1/rpc/academy_licence_receipt /rest/v1/rpc/academy_member_roles /rest/v1/rpc/academy_personal_settings /rest/v1/rpc/academy_public_brand_links /rest/v1/rpc/academy_public_branding /rest/v1/rpc/academy_public_logo /rest/v1/rpc/academy_pwa_icon /rest/v1/rpc/academy_student_exam_pdf_options /rest/v1/rpc/academy_timetable /rest/v1/rpc/account_api_access /rest/v1/rpc/account_me /rest/v1/rpc/account_role_catalog /rest/v1/rpc/account_users /rest/v1/rpc/accounting_access /rest/v1/rpc/accounting_company_settlement /rest/v1/rpc/accounting_customer_claims /rest/v1/rpc/accounting_customer_claims_page /rest/v1/rpc/accounting_customer_credit_notes /rest/v1/rpc/accounting_customer_settlement /rest/v1/rpc/accounting_export /rest/v1/rpc/accounting_invoice_search /rest/v1/rpc/accounting_invoices /rest/v1/rpc/accounting_settlement_journal /rest/v1/rpc/accounting_settlement_with_expenses /rest/v1/rpc/admin_announcement /rest/v1/rpc/admin_announcements /rest/v1/rpc/admin_audit_events /rest/v1/rpc/analytics_access /rest/v1/rpc/analytics_report /rest/v1/rpc/announcement /rest/v1/rpc/announcements /rest/v1/rpc/archived_personal_materials /rest/v1/rpc/assignment_calendar_metadata /rest/v1/rpc/assignment_case_rows /rest/v1/rpc/assignment_change_cases_page /rest/v1/rpc/assignment_changes /rest/v1/rpc/assignment_changes_for_view /rest/v1/rpc/assignment_confirmation /rest/v1/rpc/assignment_customer_settings /rest/v1/rpc/assignment_finance_export /rest/v1/rpc/assignment_finance_reconciliation /rest/v1/rpc/assignment_job_titles /rest/v1/rpc/assignment_removal_appeals /rest/v1/rpc/assignment_withdrawal_cases /rest/v1/rpc/assignment_withdrawals /rest/v1/rpc/attention_preferences /rest/v1/rpc/authenticator_settings_available /rest/v1/rpc/calendar_assignment_start /rest/v1/rpc/calendar_course_runs /rest/v1/rpc/calendar_invitation_recipients /rest/v1/rpc/calendar_invitations /rest/v1/rpc/can_finalize_invoice_upload /rest/v1/rpc/changeable_assignments /rest/v1/rpc/changeable_assignments_for_link /rest/v1/rpc/chat_contacts /rest/v1/rpc/chat_directory_filters /rest/v1/rpc/chat_group_settings /rest/v1/rpc/chat_mention_candidates /rest/v1/rpc/chat_personal_archives /rest/v1/rpc/chat_pinned_rooms /rest/v1/rpc/chat_retention_policy /rest/v1/rpc/chat_room_members /rest/v1/rpc/class_feedback /rest/v1/rpc/client_organisations /rest/v1/rpc/client_request_brief /rest/v1/rpc/client_request_document_access /rest/v1/rpc/client_request_history /rest/v1/rpc/client_requests /rest/v1/rpc/client_spend_summary /rest/v1/rpc/comment_context /rest/v1/rpc/commercial_access /rest/v1/rpc/commercial_people /rest/v1/rpc/commission_report /rest/v1/rpc/commission_report_snapshot /rest/v1/rpc/company_class_directory /rest/v1/rpc/company_course_assignments /rest/v1/rpc/company_course_draft_access /rest/v1/rpc/company_course_draft_snapshot /rest/v1/rpc/company_course_webhook_list /rest/v1/rpc/company_employee_accounts /rest/v1/rpc/company_integration_keys /rest/v1/rpc/company_invoice_intake_candidates /rest/v1/rpc/company_invoice_intake_candidates_page /rest/v1/rpc/company_invoice_intakes /rest/v1/rpc/company_invoice_reviews /rest/v1/rpc/company_jobs_for_deletion /rest/v1/rpc/company_lecturer_blocks /rest/v1/rpc/company_lecturer_decisions /rest/v1/rpc/company_lecturer_feedback /rest/v1/rpc/company_lecturer_roster /rest/v1/rpc/company_lms_activation /rest/v1/rpc/company_monthly_accepted_spending /rest/v1/rpc/company_monthly_spending_window /rest/v1/rpc/company_participant_access /rest/v1/rpc/company_participant_assignable_courses /rest/v1/rpc/company_participant_history /rest/v1/rpc/company_participant_overview /rest/v1/rpc/company_participant_profile /rest/v1/rpc/company_participants /rest/v1/rpc/company_premium_settings /rest/v1/rpc/company_rejected_lecturers /rest/v1/rpc/contact_visibility_preferences /rest/v1/rpc/contract_records /rest/v1/rpc/contract_registration_candidates /rest/v1/rpc/control_center /rest/v1/rpc/course_assignments /rest/v1/rpc/course_attendance_summary /rest/v1/rpc/course_card_readiness /rest/v1/rpc/course_catalogue_json_read /rest/v1/rpc/course_chat_upload_status /rest/v1/rpc/course_class_options /rest/v1/rpc/course_closeout /rest/v1/rpc/course_closeout_followup /rest/v1/rpc/course_closeout_followups /rest/v1/rpc/course_competencies /rest/v1/rpc/course_completion_policy /rest/v1/rpc/course_completion_status /rest/v1/rpc/course_content_studio /rest/v1/rpc/course_creator_drafts /rest/v1/rpc/course_curriculum_catalogue /rest/v1/rpc/course_document_access /rest/v1/rpc/course_enrolment_candidates /rest/v1/rpc/course_enrolments /rest/v1/rpc/course_evaluation_comments /rest/v1/rpc/course_evaluations /rest/v1/rpc/course_exam_state /rest/v1/rpc/course_gradebook /rest/v1/rpc/course_gradebook_export /rest/v1/rpc/course_gradebook_history /rest/v1/rpc/course_h5p_download /rest/v1/rpc/course_h5p_packages /rest/v1/rpc/course_h5p_upload_status /rest/v1/rpc/course_instructor_rating_overview /rest/v1/rpc/course_json_batch_existing /rest/v1/rpc/course_json_export /rest/v1/rpc/course_json_lecturer_candidates /rest/v1/rpc/course_json_marketplace_lecturer_candidates /rest/v1/rpc/course_lesson_log_detail /rest/v1/rpc/course_lesson_log_list /rest/v1/rpc/course_library /rest/v1/rpc/course_lti_ags_grades /rest/v1/rpc/course_lti_tools /rest/v1/rpc/course_material_metadata_history /rest/v1/rpc/course_material_reuse_targets /rest/v1/rpc/course_material_usage /rest/v1/rpc/course_offer_publication_preview /rest/v1/rpc/course_operation_destinations /rest/v1/rpc/course_peer_feedback /rest/v1/rpc/course_peer_feedback_attachment /rest/v1/rpc/course_question_bank /rest/v1/rpc/course_questions /rest/v1/rpc/course_readiness /rest/v1/rpc/course_readiness_overview /rest/v1/rpc/course_run_job_defaults /rest/v1/rpc/course_scorm_download /rest/v1/rpc/course_scorm_packages /rest/v1/rpc/course_scorm_upload_status /rest/v1/rpc/course_series_classes /rest/v1/rpc/course_series_for_run /rest/v1/rpc/course_session_register /rest/v1/rpc/course_start_planning /rest/v1/rpc/course_statistics /rest/v1/rpc/course_statistics_with_attendance_filter /rest/v1/rpc/course_submission_status /rest/v1/rpc/course_submissions /rest/v1/rpc/course_teaching_outline_access /rest/v1/rpc/course_template_planning_budget /rest/v1/rpc/course_text_exam /rest/v1/rpc/course_text_exam_grade_export /rest/v1/rpc/course_timeline /rest/v1/rpc/course_weighted_gradebook /rest/v1/rpc/course_welcome_content /rest/v1/rpc/course_withdrawal_window /rest/v1/rpc/course_workspace /rest/v1/rpc/course_workspace_entitlement /rest/v1/rpc/course_workspace_navigation /rest/v1/rpc/course_xapi_delivery_monitor /rest/v1/rpc/dashboard_financial_summary /rest/v1/rpc/dashboard_next_course_preparation /rest/v1/rpc/dashboard_preferences /rest/v1/rpc/deletion_access /rest/v1/rpc/deletion_contact_choices /rest/v1/rpc/deletion_operations /rest/v1/rpc/deletion_resources /rest/v1/rpc/deletion_status /rest/v1/rpc/delivery_history /rest/v1/rpc/delivery_preferences /rest/v1/rpc/delivery_session /rest/v1/rpc/delivery_sessions /rest/v1/rpc/document_discovery /rest/v1/rpc/document_index /rest/v1/rpc/enquiry_context /rest/v1/rpc/enquiry_detail /rest/v1/rpc/enquiry_inbox /rest/v1/rpc/expense_receipt_download /rest/v1/rpc/expense_receipt_upload_status /rest/v1/rpc/export_admin_audit_events /rest/v1/rpc/export_my_calendar /rest/v1/rpc/file_delivery_metadata /rest/v1/rpc/finance_earnings /rest/v1/rpc/finance_earnings_export /rest/v1/rpc/finance_earnings_snapshot /rest/v1/rpc/finance_forecast /rest/v1/rpc/finance_pending_invoice_exceptions /rest/v1/rpc/finance_statement /rest/v1/rpc/forum_posts /rest/v1/rpc/forum_quote /rest/v1/rpc/forum_reports /rest/v1/rpc/forum_thread /rest/v1/rpc/forum_threads_list /rest/v1/rpc/get_mail_configuration /rest/v1/rpc/get_my_calendar_color_preferences /rest/v1/rpc/get_my_permissions /rest/v1/rpc/get_welcome_progress /rest/v1/rpc/global_calendar_events /rest/v1/rpc/installation_capabilities /rest/v1/rpc/invoice_browser_inputs /rest/v1/rpc/invoice_exception_options /rest/v1/rpc/invoice_history /rest/v1/rpc/invoice_history_overview /rest/v1/rpc/invoice_payments /rest/v1/rpc/invoice_record /rest/v1/rpc/invoice_records /rest/v1/rpc/invoice_review_cases /rest/v1/rpc/invoice_series_corrections /rest/v1/rpc/invoice_series_options /rest/v1/rpc/invoice_series_records /rest/v1/rpc/job_board /rest/v1/rpc/job_board_page /rest/v1/rpc/job_briefing /rest/v1/rpc/job_building_block_reference /rest/v1/rpc/job_commission_report /rest/v1/rpc/job_dashboard /rest/v1/rpc/job_detail /rest/v1/rpc/job_direct_edit_snapshot /rest/v1/rpc/job_discovery /rest/v1/rpc/job_dispatch_options /rest/v1/rpc/job_lifecycle /rest/v1/rpc/job_matching_requirements /rest/v1/rpc/job_offers /rest/v1/rpc/job_picker /rest/v1/rpc/job_publication_candidates /rest/v1/rpc/job_publication_plan /rest/v1/rpc/job_related_navigation /rest/v1/rpc/job_replacement_candidates /rest/v1/rpc/job_source_metadata /rest/v1/rpc/job_substitutions /rest/v1/rpc/job_waitlist /rest/v1/rpc/json_calendar_snapshot /rest/v1/rpc/knowledge_access /rest/v1/rpc/knowledge_categories /rest/v1/rpc/learning_analytics_access /rest/v1/rpc/learning_analytics_report /rest/v1/rpc/learning_portfolio /rest/v1/rpc/learning_portfolio_evidence_access /rest/v1/rpc/learning_portfolio_evidence_upload_status /rest/v1/rpc/learning_program_class_progress /rest/v1/rpc/learning_program_cohort_grades /rest/v1/rpc/learning_program_grade_report /rest/v1/rpc/learning_programs /rest/v1/rpc/lecturer_expense_invoices /rest/v1/rpc/lecturer_expense_options /rest/v1/rpc/lecturer_expense_report /rest/v1/rpc/lecturer_reviews /rest/v1/rpc/list_training_block_imports /rest/v1/rpc/list_training_block_offers /rest/v1/rpc/mail_delivery_failures /rest/v1/rpc/managed_profile /rest/v1/rpc/managed_profile_details /rest/v1/rpc/manual_assignment_candidates /rest/v1/rpc/my_assignment_fees /rest/v1/rpc/my_availability /rest/v1/rpc/my_calendar_subscriptions /rest/v1/rpc/my_company_participant_invitations /rest/v1/rpc/my_course_workspaces /rest/v1/rpc/my_favourites /rest/v1/rpc/my_invoice_exceptions /rest/v1/rpc/my_invoice_review_candidates /rest/v1/rpc/my_job_allocation /rest/v1/rpc/my_job_waitlist /rest/v1/rpc/my_push_devices /rest/v1/rpc/notification_channel_preferences /rest/v1/rpc/notification_inbox /rest/v1/rpc/notification_preferences /rest/v1/rpc/organisation_assignment_customer_settings /rest/v1/rpc/organisation_contract_download /rest/v1/rpc/organisation_contract_upload_status /rest/v1/rpc/organisation_contracts /rest/v1/rpc/organisation_directory /rest/v1/rpc/own_lecturer_matching_preferences /rest/v1/rpc/own_profile_details /rest/v1/rpc/own_qualification_certificates /rest/v1/rpc/own_qualification_passport /rest/v1/rpc/people_directory /rest/v1/rpc/person_contact /rest/v1/rpc/person_profile /rest/v1/rpc/person_rating /rest/v1/rpc/personal_calendar_window /rest/v1/rpc/platform_json_targets /rest/v1/rpc/platform_lms_settings /rest/v1/rpc/platform_system_overview /rest/v1/rpc/portal_access /rest/v1/rpc/portal_bootstrap /rest/v1/rpc/preview_training_block_import /rest/v1/rpc/profile_avatar /rest/v1/rpc/profile_courses /rest/v1/rpc/profile_topic_preferences /rest/v1/rpc/published_course_exam_results /rest/v1/rpc/qualification_evidence_access /rest/v1/rpc/qualification_history /rest/v1/rpc/qualification_review /rest/v1/rpc/read_course_scorm_runtime /rest/v1/rpc/recommended_jobs /rest/v1/rpc/replacement_assignments /rest/v1/rpc/replacement_marketplace /rest/v1/rpc/resource_comments /rest/v1/rpc/reviewable_courses /rest/v1/rpc/saved_job_views /rest/v1/rpc/search_course_materials /rest/v1/rpc/session_directory /rest/v1/rpc/shared_availability /rest/v1/rpc/staff_lecturer_finance_accounts /rest/v1/rpc/staff_lecturer_finance_assignments /rest/v1/rpc/staff_lecturer_finance_report /rest/v1/rpc/substitution_candidates /rest/v1/rpc/support_context /rest/v1/rpc/support_inbox /rest/v1/rpc/support_ticket /rest/v1/rpc/support_tickets /rest/v1/rpc/takeover_exemption /rest/v1/rpc/taxonomy_catalogue /rest/v1/rpc/teaching_day /rest/v1/rpc/timesheet_history /rest/v1/rpc/timesheets /rest/v1/rpc/topic_invitation_inbox /rest/v1/rpc/topic_invitation_only /rest/v1/rpc/topic_invitation_sent /rest/v1/rpc/training_assignment_compensation /rest/v1/rpc/training_block_internal_schedule /rest/v1/rpc/training_block_review /rest/v1/rpc/training_control_center /rest/v1/rpc/training_delivery_view /rest/v1/rpc/training_escalation_assignees /rest/v1/rpc/training_escalation_detail /rest/v1/rpc/training_offer_creator_drafts /rest/v1/rpc/training_offer_delivery /rest/v1/rpc/training_operational_presets /rest/v1/rpc/training_venue_directory /rest/v1/rpc/ui_preferences /rest/v1/rpc/wiki_attachment_access /rest/v1/rpc/wiki_attachments /rest/v1/rpc/wiki_course_template_choices /rest/v1/rpc/wiki_course_templates /rest/v1/rpc/wiki_page /rest/v1/rpc/wiki_page_history /rest/v1/rpc/wiki_pages_list /rest/v1/rpc/work_task_detail /rest/v1/rpc/work_task_history /rest/v1/rpc/work_tasks
 				}
 				reverse_proxy @rustFinance unix//srv/.platform-finance.sock {
 					header_up -Cookie
 					header_up -Referer
 					header_up -apikey
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					transport http {
 						dial_timeout 2s
 						response_header_timeout 45s
@@ -1037,6 +1068,8 @@
 					header_up -Cookie
 					header_up -Referer
 					header_up -apikey
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					transport http {
 						dial_timeout 2s
 						response_header_timeout 45s
@@ -1052,6 +1085,8 @@
 					header_up -Cookie
 					header_up -Referer
 					header_up -apikey
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					transport http {
 						dial_timeout 2s
 						response_header_timeout 45s
@@ -1067,6 +1102,8 @@
 					header_up -Cookie
 					header_up -Referer
 					header_up -apikey
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					transport http {
 						dial_timeout 2s
 						response_header_timeout 12s
@@ -1081,6 +1118,8 @@
 					header_up -Cookie
 					header_up -Referer
 					header_up -apikey
+					header_up X-Real-IP {remote_host}
+					header_up -CF-Connecting-IP
 					transport http {
 						dial_timeout 2s
 						response_header_timeout 45s
@@ -1153,6 +1192,16 @@
 			header X-Content-Type-Options nosniff
 			header Cache-Control no-store
 			file_server
+		}
+		@apiSpecs path /api/openapi.json /api/explorer.json
+		handle @apiSpecs {
+			route {
+				root * /srv/current
+				header Cache-Control "no-store"
+				header X-Content-Type-Options "nosniff"
+				try_files {path} =404
+				file_server
+			}
 		}
 		# Preserve SPA deep links while keeping the app shell and service worker revalidatable for updates.
 		handle {

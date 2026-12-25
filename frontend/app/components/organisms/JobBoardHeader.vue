@@ -6,6 +6,7 @@ import SearchField from '~/components/atoms/SearchField.vue'
 
 const props = defineProps<{
   showActions: boolean
+  canCreate?: boolean
   busy: boolean
   hasDraft: boolean
   loading: boolean
@@ -13,6 +14,7 @@ const props = defineProps<{
 const query = defineModel<string>('query', { required: true })
 const bulkMode = defineModel<boolean>('bulkMode', { default: false })
 const emit = defineEmits<{
+  create: []
   openRequests: []
   reload: []
   exportCsv: []
@@ -50,6 +52,18 @@ const menuItems = computed<DropdownMenuItem[][]>(() => [
     >
       <template #actions>
         <UButton
+          v-if="showActions && canCreate"
+          color="primary"
+          variant="solid"
+          size="sm"
+          icon="i-lucide-plus"
+          class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+          :disabled="busy || hasDraft"
+          @click="emit('create')"
+        >
+          Neuer Auftrag
+        </UButton>
+        <UButton
           v-if="showActions"
           :to="{ query: { view: 'appeals' } }"
           color="neutral"
@@ -74,7 +88,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => [
           variant="solid"
           size="sm"
           icon="i-lucide-square-check"
-          class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+          class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
           :disabled="busy || hasDraft"
           aria-pressed="true"
           @click="bulkMode = false"
@@ -107,7 +121,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => [
         />
       </template>
     </PageHeader>
-    <div class="rounded-2xl border border-hairline/80 bg-card p-3 shadow-2xs">
+    <div class="rounded-2xl border border-hairline/80 bg-default p-3 shadow-2xs">
       <SearchField v-model="query" class="w-full" label="Auftrag suchen" placeholder="Auftrag suchen" />
     </div>
   </div>

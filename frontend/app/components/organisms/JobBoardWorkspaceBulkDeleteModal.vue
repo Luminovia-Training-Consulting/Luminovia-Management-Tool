@@ -79,7 +79,7 @@ const emit = defineEmits<{
               label="Ich verstehe, dass diese Löschung unwiderruflich ist."
               @update:model-value="ack = $event === true"
             />
-            <label class="grid gap-1 text-xs text-muted-foreground">
+            <label class="grid gap-1 text-xs text-muted">
               Zur Bestätigung DELETE eingeben
               <UInput
                 v-model="confirmText"

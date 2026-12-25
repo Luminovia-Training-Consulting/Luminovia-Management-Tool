@@ -61,8 +61,8 @@ export function formatChatBodyPreview(body: string | null | undefined): string {
 
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue'
+import ChatMessageToolbar from '~/components/molecules/ChatMessageToolbar.vue'
 import { chatTime, type ChatMessage } from '~/lib/chat-history'
-import { quickReactions } from '~/lib/chat-management'
 
 const props = defineProps<{
   message: ChatMessage
@@ -82,8 +82,6 @@ const emit = defineEmits<{
   edit: [id: string, body: string]
 }>()
 
-const reactOpen = ref(false)
-const deleteOpen = ref(false)
 const editing = ref(false)
 const editDraft = ref('')
 const editSaving = ref(false)
@@ -153,15 +151,6 @@ async function copyBody() {
     copied.value = false
   }
 }
-
-function pickReaction(emoji: string) {
-  reactOpen.value = false
-  emit('react', props.message.id, emoji)
-}
-function confirmRemove(mode: 'remove' | 'hide') {
-  deleteOpen.value = false
-  emit('remove', props.message.id, mode)
-}
 </script>
 
 <template>
@@ -169,16 +158,16 @@ function confirmRemove(mode: 'remove' | 'hide') {
     <article
       :aria-current="anchor === message.id ? 'true' : undefined"
       class="aria-current:ring-2 aria-current:ring-ring max-w-[94%] space-y-1.5 rounded-xl border p-2.5 text-sm wrap-anywhere sm:max-w-[88%] sm:p-3 md:max-w-[80%]"
-      :class="mine ? 'bg-accent text-accent-foreground' : 'bg-card text-card-foreground'"
+      :class="mine ? 'bg-accent text-default' : 'bg-default text-default'"
     >
       <header class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <strong class="text-xs">{{ mine ? 'Du' : message.sender_name }}</strong>
-        <time :datetime="message.created_at" class="text-xs text-muted-foreground">
+        <time :datetime="message.created_at" class="text-xs text-muted">
           {{ chatTime(message.created_at)
           }}{{ !message.deleted_at && message.edited_at ? ' · bearbeitet' : '' }}
         </time>
       </header>
-      <p v-if="message.deleted_at" class="italic text-muted-foreground">Nachricht gelöscht</p>
+      <p v-if="message.deleted_at" class="italic text-muted">Nachricht gelöscht</p>
       <template v-else>
         <UButton
           v-if="message.reply"
@@ -186,7 +175,7 @@ function confirmRemove(mode: 'remove' | 'hide') {
           color="neutral"
           variant="ghost"
           :disabled="busy"
-          class="h-auto w-full justify-start border-s-2 px-2 py-1 text-start text-xs text-muted-foreground"
+          class="h-auto w-full justify-start border-s-2 px-2 py-1 text-start text-xs text-muted"
           @click="$emit('context', message.reply.id)"
         >
           <span class="min-w-0"
@@ -216,7 +205,7 @@ function confirmRemove(mode: 'remove' | 'hide') {
             <path d="M92 20l1.2 2.8L96 24l-2.8 1.2L92 28l-1.2-2.8L88 24l2.8-1.2Z" fill="currentColor" />
           </svg>
           <span
-            class="relative grid size-14 place-items-center rounded-2xl bg-card/80 text-tone shadow-2xs ring-1 ring-tone/30"
+            class="relative grid size-14 place-items-center rounded-2xl bg-default/80 text-tone shadow-2xs ring-1 ring-tone/30"
           >
             <UIcon :name="sticker.icon" class="size-8" aria-hidden="true" />
           </span>
@@ -224,7 +213,13 @@ function confirmRemove(mode: 'remove' | 'hide') {
             sticker.label
           }}</span>
         </div>
-        <form v-if="editing" class="grid gap-2" @submit.prevent="submitInlineEdit">
+        <UForm
+          v-if="editing"
+          :state="{ editDraft }"
+          :loading-auto="false"
+          class="grid gap-2"
+          @submit="submitInlineEdit"
+        >
           <UTextarea
             v-model="editDraft"
             :rows="2"
@@ -258,177 +253,33 @@ function confirmRemove(mode: 'remove' | 'hide') {
               {{ editSaving ? 'Speichert …' : 'Speichern' }}
             </UButton>
           </div>
-        </form>
+        </UForm>
         <p v-else-if="message.body" class="whitespace-pre-wrap">{{ message.body }}</p>
-        <div v-if="!editing" class="flex flex-wrap items-center gap-1">
-          <UButton
-            v-if="message.body && !sticker"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            square
-            class="rounded-full"
-            :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
-            aria-label="Nachrichtentext kopieren"
-            title="Nachrichtentext kopieren"
-            :disabled="busy"
-            @click="copyBody"
-          />
-          <UButton
-            v-if="canInlineEdit"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            square
-            class="rounded-full"
-            icon="i-lucide-pencil"
-            aria-label="Nachricht bearbeiten"
-            title="Nachricht bearbeiten"
-            :disabled="busy"
-            @click="startInlineEdit"
-          />
-          <UButton
-            v-if="message.document_id"
-            color="neutral"
-            variant="outline"
-            size="sm"
-            icon="i-lucide-paperclip"
-            :disabled="busy"
-            @click="$emit('download', message.id)"
-          >
-            Anhang laden
-          </UButton>
-          <UButton
-            v-if="anchor === undefined"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            icon="i-lucide-reply"
-            :disabled="busy"
-            @click="$emit('reply', message.id)"
-          >
-            Antworten
-          </UButton>
-          <UPopover
-            v-if="anchor === undefined"
-            v-model:open="reactOpen"
-            :content="{ align: 'start', side: 'bottom', sideOffset: 6 }"
-            :ui="{ content: 'w-auto p-1.5' }"
-          >
-            <UButton
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              square
-              class="rounded-full"
-              icon="i-lucide-smile-plus"
-              aria-label="Reaktion hinzufügen"
-              title="Reaktion hinzufügen"
-              :disabled="busy"
-            />
-            <template #content>
-              <div class="flex items-center gap-1" role="group" aria-label="Schnellreaktionen">
-                <UButton
-                  v-for="emoji in quickReactions"
-                  :key="emoji"
-                  :color="message.reactions.some((r) => r.emoji === emoji && r.mine) ? 'primary' : 'neutral'"
-                  :variant="message.reactions.some((r) => r.emoji === emoji && r.mine) ? 'soft' : 'ghost'"
-                  size="sm"
-                  square
-                  class="rounded-full"
-                  :aria-label="'Reaktion ' + emoji"
-                  :aria-pressed="message.reactions.some((r) => r.emoji === emoji && r.mine)"
-                  :disabled="busy"
-                  @click="pickReaction(emoji)"
-                >
-                  {{ emoji }}
-                </UButton>
-              </div>
-            </template>
-          </UPopover>
-          <UPopover
-            v-if="anchor === undefined"
-            v-model:open="deleteOpen"
-            :content="{ align: 'end', side: 'bottom', sideOffset: 6 }"
-            :ui="{ content: 'grid w-60 gap-2 p-3' }"
-          >
-            <UButton
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              square
-              class="rounded-full text-muted-foreground hover:text-destructive"
-              icon="i-lucide-trash-2"
-              aria-label="Nachricht löschen"
-              title="Nachricht löschen"
-              :disabled="busy"
-            />
-            <template #content>
-              <p class="text-xs text-muted-foreground">
-                {{
-                  canDeleteAll
-                    ? 'Diese Nachricht für alle löschen oder nur für dich ausblenden?'
-                    : 'Diese Nachricht für dich ausblenden?'
-                }}
-              </p>
-              <div class="flex flex-wrap justify-end gap-1.5">
-                <UButton color="neutral" variant="outline" size="sm" @click="deleteOpen = false"
-                  >Abbrechen</UButton
-                >
-                <UButton
-                  v-if="canDeleteAll"
-                  color="neutral"
-                  variant="outline"
-                  size="sm"
-                  :disabled="busy"
-                  @click="confirmRemove('hide')"
-                >
-                  Ausblenden
-                </UButton>
-                <UButton
-                  color="error"
-                  variant="solid"
-                  size="sm"
-                  :disabled="busy"
-                  @click="confirmRemove(canDeleteAll ? 'remove' : 'hide')"
-                >
-                  {{ canDeleteAll ? 'Löschen' : 'Ausblenden' }}
-                </UButton>
-              </div>
-            </template>
-          </UPopover>
-          <UButton
-            v-if="anchor === undefined"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            square
-            class="rounded-full"
-            icon="i-lucide-link-2"
-            :disabled="busy"
-            aria-label="Nachricht im Kontext öffnen"
-            @click="$emit('context', message.id)"
-          />
-          <UButton
-            v-if="anchor === undefined"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            square
-            class="rounded-full"
-            icon="i-lucide-ellipsis"
-            aria-label="Nachrichtenaktionen"
-            :disabled="busy"
-            @click="$emit('options', message.id)"
-          />
-        </div>
+        <ChatMessageToolbar
+          v-if="!editing"
+          :message="message"
+          :busy="busy"
+          :copied="copied"
+          :can-inline-edit="canInlineEdit"
+          :can-delete-all="canDeleteAll"
+          :show-body-copy="Boolean(message.body && !sticker)"
+          :show-thread-actions="anchor === undefined"
+          @copy="copyBody"
+          @start-edit="startInlineEdit"
+          @download="emit('download', message.id)"
+          @reply="emit('reply', message.id)"
+          @react="emit('react', message.id, $event)"
+          @remove="emit('remove', message.id, $event)"
+          @context="emit('context', message.id)"
+          @options="emit('options', message.id)"
+        />
         <ul v-if="message.reactions.length" class="flex flex-wrap gap-1" aria-label="Reaktionen">
           <li v-for="reaction in message.reactions" :key="reaction.emoji">
             <UButton
               size="sm"
               :color="reaction.mine ? 'primary' : 'neutral'"
               :variant="reaction.mine ? 'soft' : 'outline'"
-              class="min-h-7 rounded-full px-2.5 py-0.5 text-xs tabular-nums"
+              class="min-h-11 rounded-full px-2.5 py-0.5 text-xs tabular-nums lg:min-h-7"
               :aria-pressed="Boolean(reaction.mine)"
               :aria-label="`Reaktion ${reaction.emoji} (${reaction.count})`"
               :disabled="busy || anchor !== undefined"

@@ -82,7 +82,7 @@ const categoryChips = computed<Array<{ value: AgendaCategoryFilter; label: strin
         :key="chip.value"
         type="button"
         size="sm"
-        class="min-h-0 h-7 rounded-full px-3 text-xs"
+        class="min-h-11 rounded-full px-3 text-xs lg:h-7 lg:min-h-0"
         :color="category === chip.value ? 'primary' : 'neutral'"
         :variant="category === chip.value ? 'soft' : 'outline'"
         :aria-pressed="category === chip.value"

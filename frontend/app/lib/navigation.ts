@@ -28,7 +28,6 @@ const adminAccess = [
   'audit.activity.read',
   'finance.gross.read',
   'finance.manage',
-  'wiki.manage',
 ]
 const platformAccess = [
   'mail.settings.manage',
@@ -184,7 +183,11 @@ const academy: Group[] = [
         to: '/analytics/learning',
         label: 'Lernfortschritt',
         icon: 'i-lucide-book-open-check',
-        also: ['/finance/analytics/learning'],
+        also: [
+          '/finance/analytics/learning',
+          '/admin/finance/analytics/learning',
+          '/client/finance/analytics/learning',
+        ],
       },
       { to: '/settings', label: 'Einstellungen', icon: 'i-lucide-settings-2' },
       {
@@ -248,6 +251,19 @@ const lecturerRoutes = new Set([
   '/my-reviews',
 ])
 const participantRoutes = new Set(['/lms', '/my-reviews'])
+const guestRoutes = new Set(['/', '/profile', '/settings'])
+const participantAllowedRoutes = new Set([
+  '/',
+  '/calendar',
+  '/communication',
+  '/chat',
+  '/notifications',
+  '/lms',
+  '/my-reviews',
+  '/profile',
+  '/settings',
+  '/search',
+])
 export function editionAllows(flags: Installation, path: string) {
   if (flags.academy) return academyRoutes.has(path)
   return ![
@@ -260,6 +276,35 @@ export function editionAllows(flags: Installation, path: string) {
 }
 export function hasAdminAccess(permissions: readonly string[]) {
   return adminAccess.some((p) => permissions.includes(p))
+}
+/** Enforce role-based route access on internal portal routes for guest-only and participant-only accounts. */
+export function roleAllowsRoute(
+  flags: Installation,
+  permissions: readonly string[],
+  roles: readonly string[] | undefined,
+  rolesLoaded: boolean,
+  path: string,
+): boolean {
+  if (flags.academy) return true
+  const normalized = path.replace(/\/$/, '') || '/'
+  const isAdminOrOwner = Boolean(roles?.some((r) => r === 'admin' || r === 'owner'))
+  const hasStaffOrAdmin =
+    isAdminOrOwner || Boolean(roles?.includes('management')) || hasAdminAccess(permissions)
+  if (hasStaffOrAdmin || !rolesLoaded) return true
+  const isClient = Boolean(roles?.includes('client'))
+  const isLecturer = Boolean(roles?.some((r) => r === 'lecturer' || r === 'senior_lecturer'))
+  const isParticipant = Boolean(roles?.includes('participant'))
+  const isGuest = !isClient && !isLecturer && !isParticipant && Boolean(roles?.includes('guest'))
+  if (isGuest) return guestRoutes.has(normalized)
+  if (isParticipant && !isClient && !isLecturer) {
+    return (
+      participantAllowedRoutes.has(normalized) ||
+      normalized.startsWith('/lms/') ||
+      normalized.startsWith('/chat/') ||
+      normalized.startsWith('/notifications/')
+    )
+  }
+  return true
 }
 export function navigation(
   flags: Installation,
@@ -276,6 +321,8 @@ export function navigation(
   const isClient = Boolean(roles?.includes('client'))
   const isLecturer = Boolean(roles?.some((r) => r === 'lecturer' || r === 'senior_lecturer'))
   const isParticipant = Boolean(roles?.includes('participant'))
+  const isGuest =
+    !hasStaffOrAdmin && !isClient && !isLecturer && !isParticipant && Boolean(roles?.includes('guest'))
   const isParticipantOnly = isParticipant && !isClient && !isLecturer && !hasStaffOrAdmin && !academyAdmin
   const waitingForRoles = !flags.academy && !hasStaffOrAdmin && !rolesLoaded
   const roleFiltered =
@@ -283,9 +330,9 @@ export function navigation(
     (!flags.academy &&
       Boolean(roles?.length) &&
       !hasStaffOrAdmin &&
-      (isClient || isLecturer || isParticipant))
-  const allowedByRole = new Set(commonRoleRoutes)
-  if (!waitingForRoles && roleFiltered) {
+      (isClient || isLecturer || isParticipant || isGuest))
+  const allowedByRole = new Set(isGuest ? guestRoutes : commonRoleRoutes)
+  if (!waitingForRoles && roleFiltered && !isGuest) {
     if (isClient) for (const route of clientRoutes) allowedByRole.add(route)
     if (isLecturer) for (const route of lecturerRoutes) allowedByRole.add(route)
     if (isParticipant) for (const route of participantRoutes) allowedByRole.add(route)
@@ -323,7 +370,11 @@ export function navigation(
           !permissions.includes('jobs.manage')
         )
           return false
-        if (roleFiltered) return allowedByRole.has(link.to)
+        if (roleFiltered)
+          return (
+            allowedByRole.has(link.to) ||
+            (!isGuest && link.to === '/wiki' && permissions.includes('wiki.manage'))
+          )
         if (isAdminOrOwner && (link.to === '/admin' || link.to === '/admin/platform')) return true
         return !link.any || link.any.some((p) => permissions.includes(p))
       }),
@@ -382,6 +433,7 @@ const routeTitles: readonly (readonly [string, string])[] = [
   ['/announcements', 'Ankündigungen'],
   ['/chat', 'Chats'],
   ['/chats/forum', 'Forum'],
+  ['/wiki', 'Wiki'],
   ['/assistance', 'Hilfe & Support'],
   ['/help', 'Hilfekatalog'],
   ['/support', 'Meine Tickets'],
@@ -415,7 +467,10 @@ const routeTitles: readonly (readonly [string, string])[] = [
   ['/admin/operations', 'Betrieb'],
   ['/admin/directory', 'Verzeichnis'],
   ['/finance', 'Meine Finanzen'],
+  ['/analytics/learning', 'Lernfortschritt'],
   ['/finance/analytics/learning', 'Lernfortschritt'],
+  ['/admin/finance/analytics/learning', 'Lernfortschritt'],
+  ['/client/finance/analytics/learning', 'Lernfortschritt'],
   ['/client/finance', 'Unternehmensfinanzen'],
   ['/admin/finance', 'Finanzverwaltung'],
   ['/admin/platform/files', 'Dateibibliothek'],
@@ -460,16 +515,25 @@ export function hubRoutes(
     (!rolesLoaded ||
       Boolean(
         roles?.some(
-          (r) => r === 'client' || r === 'lecturer' || r === 'senior_lecturer' || r === 'participant',
+          (r) =>
+            r === 'client' ||
+            r === 'lecturer' ||
+            r === 'senior_lecturer' ||
+            r === 'participant' ||
+            r === 'guest',
         ),
       ))
   const canViewContracts =
+    hasStaffOrAdmin ||
+    Boolean(roles?.some((r) => r === 'client' || r === 'lecturer' || r === 'senior_lecturer'))
+  const canViewFiles =
     hasStaffOrAdmin ||
     Boolean(roles?.some((r) => r === 'client' || r === 'lecturer' || r === 'senior_lecturer'))
   const has = (perm: string) => permissions.includes(perm)
   const allow = (to: string) => paths.has(to) && editionAllows(flags, to)
   const items: HubRouteEntry[] = []
 
+  const rolesSettledForHubs = flags.academy || hasStaffOrAdmin || rolesLoaded
   if (!flags.academy) {
     if (allow('/profile'))
       items.push({ to: '/profile', label: 'Mein Profil', group: 'Mein Konto', icon: 'i-lucide-user-round' })
@@ -480,7 +544,7 @@ export function hubRoutes(
         group: 'Mein Konto',
         icon: 'i-lucide-file-signature',
       })
-    if (allow('/files'))
+    if (allow('/files') && canViewFiles)
       items.push({ to: '/files', label: 'Meine Dateien', group: 'Mein Konto', icon: 'i-lucide-folder-open' })
     if (allow('/settings'))
       items.push({
@@ -489,14 +553,14 @@ export function hubRoutes(
         group: 'Mein Konto',
         icon: 'i-lucide-settings-2',
       })
-    if (allow('/chats/forum'))
+    if (rolesSettledForHubs && allow('/chats/forum'))
       items.push({
         to: '/chats/forum',
         label: 'Forum',
         group: 'Weitere Bereiche',
         icon: 'i-lucide-messages-square',
       })
-    if (allow('/announcements'))
+    if (rolesSettledForHubs && allow('/announcements'))
       items.push({
         to: '/announcements',
         label: 'Ankündigungen',
@@ -504,14 +568,14 @@ export function hubRoutes(
         icon: 'i-lucide-megaphone',
       })
   }
-  if (allow('/assistance'))
+  if (rolesSettledForHubs && allow('/assistance'))
     items.push({
       to: '/assistance',
       label: 'Hilfe & Support',
       group: 'Weitere Bereiche',
       icon: 'i-lucide-life-buoy',
     })
-  if (allow('/support'))
+  if (rolesSettledForHubs && allow('/support'))
     items.push({
       to: '/support',
       label: 'Meine Tickets',
@@ -573,10 +637,18 @@ export function hubRoutes(
         icon: 'i-lucide-file-json-2',
       })
   }
+  if (allow('/wiki') && !flags.academy && has('wiki.manage')) {
+    items.push({
+      to: '/wiki',
+      label: 'Wiki',
+      group: 'Weitere Bereiche',
+      icon: 'i-lucide-book-open-text',
+    })
+  }
   if (allow('/api') && (flags.academy ? academyAdmin : isAdminOrOwner || hasAdminAccess(permissions))) {
     items.push({ to: '/api', label: 'API', group: 'Verwaltung & Hubs', icon: 'i-lucide-code-2' })
   }
-  return items
+  return items.filter((item) => roleAllowsRoute(flags, permissions, roles, rolesLoaded, item.to))
 }
 
 const routeAliases: Readonly<Record<string, string>> = {

@@ -341,7 +341,7 @@ function confirmSelected() {
     <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
     <AsyncState v-if="!rows" :state="state" variant="cards" @retry="retry++" />
     <template v-else>
-      <p v-if="refreshing" role="status" class="text-xs text-muted-foreground">Wird aktualisiert …</p>
+      <p v-if="refreshing" role="status" class="text-xs text-muted">Wird aktualisiert …</p>
       <div v-if="activeRows.length" class="flex flex-wrap items-center gap-2">
         <UButton
           v-if="!allSelected"
@@ -355,7 +355,7 @@ function confirmSelected() {
           >Alle auswählen</UButton
         >
         <template v-if="selectedRows.length">
-          <span class="text-sm text-muted-foreground tabular-nums">{{ selectedRows.length }} ausgewählt</span>
+          <span class="text-sm text-muted tabular-nums">{{ selectedRows.length }} ausgewählt</span>
           <UButton
             v-if="selectedUnacknowledgedRows.length"
             type="button"

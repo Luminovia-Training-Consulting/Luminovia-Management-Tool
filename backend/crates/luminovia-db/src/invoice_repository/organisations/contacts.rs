@@ -4,10 +4,15 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DeletionContactChoicesInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Page {
+pub(crate) struct Page {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_plan_id: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_search: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_after_id: Option<String>,
 }
 

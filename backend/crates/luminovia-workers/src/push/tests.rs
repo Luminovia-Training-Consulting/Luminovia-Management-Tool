@@ -186,3 +186,61 @@ async fn expired_batches_suppressed_rows_and_mismatched_leases_do_not_send() {
         );
     }
 }
+
+#[tokio::test]
+async fn push_drain_caps_at_three_full_rounds_and_stops_on_partial_or_rpc_error() {
+    use super::runtime::{Counts, drain_rounds};
+
+    for (ready, expected) in [(0, 1), (19, 1), (20, 2), (39, 2), (60, 3), (120, 3)] {
+        let mut rounds = 0;
+        let mut remaining = ready;
+        drain_rounds(
+            || false,
+            async || {
+                rounds += 1;
+                let accepted = remaining.min(20);
+                remaining -= accepted;
+                Ok(Counts {
+                    accepted,
+                    ..Default::default()
+                })
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(rounds, expected, "ready={ready}");
+    }
+
+    let mut rounds = 0;
+    drain_rounds(
+        || false,
+        async || {
+            rounds += 1;
+            Ok(Counts {
+                accepted: 20,
+                rpc_errors: 1,
+                ..Default::default()
+            })
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(rounds, 1);
+
+    let stopped = std::cell::Cell::new(false);
+    let mut rounds = 0;
+    drain_rounds(
+        || stopped.get(),
+        async || {
+            stopped.set(true);
+            rounds += 1;
+            Ok(Counts {
+                accepted: 20,
+                ..Default::default()
+            })
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(rounds, 1);
+}

@@ -105,7 +105,7 @@ function resolveSelected() {
       >Alle offenen auswählen</UButton
     >
     <template v-if="selectedOpenIds.length">
-      <span class="text-sm text-muted-foreground tabular-nums">{{ selectedOpenIds.length }} ausgewählt</span>
+      <span class="text-sm text-muted tabular-nums">{{ selectedOpenIds.length }} ausgewählt</span>
       <UButton type="button" size="sm" class="rounded-full" :disabled="busy" @click="resolveSelected"
         >Auswahl als erledigt markieren ({{ selectedOpenIds.length }})</UButton
       >
@@ -144,7 +144,7 @@ function resolveSelected() {
       <UBadge :color="r.status === 'resolved' ? 'success' : 'warning'" variant="soft">
         {{ r.status === 'resolved' ? 'Erledigt' : 'Offen' }}
       </UBadge>
-      <p class="text-sm text-muted-foreground tabular-nums">
+      <p class="text-sm text-muted tabular-nums">
         {{ r.reporter_name || 'Mitglied' }} · {{ formatDateTimeDe(r.created_at) }}
       </p>
     </div>

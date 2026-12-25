@@ -1,6 +1,6 @@
 use super::{DENIED, PgConnection, Result, STALE};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Order, Query};
+use sea_query::{Expr, ExprTrait, Order, Query};
 
 type History = (i64, String, Option<String>, Option<String>);
 pub(super) async fn history(db: &mut PgConnection) -> Result<Vec<History>> {
@@ -64,7 +64,7 @@ pub(super) async fn withdraw(
             .values_panic([
                 uuid(key),
                 Expr::val(version),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(body),
                 Expr::Constant("withdraw".into()),
             ]),

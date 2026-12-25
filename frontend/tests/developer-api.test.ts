@@ -151,6 +151,35 @@ describe('developer-api helpers', () => {
       }),
     )
     await expect(loadOpenApiDocument('/api/openapi.json')).rejects.toBeInstanceOf(OpenApiLoadError)
+
+    fetchMock.mockResolvedValueOnce(
+      new Response('<!doctype html><div id="__nuxt"></div>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      }),
+    )
+    await expect(loadOpenApiDocument('/api/explorer.json')).rejects.toMatchObject({
+      name: 'OpenApiLoadError',
+      message: 'invalid_openapi_content_type',
+      status: 200,
+    })
+
+    fetchMock.mockResolvedValueOnce(
+      new Response('<!doctype html><div id="__nuxt"></div>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      }),
+    )
+    const htmlResult = await executeExplorerRequest({
+      backendUrl: 'https://portal.example.com/backend',
+      allowedOrigins: ['https://portal.example.com'],
+      doc: sampleDoc,
+      path: '/health',
+      method: 'get',
+    })
+    expect(htmlResult.ok).toBe(false)
+    expect(htmlResult.json).toBeUndefined()
+    expect(htmlResult.error).toBe('Unerwartete HTML-Antwort.')
   })
 
   it('executes requests safely against allowed backend URL and redacts sensitive headers', async () => {

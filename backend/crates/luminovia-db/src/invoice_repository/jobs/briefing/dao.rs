@@ -60,7 +60,7 @@ pub(super) async fn read(
     Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
 }
 pub(super) async fn lock_request(db: &mut PgConnection, request: &str) -> Result<()> {
-    let actor: Expr = Func::cust("auth.uid").into();
+    let actor: Expr = crate::invoice_repository::builder::auth_uid();
     let scope = Func::cust("concat")
         .arg(Expr::val("job-briefing-request:"))
         .arg(actor.cast_as("text"))
@@ -152,7 +152,7 @@ pub(super) async fn record_request(
             "saved_version",
         ])
         .values([
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             uuid(request),
             uuid(key),
             Expr::val(expected),

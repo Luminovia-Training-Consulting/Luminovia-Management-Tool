@@ -1,6 +1,6 @@
 //! Bound queries for authenticated draft import receipts.
 use crate::invoice_repository::builder::{statement, uuid, uuid_set};
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::PgConnection;
 
 pub(super) async fn receipt(
@@ -52,7 +52,7 @@ pub(super) async fn record(
                 "request_fingerprint",
             ])
             .values_panic([
-                Expr::from(Func::cust("auth.uid")),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(request),
                 uuid(first),
                 Expr::val(fingerprint.to_owned()),

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import JobBoardColumn from '~/components/organisms/JobBoardColumn.vue'
@@ -9,17 +9,23 @@ import JobBoardWorkspaceBulkBar from '~/components/organisms/JobBoardWorkspaceBu
 import JobBoardWorkspaceBulkDeleteModal from '~/components/organisms/JobBoardWorkspaceBulkDeleteModal.vue'
 import JobBoardWorkspaceFilters from '~/components/organisms/JobBoardWorkspaceFilters.vue'
 import { useJobBoardWorkspace } from '~/composables/jobs/useJobBoardWorkspace'
+import { usePortalAuth } from '~/composables/usePortalAuth'
 
 const JobMoveInspector = defineAsyncComponent(() => import('~/components/organisms/JobMoveInspector.vue'))
 const JobWithdrawals = defineAsyncComponent(() => import('~/components/organisms/JobWithdrawals.vue'))
 const JobAppeals = defineAsyncComponent(() => import('~/components/templates/JobAppeals.vue'))
 const JobBoardTarget = defineAsyncComponent(() => import('~/components/templates/JobBoardTarget.vue'))
+const JobCreateModal = defineAsyncComponent(() => import('~/components/templates/JobCreateModal.vue'))
 const JobDirectEditDialog = defineAsyncComponent(
   () => import('~/components/templates/JobDirectEditDialog.vue'),
 )
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
+
+const { permissions } = usePortalAuth()
+const canCreateJob = computed(() => permissions.value.includes('jobs.manage'))
+const createOpen = ref(false)
 
 const {
   targetKey,
@@ -104,6 +110,11 @@ const {
   executeBulkDeleteJobs,
   executeBulkAction,
 } = useJobBoardWorkspace()
+
+function onJobCreated() {
+  feedback.value = 'Auftrag erstellt.'
+  refreshBoard()
+}
 </script>
 <template>
   <JobAppeals v-if="appeals" />
@@ -114,9 +125,11 @@ const {
         v-model:query="query"
         v-model:bulk-mode="bulkMode"
         :show-actions="!status"
+        :can-create="canCreateJob"
         :busy="busy"
         :has-draft="!!draft"
         :loading="status === 'loading'"
+        @create="createOpen = true"
         @open-requests="openRequests"
         @export-csv="exportBoardCsv(false)"
         @reload="refreshBoard"
@@ -236,6 +249,7 @@ const {
       :busy="busy"
       :failed="decisionFailed"
       @decide="decide"
+      @reload="openRequests"
       @close="requests = undefined"
     />
     <JobMoveInspector
@@ -289,5 +303,6 @@ const {
       @close="bulkDeleteOpen = false"
       @confirm="executeBulkDeleteJobs"
     />
+    <JobCreateModal v-if="createOpen && canCreateJob" v-model:open="createOpen" @created="onJobCreated" />
   </div>
 </template>

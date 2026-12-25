@@ -40,7 +40,7 @@ watch(
   >
     <header class="space-y-1">
       <h3 class="font-display text-lg font-semibold tracking-tight wrap-anywhere">{{ course.title }}</h3>
-      <p class="text-muted-foreground tabular-nums">
+      <p class="text-muted tabular-nums">
         {{ course.lecturer_name }} · {{ courseTime(course.ends_at, null) }}
       </p>
     </header>
@@ -125,12 +125,12 @@ watch(
               <UIcon
                 name="i-lucide-star"
                 class="size-5 transition-colors"
-                :class="n <= activeStars ? 'text-warning' : 'text-muted-foreground/50'"
+                :class="n <= activeStars ? 'text-warning' : 'text-muted/50'"
                 aria-hidden="true"
               />
             </UButton>
           </div>
-          <span class="text-xs font-medium text-muted-foreground tabular-nums">
+          <span class="text-xs font-medium text-muted tabular-nums">
             {{ rating ? `${rating} / 5 Sterne` : 'Bitte wählen' }}
           </span>
         </div>
@@ -138,7 +138,7 @@ watch(
       <FieldLabel label="Kommentar">
         <div class="grid gap-1">
           <UTextarea v-model="comment" :disabled="disabled" maxlength="2000" :rows="3" class="w-full" />
-          <p class="text-right text-xs text-muted-foreground tabular-nums">{{ comment.length }} / 2000</p>
+          <p class="text-right text-xs text-muted tabular-nums">{{ comment.length }} / 2000</p>
         </div>
       </FieldLabel>
       <div class="flex flex-wrap gap-2 pt-1">

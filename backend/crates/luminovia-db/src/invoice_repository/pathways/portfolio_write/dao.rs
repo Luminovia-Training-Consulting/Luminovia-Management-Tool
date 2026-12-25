@@ -110,7 +110,7 @@ pub(super) async fn file_owned(db: &mut PgConnection, file: &str) -> Result<bool
         .column("id")
         .from(("private", "paths_files"))
         .and_where(Expr::col("id").eq(uuid(file)))
-        .and_where(Expr::col("owner_id").eq(sea_query::Func::cust("auth.uid")))
+        .and_where(Expr::col("owner_id").eq(crate::invoice_repository::builder::auth_uid()))
         .take();
     let (s, a) = statement(Query::select().expr(Expr::exists(sub)));
     Ok(sqlx::query_scalar_with(s, a).fetch_one(db).await?)
@@ -245,7 +245,7 @@ pub(super) async fn create(
         Query::insert()
             .into_table(("private", "path_port_entries"))
             .columns(["id", "owner_id"])
-            .values_panic([uuid(key), sea_query::Func::cust("auth.uid").into()]),
+            .values_panic([uuid(key), crate::invoice_repository::builder::auth_uid()]),
     );
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
@@ -296,8 +296,12 @@ pub(super) async fn share_allowed(db: &mut PgConnection, run: &str, teacher: &st
                 "t",
                 Expr::col(("l", "run")).equals(("t", "run")),
             )
-            .and_where(Expr::col(("l", "learner")).eq(sea_query::Func::cust("auth.uid")))
-            .and_where(Expr::col(("t", "teacher")).ne(sea_query::Func::cust("auth.uid")))
+            .and_where(
+                Expr::col(("l", "learner")).eq(crate::invoice_repository::builder::auth_uid()),
+            )
+            .and_where(
+                Expr::col(("t", "teacher")).ne(crate::invoice_repository::builder::auth_uid()),
+            )
             .and_where(Expr::col(("l", "run")).eq(uuid(run)))
             .and_where(Expr::col(("t", "teacher")).eq(uuid(teacher))),
     );

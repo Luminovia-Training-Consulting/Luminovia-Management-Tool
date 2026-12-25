@@ -1,7 +1,7 @@
 //! Single-row writes to reviewed transaction-scoped views. The caller
 //! supplies values in declared parameter order, never identifiers or casts.
 use super::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, InsertStatement, Query};
+use sea_query::{Expr, ExprTrait, InsertStatement, Query};
 use sqlx::{PgConnection, postgres::PgQueryResult};
 
 fn optional_uuid(key: Option<&str>) -> Expr {
@@ -10,7 +10,7 @@ fn optional_uuid(key: Option<&str>) -> Expr {
         .cast_as("uuid")
 }
 fn actor() -> Expr {
-    Expr::from(Func::cust("auth.uid"))
+    crate::invoice_repository::builder::auth_uid()
 }
 fn jsonb(value: &str) -> Expr {
     Expr::val(value.to_owned()).cast_as("text").cast_as("jsonb")

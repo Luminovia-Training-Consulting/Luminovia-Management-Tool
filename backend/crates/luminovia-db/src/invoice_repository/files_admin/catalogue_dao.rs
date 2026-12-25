@@ -169,7 +169,7 @@ pub(super) async fn retry(
         Query::select()
             .expr(text("current_version_id"))
             .from(("private", "filing_catalog"))
-            .and_where(Expr::col("owner_id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("owner_id").eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col("owner_id").eq(uuid(owner)))
             .and_where(Expr::col("client_id").eq(uuid(client)))
             .and_where(Expr::col("scope").eq(scope))

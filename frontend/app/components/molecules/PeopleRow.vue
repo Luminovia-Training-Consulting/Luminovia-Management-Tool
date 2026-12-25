@@ -65,10 +65,7 @@ const outcomes = {
       <h3 class="font-display font-semibold wrap-anywhere">
         {{ person.display_name || 'Ohne Anzeigenamen' }}
       </h3>
-      <div
-        v-if="person.account?.email"
-        class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
-      >
+      <div v-if="person.account?.email" class="flex flex-wrap items-center gap-1.5 text-xs text-muted">
         <span class="min-w-0 wrap-anywhere">{{ person.account.email }}</span>
         <UButton
           type="button"
@@ -76,13 +73,13 @@ const outcomes = {
           square
           color="neutral"
           variant="ghost"
-          class="min-h-9 size-9 rounded-full"
+          class="min-h-11 size-11 rounded-full lg:min-h-9 lg:size-9"
           :icon="copiedKey === 'email' ? 'i-lucide-check' : 'i-lucide-copy'"
           aria-label="E-Mail kopieren"
           @click="copy(person.account.email, 'email')"
         />
       </div>
-      <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+      <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted tabular-nums">
         <code>{{ copyIdValue }}</code>
         <UButton
           type="button"
@@ -90,7 +87,7 @@ const outcomes = {
           square
           color="neutral"
           variant="ghost"
-          class="min-h-9 size-9 rounded-full"
+          class="min-h-11 size-11 rounded-full lg:min-h-9 lg:size-9"
           :icon="copiedKey === 'id' ? 'i-lucide-check' : 'i-lucide-copy'"
           aria-label="ID kopieren"
           @click="copy(copyIdValue, 'id')"
@@ -121,7 +118,7 @@ const outcomes = {
       </div>
       <p
         v-if="person.account && person.account.last_sign_in_at !== undefined"
-        class="text-xs text-muted-foreground tabular-nums"
+        class="text-xs text-muted tabular-nums"
       >
         {{
           person.account.last_sign_in_at
@@ -129,10 +126,7 @@ const outcomes = {
             : 'Noch nicht angemeldet'
         }}
       </p>
-      <p
-        v-if="person.bio_de || person.bio_en"
-        class="line-clamp-3 text-sm text-muted-foreground wrap-anywhere"
-      >
+      <p v-if="person.bio_de || person.bio_en" class="line-clamp-3 text-sm text-muted wrap-anywhere">
         {{ person.bio_de?.trim() || person.bio_en }}
       </p>
       <div class="flex flex-wrap items-center gap-2 pt-1">
@@ -189,7 +183,7 @@ const outcomes = {
       </div>
       <dl v-else-if="person.readiness" class="grid gap-3 sm:grid-cols-3">
         <div>
-          <dt class="mb-1 text-xs text-muted-foreground">Einladung</dt>
+          <dt class="mb-1 text-xs text-muted">Einladung</dt>
           <dd class="text-sm">
             {{
               person.readiness.confirmed_after_invite === null
@@ -201,7 +195,7 @@ const outcomes = {
           </dd>
         </div>
         <div>
-          <dt class="mb-1 text-xs text-muted-foreground">Konto</dt>
+          <dt class="mb-1 text-xs text-muted">Konto</dt>
           <dd>
             <UBadge :color="person.readiness.setup ? 'success' : 'warning'" variant="subtle">{{
               person.readiness.setup ? 'Eingerichtet' : 'Einrichtung offen'
@@ -209,7 +203,7 @@ const outcomes = {
           </dd>
         </div>
         <div>
-          <dt class="mb-1 text-xs text-muted-foreground">Buchung</dt>
+          <dt class="mb-1 text-xs text-muted">Buchung</dt>
           <dd>
             <UBadge
               :color="person.readiness.booking === 'ready' ? 'success' : 'neutral'"

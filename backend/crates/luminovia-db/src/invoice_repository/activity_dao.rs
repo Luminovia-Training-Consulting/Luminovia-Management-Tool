@@ -7,7 +7,7 @@ use sea_query::{
 
 pub(super) fn business(table: &'static str, action: &'static str, key: Expr) -> SelectStatement {
     Query::select()
-        .expr(Func::cust("auth.uid"))
+        .expr(crate::invoice_repository::builder::auth_uid())
         .expr(Expr::Constant(format!("activity.{table}.{action}").into()))
         .expr(key)
         .expr(Expr::Constant(table.into()))
@@ -47,7 +47,7 @@ pub(super) fn state_write_for(
         "state_activity_event",
         &["actor_id", "action", "resource_id"],
         Query::select()
-            .expr(Func::cust("auth.uid"))
+            .expr(crate::invoice_repository::builder::auth_uid())
             .expr(Expr::Constant(action.into()))
             .expr(target)
             .from("changed")

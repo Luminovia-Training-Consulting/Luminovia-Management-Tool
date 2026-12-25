@@ -187,7 +187,7 @@ function confirm() {
               class="font-display font-semibold text-primary hover:underline"
               >{{ item.title }}</RouterLink
             >
-            <p class="text-sm text-muted-foreground tabular-nums">
+            <p class="text-sm text-muted tabular-nums">
               {{ item.display_name }} · {{ formatDateTimeDe(item.created_at) }}
             </p>
           </div>
@@ -204,7 +204,7 @@ function confirm() {
           </p>
           <p><span class="font-semibold">Einspruch ·</span> {{ item.reason }}</p>
         </div>
-        <p v-if="item.decision !== null && item.decision_reason" class="text-sm text-muted-foreground">
+        <p v-if="item.decision !== null && item.decision_reason" class="text-sm text-muted">
           {{ item.decision_reason }}
         </p>
         <UButton

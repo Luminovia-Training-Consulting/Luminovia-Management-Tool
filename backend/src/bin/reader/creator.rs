@@ -309,7 +309,7 @@ fn both_draft_paths_keep_null_actions_and_restrict_offers() {
         .split_once(';')
         .unwrap()
         .0;
-    assert!(write.contains(r#""owner_id" = auth.uid()"#));
+    assert!(write.contains(r#""owner_id" = (SELECT auth.uid())"#));
     assert!(write.contains(r#""next_action" IS DISTINCT FROM 'offer'"#));
     assert!(write.contains(r#"SELECT "internal" FROM "private"."creator_actor""#));
 }

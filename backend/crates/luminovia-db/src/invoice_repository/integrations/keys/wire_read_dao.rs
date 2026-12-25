@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, text};
-use sea_query::{Expr, ExprTrait, Func, Order, Query};
+use sea_query::{Expr, ExprTrait, Order, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 
 pub(super) async fn list(db: &mut PgConnection) -> Result<Vec<PgRow>, sqlx::Error> {
@@ -78,7 +78,7 @@ pub(super) async fn rotate(
             .table(("private", "integration_manage_rotate"))
             .value("label", label.to_owned())
             .value("secret_hash", digest)
-            .value("issued_by", Func::cust("auth.uid"))
+            .value("issued_by", crate::invoice_repository::builder::auth_uid())
             .value(
                 "expires_at",
                 Expr::val(expiry.to_owned())
@@ -119,7 +119,7 @@ pub(super) async fn create(
                 crate::invoice_repository::builder::uuid(company),
                 Expr::val(label.to_owned()),
                 Expr::val(digest),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(expiry.to_owned())
                     .cast_as("text")
                     .cast_as("timestamptz"),

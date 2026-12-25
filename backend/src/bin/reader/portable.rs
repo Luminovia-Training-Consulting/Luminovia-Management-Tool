@@ -565,9 +565,9 @@ mod tests {
         let files = course_files().to_string(PostgresQueryBuilder);
         for term in [
             "course_json_import_receipts",
-            r#""receipt"."actor_id" = auth.uid()"#,
+            r#""receipt"."actor_id" = (SELECT auth.uid())"#,
             r#""receipt"."course_run_id" = "r"."run_id""#,
-            r#""r"."created_by" = auth.uid()"#,
+            r#""r"."created_by" = (SELECT auth.uid())"#,
             r#""r"."ownership_kind" = 'staff'"#,
             r#""f"."scope" = 'personal'"#,
             r#""f"."version_id" ELSE"#,
@@ -586,9 +586,9 @@ mod tests {
                 r#""d"."kind" = 'material'"#,
                 r#""d"."deleted_at" IS NULL"#,
                 r#""v"."status" = 'clean'"#,
-                r#""v"."uploaded_by" = auth.uid()"#,
-                r#""d"."owner_id" = auth.uid()"#,
-                r#""d"."uploaded_by" = auth.uid()"#,
+                r#""v"."uploaded_by" = (SELECT auth.uid())"#,
+                r#""d"."owner_id" = (SELECT auth.uid())"#,
+                r#""d"."uploaded_by" = (SELECT auth.uid())"#,
                 r#""d"."current_version_id" = "v"."id""#,
                 r#""d"."room_id" IS NULL"#,
                 r#""d"."message_only""#,
@@ -598,9 +598,9 @@ mod tests {
             }
         }
         for term in [
-            r#""d"."owner_id" = auth.uid()"#,
-            r#""d"."uploaded_by" = auth.uid()"#,
-            r#""uploaded_by" = auth.uid()"#,
+            r#""d"."owner_id" = (SELECT auth.uid())"#,
+            r#""d"."uploaded_by" = (SELECT auth.uid())"#,
+            r#""uploaded_by" = (SELECT auth.uid())"#,
             r#""d"."scope" = 'personal'"#,
             r#""v"."id" = "document_versions"."id""#,
             r#""d"."current_version_id" = "v"."id""#,

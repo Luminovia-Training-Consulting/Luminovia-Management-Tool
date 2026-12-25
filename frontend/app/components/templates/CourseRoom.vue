@@ -6,6 +6,8 @@ import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import type { Installation } from '~/lib/installation'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const CourseAssignments = defineAsyncComponent(() => import('./CourseAssignments.vue'))
+const CourseExamsSection = defineAsyncComponent(() => import('./CourseExamsSection.vue'))
+const CourseEnrolments = defineAsyncComponent(() => import('./CourseEnrolments.vue'))
 const CourseLtiTools = defineAsyncComponent(() => import('./CourseLtiTools.vue'))
 const CourseSubmissions = defineAsyncComponent(() => import('./CourseSubmissions.vue'))
 const CourseRoomTeaching = defineAsyncComponent(() => import('./CourseRoomTeaching.vue'))
@@ -30,7 +32,7 @@ const props = defineProps<{
   zone: string | null
   standalone?: boolean
   installation?: Installation
-  section?: 'teaching' | 'materials' | 'assignments' | 'submissions' | 'lti'
+  section?: 'teaching' | 'materials' | 'assignments' | 'submissions' | 'exams' | 'enrolments' | 'lti'
 }>()
 const route = useRoute()
 const hasAssignmentLink = computed(() => Boolean(route.query.assignment))
@@ -256,6 +258,56 @@ async function download(id: string) {
         :room="workspace"
         :zone="zone ?? workspace.zone ?? null"
         :disabled="busy || locked"
+      />
+    </template>
+    <template v-else-if="section === 'exams'">
+      <UAlert
+        v-if="!workspace.lms"
+        color="info"
+        variant="subtle"
+        description="Das LMS ist für diesen Kurs deaktiviert. Prüfungen sind nicht verfügbar."
+      />
+      <UAlert
+        v-else-if="
+          !(
+            workspace.access.staff ||
+            workspace.access.learner ||
+            workspace.access.client ||
+            workspace.exams?.can_edit
+          )
+        "
+        color="warning"
+        variant="subtle"
+        description="Kein Zugriff auf die Kursprüfungen."
+      />
+      <CourseExamsSection
+        v-else-if="ctx"
+        :ctx="ctx"
+        :room="workspace"
+        :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
+        :disabled="busy || locked"
+        @reload="refresh"
+      />
+    </template>
+    <template v-else-if="section === 'enrolments'">
+      <UAlert
+        v-if="!workspace.lms"
+        color="info"
+        variant="subtle"
+        description="Das LMS ist für diesen Kurs deaktiviert. Teilnehmenden-Verwaltung ist nicht verfügbar."
+      />
+      <CourseEnrolments
+        v-else-if="ctx && (workspace.access.manager || workspace.access.client)"
+        :ctx="ctx"
+        :room="workspace"
+        :disabled="busy || locked"
+        @reload="refresh"
+      />
+      <UAlert
+        v-else
+        color="warning"
+        variant="subtle"
+        description="Kein Zugriff auf die Verwaltung der Kursanmeldungen."
       />
     </template>
     <CourseRoomTeaching

@@ -30,10 +30,12 @@ const currencyItems = computed(() => [
     <h2 class="font-semibold">Verlinkte Rechnung</h2>
     <UButton color="primary" variant="link" @click="emit('showAll')">Alle Rechnungen</UButton>
   </div>
-  <form
+  <UForm
     v-else
+    :state="{ search, status, currency }"
+    :loading-auto="false"
     class="grid gap-2 border-b p-4 sm:grid-cols-2 xl:grid-cols-[1fr_auto_auto_auto]"
-    @submit.prevent="emit('filter')"
+    @submit="emit('filter')"
   >
     <SearchField
       v-model="search"
@@ -65,5 +67,5 @@ const currencyItems = computed(() => [
       :disabled="loading"
       >Filtern</UButton
     >
-  </form>
+  </UForm>
 </template>

@@ -209,10 +209,7 @@ async function save(key: 'name' | 'appearance' | 'email') {
           @click="copyEmail"
         />
       </div>
-      <p
-        v-if="props.factorCount !== undefined || ctx.session.user.factors"
-        class="text-sm text-muted-foreground"
-      >
+      <p v-if="props.factorCount !== undefined || ctx.session.user.factors" class="text-sm text-muted">
         {{
           props.factorCount !== undefined
             ? props.factorCount > 0

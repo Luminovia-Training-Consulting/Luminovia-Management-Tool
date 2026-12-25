@@ -175,11 +175,11 @@ watch(normalizedTopic, async () => {
 <template>
   <component
     :is="embedded ? 'div' : 'main'"
-    :class="embedded ? 'grid gap-5' : 'min-h-dvh bg-background p-4 text-foreground sm:p-8'"
+    :class="embedded ? 'grid gap-5' : 'min-h-dvh bg-default p-4 text-default sm:p-8'"
   >
     <a
       :href="'#' + articleId"
-      class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:ring-2 focus:ring-ring focus:outline-none"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-default focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-default focus:shadow-md focus:ring-2 focus:ring-ring focus:outline-none"
     >
       {{ word('Direkt zum Artikel springen', 'Skip to article') }}
     </a>

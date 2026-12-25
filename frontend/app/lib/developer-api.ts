@@ -217,6 +217,10 @@ export async function loadOpenApiDocument(url: string, signal?: AbortSignal): Pr
     },
     { signal },
   )
+  const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
+  if (contentType.includes('text/html')) {
+    throw new OpenApiLoadError('invalid_openapi_content_type', response.status)
+  }
   let payload: unknown
   try {
     payload = await response.json()
@@ -534,8 +538,19 @@ export async function executeExplorerRequest(
     })
     const text = await response.text()
     const durationMs = Math.round(performance.now() - startedAt)
-    let json: unknown
     const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
+    if (contentType.includes('text/html')) {
+      return {
+        ok: false,
+        status: response.status,
+        statusText: response.statusText,
+        headers: sanitizeResponseHeaders(response.headers),
+        text,
+        durationMs,
+        error: 'Unerwartete HTML-Antwort.',
+      }
+    }
+    let json: unknown
     if (
       text.trim() &&
       (contentType.includes('json') || text.trim().startsWith('{') || text.trim().startsWith('['))

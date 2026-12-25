@@ -38,7 +38,7 @@ pub(super) async fn create(
             .values_panic([
                 uuid(class),
                 uuid(organisation),
-                sea_query::Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(request),
                 Expr::val(comment.to_owned()),
             ])

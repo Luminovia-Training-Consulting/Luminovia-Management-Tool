@@ -17,7 +17,6 @@ pub(super) async fn resolve_case(
     );
     Ok(sqlx::query_as_with(sql, args).fetch_optional(db).await?)
 }
-use sea_query::Func;
 use sqlx::postgres::PgRow;
 #[derive(Clone, Copy)]
 pub(super) enum Approval {
@@ -41,7 +40,10 @@ impl Approval {
             Self::Exception => {
                 q.expr(text("request_id"))
                     .expr(text("amount"))
-                    .expr_as(Expr::col("approved_by").eq(Func::cust("auth.uid")), "mine")
+                    .expr_as(
+                        Expr::col("approved_by").eq(crate::invoice_repository::builder::auth_uid()),
+                        "mine",
+                    )
                     .column("approval_note")
                     .and_where(Expr::col("claim_id").eq(uuid(key)))
                     .and_where(Expr::col("revoked_at").is_null());
@@ -50,7 +52,9 @@ impl Approval {
                 q.expr(text("claim_id"))
                     .expr(text("gross_amount"))
                     .columns(["kind", "note"])
-                    .and_where(Expr::col("approved_by").eq(Func::cust("auth.uid")))
+                    .and_where(
+                        Expr::col("approved_by").eq(crate::invoice_repository::builder::auth_uid()),
+                    )
                     .and_where(Expr::col("client_id").eq(uuid(key)));
             }
         }
@@ -65,7 +69,10 @@ impl Approval {
         let (s, a) = statement(
             q.expr(text("claim_id"))
                 .expr_as(Expr::col("revoked_at").is_not_null(), "done")
-                .expr_as(Expr::col("revoked_by").eq(Func::cust("auth.uid")), "mine")
+                .expr_as(
+                    Expr::col("revoked_by").eq(crate::invoice_repository::builder::auth_uid()),
+                    "mine",
+                )
                 .column("revocation_note")
                 .from(("private", self.table()))
                 .and_where(Expr::col("id").eq(uuid(id)))
@@ -87,7 +94,7 @@ impl Approval {
                     "revoked_at",
                     Expr::val(at).cast_as("text").cast_as("timestamptz"),
                 )
-                .value("revoked_by", Func::cust("auth.uid"))
+                .value("revoked_by", crate::invoice_repository::builder::auth_uid())
                 .value("revocation_note", note.to_owned())
                 .and_where(Expr::col("id").eq(uuid(id)))
                 .and_where(Expr::col("revoked_at").is_null()),
@@ -131,7 +138,7 @@ impl Terms<'_> {
                     cast(self.amount, "numeric"),
                     Expr::val(self.currency),
                     cast(self.due, "date"),
-                    Func::cust("auth.uid").into(),
+                    crate::invoice_repository::builder::auth_uid(),
                     Expr::val(self.note),
                 ])
                 .returning(Query::returning().expr(text("id"))),
@@ -176,7 +183,7 @@ impl Terms<'_> {
                     cast(self.due, "date"),
                     cast(self.basis, "jsonb"),
                     Expr::val(self.note),
-                    Func::cust("auth.uid").into(),
+                    crate::invoice_repository::builder::auth_uid(),
                     uuid(client),
                 ])
                 .returning(Query::returning().expr(text("id"))),

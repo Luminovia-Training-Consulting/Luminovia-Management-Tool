@@ -42,7 +42,7 @@ const emit = defineEmits<{
   >
     <div class="space-y-1">
       <slot name="heading" />
-      <p class="text-xs text-muted-foreground">
+      <p class="text-xs text-muted">
         Markiere, ob die Lehrkraft bereits Zugang zur Firmenplattform bzw. zu benötigten Konten (z. B. MS
         Teams, Kundenportal) hat, oder hinterlege den Kurslink.
       </p>

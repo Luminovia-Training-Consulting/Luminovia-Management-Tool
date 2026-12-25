@@ -21,6 +21,7 @@ const CourseDirectoryInspector = defineAsyncComponent(
   () => import('~/components/templates/CourseDirectoryInspector.vue'),
 )
 import { mayPlan } from '~/lib/course-planning'
+import { hasAdminAccess } from '~/lib/navigation'
 import { sessionRequest } from '~/lib/order-request'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -34,15 +35,30 @@ const router = useRouter()
 const { capabilities, state: installationState, refresh: refreshInstallation } = useInstallation()
 const { roles, loaded: rolesLoaded } = useSessionRoles(() => !mayPlan(permissions.value))
 const isCompany = computed(() => roles.value.includes('client'))
-const directory = computed<'pending' | 'learning' | 'courses'>(() => {
+const isGuestOnly = computed(
+  () =>
+    rolesLoaded.value &&
+    !hasAdminAccess(permissions.value) &&
+    roles.value.includes('guest') &&
+    !roles.value.some((role) =>
+      ['admin', 'owner', 'management', 'client', 'lecturer', 'senior_lecturer', 'participant'].includes(role),
+    ),
+)
+const isParticipantOnly = computed(
+  () =>
+    rolesLoaded.value &&
+    !hasAdminAccess(permissions.value) &&
+    roles.value.includes('participant') &&
+    roles.value.every((role) => role === 'participant' || role === 'guest'),
+)
+const directory = computed<'pending' | 'learning' | 'courses' | 'denied'>(() => {
   if (!capabilities.value || !session.value) return 'pending'
   if (capabilities.value.academy) return 'learning'
-  if (permissions.value.includes('courses.manage') || !capabilities.value.lms) return 'courses'
+  if (permissions.value.includes('courses.manage')) return 'courses'
   if (!rolesLoaded.value) return 'pending'
-  return roles.value.includes('participant') &&
-    roles.value.every((role) => role === 'participant' || role === 'guest')
-    ? 'learning'
-    : 'courses'
+  if (isGuestOnly.value) return 'denied'
+  if (isParticipantOnly.value) return capabilities.value.lms ? 'learning' : 'denied'
+  return 'courses'
 })
 const actor = computed(() =>
   authenticated.value && directory.value === 'courses' ? session.value?.user.id : undefined,
@@ -98,10 +114,15 @@ const canRemoveCourse = computed(() => Boolean(actor.value && (canPlan.value || 
 watch([actor, selected, canPlan], () => {
   planning.value = undefined
 })
+const dismissedId = ref('')
+watch(selected, (id) => {
+  if (id !== dismissedId.value) dismissedId.value = ''
+})
 const inspectorOpen = computed({
-  get: () => !!selected.value && !planning.value,
+  get: () => !!selected.value && selected.value !== dismissedId.value && !planning.value,
   set(open) {
     if (!open) {
+      dismissedId.value = selected.value
       const query = { ...route.query }
       delete query.run
       delete query.section
@@ -111,6 +132,7 @@ const inspectorOpen = computed({
   },
 })
 function select(id: string) {
+  dismissedId.value = ''
   void router.replace({ query: { ...route.query, run: id, view: 'course', section: undefined } })
 }
 
@@ -236,7 +258,7 @@ function saved(ids: string[]) {
 <template>
   <AsyncState
     v-if="directory !== 'courses'"
-    :state="installationState === 'ready' ? 'loading' : installationState"
+    :state="installationState !== 'ready' ? installationState : directory === 'denied' ? 'denied' : 'loading'"
     @retry="refreshInstallation"
   />
   <div v-else class="flex items-start gap-6">
@@ -287,7 +309,7 @@ function saved(ids: string[]) {
           color="primary"
           variant="solid"
           icon="i-lucide-plus"
-          class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+          class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
           @click="planning = { mode: 'single' }"
         >
           Durchführung planen
@@ -319,7 +341,7 @@ function saved(ids: string[]) {
           v-model:open="moreOpen"
           label="Weitere Aktionen"
           class="w-full"
-          trigger-class="text-xs font-medium text-muted-foreground hover:text-foreground"
+          trigger-class="text-xs font-medium text-muted hover:text-default"
           content-class="flex flex-wrap gap-3 pt-2"
         >
           <template v-if="canPlan">

@@ -14,7 +14,7 @@ import {
 } from '~/lib/support'
 import { acceptedFiles, uploadDocument } from '~/lib/document-upload'
 import { formatBytesDe } from '~/lib/format-cache'
-import { invalidateDomainQueries } from '~/lib/query-client'
+import { invalidateDomainQueries, registerPortalCacheClearHook } from '~/lib/query-client'
 import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import { portalCardClass } from '~/lib/tones'
 import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
@@ -51,6 +51,20 @@ function isEmptyDraft(value: Draft): boolean {
   )
 }
 
+function clearAllStoredDrafts() {
+  if (typeof window === 'undefined') return
+  try {
+    const keysToRemove: string[] = []
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const key = window.sessionStorage.key(i)
+      if (key && key.startsWith(DRAFT_KEY_PREFIX)) keysToRemove.push(key)
+    }
+    for (const key of keysToRemove) window.sessionStorage.removeItem(key)
+  } catch {
+    /* Storage may be unavailable in restricted contexts. */
+  }
+}
+
 const props = defineProps<{ ctx: Desk }>()
 const emit = defineEmits<{ created: [id: string] }>()
 const config = useRuntimeConfig().public
@@ -63,7 +77,20 @@ const attachKeys = new Map<string, string>()
 const error = ref('')
 const busy = ref(false)
 const ctrl = new AbortController()
-onScopeDispose(() => ctrl.abort())
+const unregisterClear = registerPortalCacheClearHook(() => {
+  clearAllStoredDrafts()
+  restoring = true
+  draft.value = emptyDraft()
+  queue.value = []
+  recoveredDraft.value = false
+  error.value = ''
+  createdId.value = ''
+  restoring = false
+})
+onScopeDispose(() => {
+  ctrl.abort()
+  unregisterClear()
+})
 
 const storageKey = computed(() => `${DRAFT_KEY_PREFIX}${props.ctx.session.user.id}`)
 const totalQueueBytes = computed(() => queue.value.reduce((sum, item) => sum + item.file.size, 0))
@@ -80,7 +107,7 @@ let restoring = false
 function readStoredDraft(key: string): Draft | null {
   if (typeof window === 'undefined') return null
   try {
-    const raw = window.localStorage.getItem(key)
+    const raw = window.sessionStorage.getItem(key)
     if (!raw) return null
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return null
@@ -113,7 +140,7 @@ function readStoredDraft(key: string): Draft | null {
 function clearStoredDraft(key: string) {
   if (typeof window === 'undefined') return
   try {
-    window.localStorage.removeItem(key)
+    window.sessionStorage.removeItem(key)
   } catch {
     /* Storage may be unavailable in restricted contexts. */
   }
@@ -145,8 +172,8 @@ watch(
   (value) => {
     if (restoring || createdId.value || typeof window === 'undefined') return
     try {
-      if (isEmptyDraft(value)) window.localStorage.removeItem(storageKey.value)
-      else window.localStorage.setItem(storageKey.value, JSON.stringify(value))
+      if (isEmptyDraft(value)) window.sessionStorage.removeItem(storageKey.value)
+      else window.sessionStorage.setItem(storageKey.value, JSON.stringify(value))
     } catch {
       /* Storage may be unavailable or full in restricted contexts. */
     }
@@ -278,7 +305,7 @@ async function submit() {
       <label class="grid gap-1 text-sm font-medium">
         <span class="flex flex-wrap items-center justify-between gap-2">
           <span>Beschreibung</span>
-          <span class="text-xs font-normal text-muted-foreground tabular-nums">
+          <span class="text-xs font-normal text-muted tabular-nums">
             {{ draft.description.length }} / 12000
           </span>
         </span>
@@ -295,7 +322,7 @@ async function submit() {
       <div class="grid gap-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-sm font-medium">Anhänge (optional)</span>
-          <span v-if="queue.length" class="text-xs text-muted-foreground tabular-nums">
+          <span v-if="queue.length" class="text-xs text-muted tabular-nums">
             {{ queue.length }} Datei{{ queue.length === 1 ? '' : 'en' }} ·
             {{ formatBytesDe(totalQueueBytes) }}
           </span>
@@ -315,14 +342,12 @@ async function submit() {
           >
             <div class="flex min-w-0 flex-1 items-baseline gap-2">
               <span class="min-w-0 truncate wrap-anywhere">{{ item.file.name }}</span>
-              <span class="shrink-0 text-xs text-muted-foreground tabular-nums">{{
+              <span class="shrink-0 text-xs text-muted tabular-nums">{{
                 formatBytesDe(item.file.size)
               }}</span>
             </div>
             <div class="flex items-center gap-2">
-              <span v-if="item.status === 'uploading'" class="text-xs text-muted-foreground"
-                >Wird hochgeladen …</span
-              >
+              <span v-if="item.status === 'uploading'" class="text-xs text-muted">Wird hochgeladen …</span>
               <span v-else-if="item.status === 'done'" class="text-xs text-success">Angehängt</span>
               <span v-else-if="item.status === 'error'" class="text-xs text-danger">Fehlgeschlagen</span>
               <UButton
@@ -339,7 +364,7 @@ async function submit() {
             </div>
           </li>
         </ul>
-        <p class="text-sm text-muted-foreground">
+        <p class="text-sm text-muted">
           Keine Passwörter oder Zugangsschlüssel eintragen. Ausgewählte Dateien werden nach der Erstellung
           unter deinen persönlichen Materialien gespeichert und direkt angehängt.
         </p>
@@ -363,7 +388,7 @@ async function submit() {
           color="primary"
           variant="solid"
           icon="i-lucide-send"
-          class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+          class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
           :disabled="busy || (!createdId && (!draft.title.trim() || !draft.description.trim()))"
           >{{ createdId ? 'Anhänge erneut hochladen' : 'Ticket erstellen' }}</UButton
         >

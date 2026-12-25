@@ -174,14 +174,14 @@ export type ProblemDetails = {
 
   detail: string
 
-  instance: string | null
-  error: string | null
-  code: string | null
-  message: string | null
-  details: string | null
-  hint: string | null
-  request_id: number | null
-  document_id: string | null
+  instance?: string
+  error?: string
+  code?: string
+  message?: string
+  details?: string
+  hint?: string
+  request_id?: number
+  document_id?: string
 }
 
 export type WebsiteEnquiryReceiptBody = { received: boolean; receipt: string }

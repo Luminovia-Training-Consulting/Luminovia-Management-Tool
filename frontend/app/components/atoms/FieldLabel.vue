@@ -16,6 +16,6 @@ const hasCustomGap = computed(() => /(?:^|\s)gap-/.test(cn(props.class)))
   >
     <span>{{ label }}</span>
     <slot />
-    <span v-if="hint" class="text-xs font-normal text-muted-foreground">{{ hint }}</span>
+    <span v-if="hint" class="text-xs font-normal text-muted">{{ hint }}</span>
   </label>
 </template>

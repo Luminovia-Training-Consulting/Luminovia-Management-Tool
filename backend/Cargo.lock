@@ -1520,6 +1520,7 @@ dependencies = [
  "luminovia-db",
  "luminovia-domain",
  "luminovia-pdf",
+ "moka",
  "reqwest",
  "rustix",
  "sea-query",

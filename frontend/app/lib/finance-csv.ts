@@ -98,10 +98,150 @@ export interface DatevMeta {
   periodStart?: string
   periodEnd?: string
   description?: string
+  currency?: string
 }
 
+/**
+ * Standard SKR03 accounts used across Luminovia DATEV exports:
+ * - 10000: Debitor (Sammel-/Personenkonto)
+ * - 70000: Kreditor (Sammel-/Personenkonto)
+ * - 1200: Bank
+ * - 8400: Erlöse 19% USt (never used for payouts/refunds)
+ * - 8736: Erlösschmälerungen 19% USt (customer credit notes)
+ * - 3100: Fremdleistungen (incoming lecturer/subcontractor invoices)
+ * - 4660 / 4664 / 4666: Reisekosten (Fahrt / Verpflegung / Übernachtung)
+ * - 4980 / 4900: Betriebsbedarf / sonstige betriebliche Aufwendungen
+ */
+const DATEV_EXTF_COLUMNS: readonly string[] = [
+  'Umsatz (ohne Soll/Haben-Kz)',
+  'Soll/Haben-Kennzeichen',
+  'WKZ Umsatz',
+  'Kurs',
+  'Basis-Umsatz',
+  'WKZ Basis-Umsatz',
+  'Konto',
+  'Gegenkonto (ohne BU-Schlüssel)',
+  'BU-Schlüssel',
+  'Belegdatum',
+  'Belegfeld 1',
+  'Belegfeld 2',
+  'Skonto',
+  'Buchungstext',
+  'Postensperre',
+  'Diverse Adressnummer',
+  'Geschäftspartnerbank',
+  'Sachverhalt',
+  'Zinssperre',
+  'Beleglink',
+  'Beleginfo - Art 1',
+  'Beleginfo - Inhalt 1',
+  'Beleginfo - Art 2',
+  'Beleginfo - Inhalt 2',
+  'Beleginfo - Art 3',
+  'Beleginfo - Inhalt 3',
+  'Beleginfo - Art 4',
+  'Beleginfo - Inhalt 4',
+  'Beleginfo - Art 5',
+  'Beleginfo - Inhalt 5',
+  'Beleginfo - Art 6',
+  'Beleginfo - Inhalt 6',
+  'Beleginfo - Art 7',
+  'Beleginfo - Inhalt 7',
+  'Beleginfo - Art 8',
+  'Beleginfo - Inhalt 8',
+  'KOST1 - Kostenstelle',
+  'KOST2 - Kostenstelle',
+  'Kost-Menge',
+  'EU-Land u. UStID (Bestimmung)',
+  'EU-Steuersatz (Bestimmung)',
+  'Abw. Versteuerungsart',
+  'Sachverhalt L+L',
+  'Funktionsergänzung L+L',
+  'BU 49 Hauptfunktionstyp',
+  'BU 49 Hauptfunktionsnummer',
+  'BU 49 Funktionsergänzung',
+  'Zusatzinformation - Art 1',
+  'Zusatzinformation- Inhalt 1',
+  'Zusatzinformation - Art 2',
+  'Zusatzinformation- Inhalt 2',
+  'Zusatzinformation - Art 3',
+  'Zusatzinformation- Inhalt 3',
+  'Zusatzinformation - Art 4',
+  'Zusatzinformation- Inhalt 4',
+  'Zusatzinformation - Art 5',
+  'Zusatzinformation- Inhalt 5',
+  'Zusatzinformation - Art 6',
+  'Zusatzinformation- Inhalt 6',
+  'Zusatzinformation - Art 7',
+  'Zusatzinformation- Inhalt 7',
+  'Zusatzinformation - Art 8',
+  'Zusatzinformation- Inhalt 8',
+  'Zusatzinformation - Art 9',
+  'Zusatzinformation- Inhalt 9',
+  'Zusatzinformation - Art 10',
+  'Zusatzinformation- Inhalt 10',
+  'Zusatzinformation - Art 11',
+  'Zusatzinformation- Inhalt 11',
+  'Zusatzinformation - Art 12',
+  'Zusatzinformation- Inhalt 12',
+  'Zusatzinformation - Art 13',
+  'Zusatzinformation- Inhalt 13',
+  'Zusatzinformation - Art 14',
+  'Zusatzinformation- Inhalt 14',
+  'Zusatzinformation - Art 15',
+  'Zusatzinformation- Inhalt 15',
+  'Zusatzinformation - Art 16',
+  'Zusatzinformation- Inhalt 16',
+  'Zusatzinformation - Art 17',
+  'Zusatzinformation- Inhalt 17',
+  'Zusatzinformation - Art 18',
+  'Zusatzinformation- Inhalt 18',
+  'Zusatzinformation - Art 19',
+  'Zusatzinformation- Inhalt 19',
+  'Zusatzinformation - Art 20',
+  'Zusatzinformation- Inhalt 20',
+  'Stück',
+  'Gewicht',
+  'Zahlweise',
+  'Forderungsart',
+  'Veranlagungsjahr',
+  'Zugeordnete Fälligkeit',
+  'Skontotyp',
+  'Auftragsnummer',
+  'Buchungstyp',
+  'USt-Schlüssel (Anzahlungen)',
+  'EU-Land (Anzahlungen)',
+  'Sachverhalt L+L (Anzahlungen)',
+  'EU-Steuersatz (Anzahlungen)',
+  'Erlöskonto (Anzahlungen)',
+  'Herkunft-Kz',
+  'Buchungs GUID',
+  'KOST-Datum',
+  'SEPA-Mandatsreferenz',
+  'Skontosperre',
+  'Gesellschaftername',
+  'Beteiligtennummer',
+  'Identifikationsnummer',
+  'Zeichnernummer',
+  'Postensperre bis',
+  'Bezeichnung SoBil-Sachverhalt',
+  'Kennzeichen SoBil-Buchung',
+  'Festschreibung',
+  'Leistungsdatum',
+  'Datum Zuord. Steuerperiode',
+  'Fälligkeit',
+  'Generalumkehr (GU)',
+  'Steuersatz',
+  'Land',
+  'Abrechnungsreferenz',
+  'BVV-Position',
+  'EU-Land u. UStID (Ursprung)',
+  'EU-Steuersatz (Ursprung)',
+  'Abw. Skontokonto',
+]
+
 function datevAmount(value: string | number): string {
-  const num = typeof value === 'number' ? value : Number(String(value).replace(',', '.'))
+  const num = typeof value === 'number' ? value : Number(String(value).trim().replace(',', '.'))
   if (!Number.isFinite(num)) return '0,00'
   return Math.abs(num).toFixed(2).replace('.', ',')
 }
@@ -123,14 +263,45 @@ function datevCell(value: string | number | undefined): string {
   return safe
 }
 
-/** Build a DATEV Buchungsstapel EXTF CSV (UTF-8 BOM, `;` delimiter, German decimal comma). */
+function resolveBatchCurrency(rows: readonly DatevEntry[], explicit?: string): string {
+  const trimmed = explicit?.trim().toUpperCase()
+  if (trimmed) return trimmed
+  const unique = new Set<string>()
+  for (const row of rows) {
+    const code = row.currency?.trim().toUpperCase()
+    if (code) unique.add(code)
+  }
+  return unique.size === 1 ? [...unique][0]! : ''
+}
+
+function resolvePeriodBounds(rows: readonly DatevEntry[], meta: DatevMeta, fallbackYear: number) {
+  const rowDates = rows
+    .map((row) => datevCompactDate(row.documentDate))
+    .filter(Boolean)
+    .sort()
+  const earliestRow = rowDates[0]
+  const latestRow = rowDates.at(-1)
+  let pStart = datevCompactDate(meta.periodStart) || earliestRow || `${fallbackYear}0101`
+  let pEnd = datevCompactDate(meta.periodEnd) || latestRow || `${pStart.slice(0, 4)}1231`
+  if (pEnd < pStart) {
+    const tmp = pStart
+    pStart = pEnd
+    pEnd = tmp
+  }
+  let fyStart = datevCompactDate(meta.fiscalYearStart) || `${pStart.slice(0, 4)}0101`
+  if (!meta.fiscalYearStart && fyStart > pStart) {
+    fyStart = `${pStart.slice(0, 4)}0101`
+  }
+  return { fyStart, pStart, pEnd }
+}
+
+/** Build a DATEV Buchungsstapel EXTF CSV (UTF-8 BOM, `;` delimiter, German decimal comma, 125 columns). */
 export function datevCsv(rows: readonly DatevEntry[], meta: DatevMeta = {}): string {
   const now = new Date()
   const stamp = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}000000000`
-  const fyStart = datevCompactDate(meta.fiscalYearStart) || `${now.getUTCFullYear()}0101`
-  const pStart = datevCompactDate(meta.periodStart) || fyStart
-  const pEnd = datevCompactDate(meta.periodEnd) || `${now.getUTCFullYear()}1231`
-  const headerMeta = [
+  const { fyStart, pStart, pEnd } = resolvePeriodBounds(rows, meta, now.getUTCFullYear())
+  const batchCurrency = resolveBatchCurrency(rows, meta.currency)
+  const headerMeta: (string | number)[] = [
     'EXTF',
     700,
     21,
@@ -152,32 +323,27 @@ export function datevCsv(rows: readonly DatevEntry[], meta: DatevMeta = {}): str
     1,
     0,
     0,
-    'EUR',
+    batchCurrency,
+    '',
+    '',
+    '',
+    '',
+    '03',
+    '',
+    '',
+    '',
+    '',
   ]
-  const columns = [
-    'Umsatz (ohne Soll/Haben-Kz)',
-    'Soll/Haben-Kennzeichen',
-    'WKZ Umsatz',
-    'Kurs',
-    'Basis-Umsatz',
-    'WKZ Basis-Umsatz',
-    'Konto',
-    'Gegenkonto (ohne BU-Schlüssel)',
-    'BU-Schlüssel',
-    'Belegdatum',
-    'Belegfeld 1',
-    'Belegfeld 2',
-    'Skonto',
-    'Buchungstext',
-  ]
+  const trailingCount = DATEV_EXTF_COLUMNS.length - 14
+  const trailingEmpty = Array.from<string>({ length: trailingCount }).fill('')
   const lines = [
     headerMeta.map(datevCell).join(';'),
-    columns.map(datevCell).join(';'),
+    DATEV_EXTF_COLUMNS.map(datevCell).join(';'),
     ...rows.map((row) =>
       [
         datevAmount(row.amount),
         row.debitCredit ?? 'S',
-        (row.currency || 'EUR').toUpperCase(),
+        (row.currency?.trim() || batchCurrency).toUpperCase(),
         '',
         '',
         '',
@@ -189,6 +355,7 @@ export function datevCsv(rows: readonly DatevEntry[], meta: DatevMeta = {}): str
         '',
         '',
         row.bookingText.slice(0, 60),
+        ...trailingEmpty,
       ]
         .map(datevCell)
         .join(';'),

@@ -25,7 +25,7 @@ defineEmits<{
   <ul v-if="entries.length" class="divide-y border-t">
     <li v-for="entry in entries" :key="entry.version_id" class="grid min-w-0 gap-2 py-3">
       <strong class="wrap-anywhere">{{ entry.name }}</strong>
-      <p class="wrap-anywhere text-xs text-muted-foreground">
+      <p class="wrap-anywhere text-xs text-muted">
         {{
           [entry.participant, fileSize(entry.size_bytes), courseTime(entry.submitted_at, zone)]
             .filter(Boolean)
@@ -55,7 +55,7 @@ defineEmits<{
       </div>
     </li>
   </ul>
-  <p v-else class="text-muted-foreground">Noch keine Abgaben vorhanden.</p>
+  <p v-else class="text-muted">Noch keine Abgaben vorhanden.</p>
 
   <div class="flex flex-wrap gap-2">
     <UButton

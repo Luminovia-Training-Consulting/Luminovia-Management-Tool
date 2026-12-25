@@ -175,7 +175,7 @@ pub(super) async fn sign(db: &mut PgConnection, s: Signature<'_>) -> Result<PgRo
                 Expr::val(s.org.map(str::to_owned))
                     .cast_as("text")
                     .cast_as("uuid"),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(s.lecturer),
                 timestamp(s.start),
                 timestamp(s.end),
@@ -208,7 +208,7 @@ pub(super) async fn confirmed(
             .columns(["course_run_id", "actor_id", "action", "details"])
             .values_panic([
                 uuid(run),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val("sessions_confirmed"),
                 Expr::val(details).cast_as("text").cast_as("jsonb"),
             ]),

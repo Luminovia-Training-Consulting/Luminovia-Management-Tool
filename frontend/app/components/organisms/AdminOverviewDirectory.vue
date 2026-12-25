@@ -464,7 +464,7 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
       aria-label="Auswahl für Organisationen"
     >
       <span class="font-medium tabular-nums">{{ selectedOrgIds.length }} ausgewählt</span>
-      <span class="text-muted-foreground">für CSV-/JSON-Export</span>
+      <span class="text-muted">für CSV-/JSON-Export</span>
       <UButton
         size="sm"
         color="neutral"
@@ -487,7 +487,7 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
         Auswahl aufheben
       </UButton>
     </div>
-    <p v-if="!visibleCount()" class="text-sm text-muted-foreground">Keine passenden Einträge.</p>
+    <p v-if="!visibleCount()" class="text-sm text-muted">Keine passenden Einträge.</p>
     <ul v-else-if="tab === 'accounts'" class="divide-y divide-hairline/80 text-sm">
       <li
         v-for="row in filteredAccounts.slice(0, limit)"
@@ -505,7 +505,7 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
           />
           <div class="min-w-0">
             <h3 class="font-medium wrap-anywhere">{{ row.display_name }}</h3>
-            <p class="mt-1 flex flex-wrap items-center gap-2 text-muted-foreground">
+            <p class="mt-1 flex flex-wrap items-center gap-2 text-muted">
               {{ academyLabels[row.role] }}
               <UBadge
                 :color="!row.active ? 'error' : row.confirmed ? 'success' : 'warning'"
@@ -575,11 +575,11 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
           />
           <div class="grid min-w-0 gap-0.5">
             <span class="font-medium wrap-anywhere">{{ row.name }}</span>
-            <span class="font-mono text-xs text-muted-foreground break-all">{{ row.id }}</span>
+            <span class="font-mono text-xs text-muted break-all">{{ row.id }}</span>
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <span class="text-muted-foreground">{{ row.time_zone }}</span>
+          <span class="text-muted">{{ row.time_zone }}</span>
           <UButton
             type="button"
             size="sm"
@@ -595,20 +595,19 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
       </li>
     </ul>
     <template v-if="visibleCount() > limit">
-      <p class="text-xs text-muted-foreground tabular-nums">
+      <p class="text-xs text-muted tabular-nums">
         {{ Math.min(limit, visibleCount()) }} von {{ visibleCount() }} angezeigt
       </p>
       <InfiniteSentinel :key="tab + ':' + limit" @visible="emit('loadMore')" />
     </template>
     <UModal
-      v-if="confirmBulk"
       :open="!!confirmBulk"
       :title="confirmBulk === 'activate' ? 'Ausgewählte Konten aktivieren' : 'Ausgewählte Konten sperren'"
       :description="`${selectedIds.length} ausgewählte Konten.`"
       @update:open="!$event && (confirmBulk = null)"
     >
       <template #body>
-        <p class="text-sm text-muted-foreground">
+        <p v-if="confirmBulk" class="text-sm text-muted">
           {{
             confirmBulk === 'activate'
               ? 'Die ausgewählten gesperrten Akademiekonten werden wieder aktiviert.'
@@ -617,7 +616,7 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
         </p>
       </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
+        <div v-if="confirmBulk" class="flex flex-wrap justify-end gap-2">
           <UButton color="neutral" variant="outline" class="rounded-full" @click="confirmBulk = null"
             >Abbrechen</UButton
           >

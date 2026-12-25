@@ -32,7 +32,7 @@ const emit = defineEmits<{
     @update:open="!$event && !busy && emit('close')"
   >
     <template #body>
-      <p class="text-sm text-muted-foreground">
+      <p class="text-sm text-muted">
         {{
           mode === 'activate'
             ? 'Nicht abgelaufene inaktive Verträge in der Auswahl werden aktiviert.'

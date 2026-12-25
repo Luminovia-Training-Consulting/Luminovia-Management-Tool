@@ -1,5 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { fileURLToPath } from 'node:url'
+import { buildOpenApiDocuments } from './scripts/sync-dist.ts'
 import { applyInitialTheme } from './shared/theme.ts'
 
 // Keep the pre-paint script same-origin under the production CSP.
@@ -40,6 +42,33 @@ const academyTracePlugin = deliveryTrace
       },
     }
   : undefined
+
+const portalOpenApiPlugin = {
+  name: 'portal-openapi-document',
+  configureServer(server: {
+    middlewares: {
+      use: (handler: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void
+    }
+  }) {
+    let cached: ReturnType<typeof buildOpenApiDocuments> | undefined
+    server.middlewares.use((req, res, next) => {
+      const path = req.url?.split('?', 1)[0]
+      if (
+        (path !== '/api/openapi.json' && path !== '/api/explorer.json') ||
+        (req.method !== 'GET' && req.method !== 'HEAD')
+      ) {
+        next()
+        return
+      }
+      cached ??= buildOpenApiDocuments()
+      const body = path === '/api/openapi.json' ? cached.openApiJson : cached.explorerJson
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(req.method === 'HEAD' ? undefined : body)
+    })
+  },
+}
 
 export default defineNuxtConfig({
   ...(customBuildDir ? { buildDir: customBuildDir } : {}),
@@ -83,7 +112,7 @@ export default defineNuxtConfig({
     ...(customBuildDir
       ? { cacheDir: fileURLToPath(new URL(`./${customBuildDir}/vite-cache`, import.meta.url)) }
       : {}),
-    plugins: [...(academyTracePlugin ? [academyTracePlugin] : [])],
+    plugins: [portalOpenApiPlugin, ...(academyTracePlugin ? [academyTracePlugin] : [])],
     ...(devBackendTarget
       ? {
           server: {
@@ -157,12 +186,12 @@ export default defineNuxtConfig({
               },
               {
                 name: 'lazy-courses',
-                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Course(?!(?:AdminEditDialog|CatalogueExportDialog|Assignments|Submissions|Classroom|Lessons|Quiz|Roster|Grade|Studio|Materials)\.vue(?:$|\?))|Template|Readiness|Delivery|Exchange)/,
+                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Course(?!(?:AdminEditDialog|CatalogueExportDialog|Assignment|Submission|Classroom|Lessons|Quiz|Roster|Grade|Studio|Room|Materials|H5p|Scorm|Lti|QuestionBank|Exams|TimedExam|TextExam|Enrolment|Withdrawal))|Template|Readiness|Delivery|Exchange)/,
                 includeDependenciesRecursively: false,
               },
               {
                 name: 'lazy-lms',
-                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Course(?:Classroom|Lessons|Quiz|Roster|Grade|Studio|Materials)|Lesson|Lms|Lti|Academy(?!Create|Grants|Branding|Licence))/,
+                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Course(?:Classroom|Lessons|Quiz|Roster|Grade|Studio|Room|Materials|H5p|Scorm|Lti|QuestionBank|Exams|TimedExam|TextExam|Enrolment|Withdrawal)|ExamGradeImportModal|Lesson|Lms|Lti|Academy(?!Create|Grants|Branding|Licence|PublicLinks))/,
                 includeDependenciesRecursively: false,
               },
               {
@@ -186,8 +215,7 @@ export default defineNuxtConfig({
       releaseLabel: String(process.env.NUXT_PUBLIC_BUILD_ID ?? 'local'),
       installationId: process.env.NUXT_PUBLIC_INSTALLATION_ID ?? '',
       installationEdition: process.env.NUXT_PUBLIC_INSTALLATION_EDITION ?? 'internal',
-      h5pContentHost:
-        process.env.NUXT_PUBLIC_H5P_CONTENT_HOST ?? process.env.VITE_H5P_CONTENT_HOST ?? '',
+      h5pContentHost: process.env.NUXT_PUBLIC_H5P_CONTENT_HOST ?? process.env.VITE_H5P_CONTENT_HOST ?? '',
       scormRuntimeDomain:
         process.env.NUXT_PUBLIC_SCORM_RUNTIME_DOMAIN ?? process.env.VITE_SCORM_RUNTIME_DOMAIN ?? '',
       scormRuntimeTestOrigin:

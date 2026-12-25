@@ -21,6 +21,7 @@ const MAX_BODY: usize = 16 * 1024;
 
 pub(super) struct Service {
     pub(super) templates_only: bool,
+    pub(super) accounts: bool,
     pub(super) root: Url,
     pub(super) key: Zeroizing<String>,
 }

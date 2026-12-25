@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useToast } from '#imports'
 import {
   defineAsyncComponent,
   ref,
@@ -9,10 +10,11 @@ import {
   onUnmounted,
   watch,
 } from 'vue'
+import { useSelection } from '~/composables/useSelection'
 import { type AdminContext, adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
-import { isDeletableKind, type DeletableKind } from '~/lib/entity-removal'
+import { invalidateDeletionDomain, isDeletableKind, type DeletableKind } from '~/lib/entity-removal'
 import { deCollator } from '~/lib/format-cache'
 import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import { portalCardClass } from '~/lib/tones'
@@ -39,10 +41,12 @@ type SearchSnapshot = {
   items: ResourcePage['items']
   next_cursor: string | null
 }
+const toast = useToast()
+const selection = useSelection()
+const shiftPressed = ref(false)
 const removing = shallowRef<DeletionTarget>()
 const queue = shallowRef<DeletionTarget[]>([])
 const queueIndex = ref(0)
-const selectedIds = shallowRef<string[]>([])
 const { ctx } = defineProps<{ ctx: AdminContext }>()
 const state = shallowRef<Awaited<ReturnType<typeof deletionStatus>>>()
 const searchPages = shallowRef<SearchSnapshot[]>([])
@@ -124,7 +128,9 @@ const searchItems = computed(() => {
 const deletableItems = computed(() =>
   searchItems.value.filter((item) => Boolean(item.can_delete) && isDeletableKind(item.kind)),
 )
-const selectedSet = computed(() => new Set(selectedIds.value))
+const deletableIds = computed(() => deletableItems.value.map((item) => item.id))
+const selectedIds = computed(() => selection.selected.value)
+const selectedSet = computed(() => selection.selectedSet.value)
 const selectedTargets = computed<DeletionTarget[]>(() =>
   deletableItems.value
     .filter((item) => selectedSet.value.has(item.id))
@@ -158,24 +164,23 @@ async function copyValue(key: string, value: string) {
 }
 
 function clearSelection() {
-  selectedIds.value = []
+  selection.clear()
 }
 
 function toggleSelection(id: string, checked: boolean) {
-  const next = new Set(selectedIds.value)
-  if (checked) next.add(id)
-  else next.delete(id)
-  selectedIds.value = [...next]
+  const withShift = shiftPressed.value
+  shiftPressed.value = false
+  selection.toggle(id, { checked, shiftKey: withShift, orderedIds: deletableIds.value })
 }
 
 function selectAllDeletable() {
-  selectedIds.value = deletableItems.value.map((item) => item.id)
+  selection.setAll(deletableIds.value)
 }
 
 function clearSearch() {
   searchToken++
   searchPages.value = []
-  selectedIds.value = []
+  selection.clear()
   searchError.value = false
   autoLoadPaused.value = false
 }
@@ -296,20 +301,26 @@ function startQueue() {
   removing.value = queue.value[0]
 }
 function stopQueue() {
-  const hadDeleted = deletedInQueue > 0
+  const finished = deletedInQueue
+  const hadDeleted = finished > 0
   queue.value = []
   queueIndex.value = 0
   removing.value = undefined
   deletedInQueue = 0
   advancingDelete = false
   if (hadDeleted) {
+    toast.add({
+      title: 'Löschwarteschlange abgeschlossen',
+      description: `${finished} Datensatz/Datensätze endgültig gelöscht.`,
+      color: 'success',
+    })
     clearSearch()
     void refresh()
   }
 }
 function skipQueueItem() {
   if (!queue.value.length) return
-  advancingDelete = false
+  advancingDelete = true
   const nextIndex = queueIndex.value + 1
   if (nextIndex < queue.value.length) {
     queueIndex.value = nextIndex
@@ -321,7 +332,8 @@ function skipQueueItem() {
 function done() {
   const finished = removing.value
   if (finished) {
-    selectedIds.value = selectedIds.value.filter((id) => id !== finished.id)
+    invalidateDeletionDomain(finished.kind)
+    selection.toggle(finished.id, false)
     searchPages.value = searchPages.value.map((snapshot) => ({
       ...snapshot,
       items: snapshot.items.filter((item) => item.id !== finished.id),
@@ -364,7 +376,7 @@ async function search(cursor?: string) {
   searchError.value = false
   if (!append) {
     searchPages.value = []
-    selectedIds.value = []
+    selection.clear()
     autoLoadPaused.value = false
   }
   try {
@@ -390,14 +402,14 @@ async function search(cursor?: string) {
 function previousSearchPage() {
   if (searchBusy.value || searchPages.value.length <= 1) return
   searchPages.value = searchPages.value.slice(0, -1)
-  selectedIds.value = selectedIds.value.filter((id) => deletableItems.value.some((item) => item.id === id))
+  selection.setAll(selection.selected.value.filter((id) => deletableIds.value.includes(id)))
   searchError.value = false
   autoLoadPaused.value = true
 }
 function resetSearchToFirst() {
   if (searchBusy.value || searchPages.value.length <= 1) return
   searchPages.value = searchPages.value.slice(0, 1)
-  selectedIds.value = selectedIds.value.filter((id) => deletableItems.value.some((item) => item.id === id))
+  selection.setAll(selection.selected.value.filter((id) => deletableIds.value.includes(id)))
   searchError.value = false
   autoLoadPaused.value = true
 }
@@ -438,25 +450,28 @@ async function resumeOperation(row: Receipt) {
   try {
     const result = await resumeDeletionOperation(ctx, row)
     if (ctx.signal.aborted) return
-    resumeFeedback.value = {
-      tone: 'success',
-      text:
-        result.status === 'completed'
-          ? 'Löschvorgang abgeschlossen.'
-          : result.status === 'pending'
-            ? 'Löschvorgang wird fortgesetzt.'
-            : 'Löschvorgang erneut angestoßen (Status: fehlgeschlagen).',
-    }
+    const text =
+      result.status === 'completed'
+        ? 'Löschvorgang abgeschlossen.'
+        : result.status === 'pending'
+          ? 'Löschvorgang wird fortgesetzt.'
+          : 'Löschvorgang erneut angestoßen (Status: fehlgeschlagen).'
+    resumeFeedback.value = { tone: 'success', text }
+    if (result.status === 'completed') invalidateDeletionDomain(row.kind)
+    toast.add({
+      title: result.status === 'completed' ? 'Löschvorgang abgeschlossen' : 'Löschvorgang aktualisiert',
+      description: text,
+      color: result.status === 'failed' ? 'warning' : 'success',
+    })
     await refresh()
   } catch (cause) {
     if (ctx.signal.aborted) return
-    resumeFeedback.value = {
-      tone: 'destructive',
-      text:
-        adminFailure(cause) === 'denied'
-          ? 'Keine Berechtigung zum Fortsetzen dieses Löschvorgangs.'
-          : 'Löschvorgang konnte nicht fortgesetzt werden. Bitte erneut prüfen.',
-    }
+    const text =
+      adminFailure(cause) === 'denied'
+        ? 'Keine Berechtigung zum Fortsetzen dieses Löschvorgangs.'
+        : 'Löschvorgang konnte nicht fortgesetzt werden. Bitte erneut prüfen.'
+    resumeFeedback.value = { tone: 'destructive', text }
+    toast.add({ title: 'Fortsetzen fehlgeschlagen', description: text, color: 'error' })
   } finally {
     if (!ctx.signal.aborted) resumingId.value = ''
   }
@@ -536,7 +551,7 @@ onUnmounted(() => {
             @update:model-value="onLogStatusChange"
           />
         </div>
-        <p v-if="!log.length" class="text-sm text-muted-foreground">Keine Vorgänge gemeldet.</p>
+        <p v-if="!log.length" class="text-sm text-muted">Keine Vorgänge gemeldet.</p>
         <ul v-else class="divide-y divide-hairline/80">
           <li
             v-for="row in log"
@@ -558,7 +573,7 @@ onUnmounted(() => {
                 {{ resumingId === row.operation_id ? 'Wird fortgesetzt …' : 'Fortsetzen' }}
               </UButton>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5 text-muted-foreground tabular-nums">
+            <div class="flex flex-wrap items-center gap-1.5 text-muted tabular-nums">
               <span>Vorgang {{ row.operation_id }}</span>
               <UButton
                 type="button"
@@ -572,7 +587,7 @@ onUnmounted(() => {
                 @click="copyValue('op:' + row.operation_id, row.operation_id)"
               />
             </div>
-            <div class="flex flex-wrap items-center gap-1.5 text-muted-foreground tabular-nums">
+            <div class="flex flex-wrap items-center gap-1.5 text-muted tabular-nums">
               <span>Datensatz {{ row.id }}</span>
               <UButton
                 type="button"
@@ -589,7 +604,7 @@ onUnmounted(() => {
           </li>
         </ul>
         <template v-if="limit < filteredLog.length">
-          <p class="text-xs text-muted-foreground tabular-nums">
+          <p class="text-xs text-muted tabular-nums">
             {{ log.length }} von {{ filteredLog.length }} Vorgängen angezeigt
           </p>
           <InfiniteSentinel :key="limit" @visible="limit += 25" />
@@ -629,11 +644,9 @@ onUnmounted(() => {
             >Suchen</UButton
           >
         </form>
-        <p v-if="searchBusy && !hasSearched" class="text-sm text-muted-foreground">Suche läuft…</p>
+        <p v-if="searchBusy && !hasSearched" class="text-sm text-muted">Suche läuft…</p>
         <template v-if="hasSearched">
-          <div
-            class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums"
-          >
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted tabular-nums">
             <span>
               {{ searchItems.length }} Treffer geladen
               <template v-if="searchPages.length > 1"> · Abschnitt {{ searchPages.length }}</template>
@@ -751,22 +764,27 @@ onUnmounted(() => {
               </div>
             </template>
           </UAlert>
-          <p v-if="!searchItems.length" class="text-sm text-muted-foreground">Keine Treffer.</p>
+          <p v-if="!searchItems.length" class="text-sm text-muted">Keine Treffer.</p>
           <ul v-else class="divide-y divide-hairline/80">
             <li
               v-for="item in searchItems"
               :key="item.id"
               class="list-row-virtual flex min-w-0 flex-wrap items-start gap-3 py-2 text-sm wrap-anywhere"
             >
-              <UCheckbox
+              <div
                 v-if="item.can_delete && isDeletableKind(item.kind)"
-                :model-value="selectedSet.has(item.id)"
-                :aria-label="item.label + ' für Warteschlange auswählen'"
-                @update:model-value="toggleSelection(item.id, $event === true)"
-              />
+                class="shrink-0"
+                @pointerdown.capture="shiftPressed = $event.shiftKey"
+              >
+                <UCheckbox
+                  :model-value="selectedSet.has(item.id)"
+                  :aria-label="item.label + ' für Warteschlange auswählen'"
+                  @update:model-value="toggleSelection(item.id, $event === true)"
+                />
+              </div>
               <div class="grid min-w-0 flex-1 gap-1">
                 <strong>{{ item.label }}</strong>
-                <div class="flex flex-wrap items-center gap-1.5 text-muted-foreground tabular-nums">
+                <div class="flex flex-wrap items-center gap-1.5 text-muted tabular-nums">
                   <span>{{ item.owner_label }} {{ item.id }}</span>
                   <UButton
                     type="button"
@@ -814,9 +832,7 @@ onUnmounted(() => {
               </div>
             </template>
           </UAlert>
-          <p v-else-if="searchBusy" class="text-xs text-muted-foreground">
-            Weitere Datensätze werden geladen…
-          </p>
+          <p v-else-if="searchBusy" class="text-xs text-muted">Weitere Datensätze werden geladen…</p>
           <UButton
             v-else-if="autoLoadPaused && nextCursor"
             type="button"
@@ -841,7 +857,7 @@ onUnmounted(() => {
       :target-label="
         queue.length > 1 ? `${queueIndex + 1} / ${queue.length}: ${removing.label}` : removing.label
       "
-      :can-skip="queue.length > 0"
+      :can-skip="queue.length > 1"
       @update:open="onDialogOpen"
       @skip="skipQueueItem"
       @deleted="done"

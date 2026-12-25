@@ -1,9 +1,12 @@
 import { useNuxtApp, useRuntimeConfig } from '#app'
-import { effectScope, onScopeDispose, readonly, ref, watch } from 'vue'
+import { computed, effectScope, onScopeDispose, readonly, ref, watch } from 'vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { useObjectUrl } from '~/composables/useObjectUrl'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
+import { hasAdminAccess } from '~/lib/navigation'
+import { hasProfileDocuments } from '~/lib/profile'
 import { avatarVersion, readAvatar } from '~/lib/profile-avatar'
 import {
   invalidatePortalQueriesForUser,
@@ -27,6 +30,12 @@ function createProfileAvatarState() {
   const config = useRuntimeConfig().public
   const { authenticated, session, permissions } = usePortalAuth()
   const { capabilities } = useInstallation()
+  const { roles, loaded: rolesLoaded } = useSessionRoles(() =>
+    Boolean(authenticated.value && capabilities.value && !capabilities.value.academy),
+  )
+  const isOperational = computed(
+    () => hasAdminAccess(permissions.value) || (rolesLoaded.value && hasProfileDocuments(roles.value)),
+  )
   const objectUrl = useObjectUrl()
   const versionId = ref<string | null | undefined>(undefined)
   const loading = ref(false)
@@ -97,7 +106,8 @@ function createProfileAvatarState() {
       !actor ||
       !userId ||
       !capabilities.value ||
-      capabilities.value.academy
+      capabilities.value.academy ||
+      !isOperational.value
     ) {
       return
     }
@@ -171,13 +181,13 @@ function createProfileAvatarState() {
   const unregisterClear = registerPortalCacheClearHook(reset)
 
   watch(
-    [authenticated, () => session.value?.user.id ?? '', () => capabilities.value?.academy],
-    ([isAuthenticated, userId, academy]) => {
+    [authenticated, () => session.value?.user.id ?? '', () => capabilities.value?.academy, isOperational],
+    ([isAuthenticated, userId, academy, operational]) => {
       if (!isAuthenticated || !userId) {
         reset()
         return
       }
-      if (academy === true) {
+      if (academy === true || !operational) {
         abortInflight()
         clearDisplay()
         return

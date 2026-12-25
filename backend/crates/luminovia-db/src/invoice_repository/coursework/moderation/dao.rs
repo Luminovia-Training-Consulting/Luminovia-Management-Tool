@@ -1,6 +1,6 @@
 //! Bound SQL for coursework moderation transitions.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Order, Query, UpdateStatement};
+use sea_query::{Expr, ExprTrait, Order, Query, UpdateStatement};
 use sqlx::{PgConnection, postgres::PgRow};
 
 pub(super) async fn round(db: &mut PgConnection, n: i32) -> Result<Option<PgRow>, sqlx::Error> {
@@ -176,7 +176,7 @@ pub(super) async fn insert_entry(
             .values_panic([
                 uuid(run),
                 Expr::val(round),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(body.to_owned()),
                 cast(attachment, "uuid"),
             ]),

@@ -102,7 +102,7 @@ function resetKpiFilters() {
     <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Vertragskennzahlen">
       <UButton
         size="sm"
-        class="min-h-7 rounded-full px-2.5 text-xs tabular-nums"
+        class="min-h-11 rounded-full px-2.5 text-xs tabular-nums lg:min-h-7"
         :color="statusFilter === 'all' && ackFilter === 'all' ? 'primary' : 'neutral'"
         :variant="statusFilter === 'all' && ackFilter === 'all' ? 'solid' : 'outline'"
         :aria-pressed="statusFilter === 'all' && ackFilter === 'all'"
@@ -112,7 +112,7 @@ function resetKpiFilters() {
       </UButton>
       <UButton
         size="sm"
-        class="min-h-7 rounded-full px-2.5 text-xs tabular-nums"
+        class="min-h-11 rounded-full px-2.5 text-xs tabular-nums lg:min-h-7"
         :color="statusFilter === 'active' ? 'primary' : 'neutral'"
         :variant="statusFilter === 'active' ? 'soft' : 'outline'"
         :aria-pressed="statusFilter === 'active'"
@@ -122,7 +122,7 @@ function resetKpiFilters() {
       </UButton>
       <UButton
         size="sm"
-        class="min-h-7 rounded-full px-2.5 text-xs tabular-nums"
+        class="min-h-11 rounded-full px-2.5 text-xs tabular-nums lg:min-h-7"
         :color="statusFilter === 'expiring' ? 'primary' : 'neutral'"
         :variant="statusFilter === 'expiring' ? 'soft' : 'outline'"
         :aria-pressed="statusFilter === 'expiring'"
@@ -132,7 +132,7 @@ function resetKpiFilters() {
       </UButton>
       <UButton
         size="sm"
-        class="min-h-7 rounded-full px-2.5 text-xs tabular-nums"
+        class="min-h-11 rounded-full px-2.5 text-xs tabular-nums lg:min-h-7"
         :color="ackFilter === 'pending' ? 'primary' : 'neutral'"
         :variant="ackFilter === 'pending' ? 'soft' : 'outline'"
         :aria-pressed="ackFilter === 'pending'"
@@ -187,7 +187,7 @@ function resetKpiFilters() {
         color="neutral"
         variant="soft"
         trailing-icon="i-lucide-x"
-        class="min-h-7 gap-1 rounded-full px-2.5 text-xs"
+        class="min-h-11 gap-1 rounded-full px-2.5 text-xs lg:min-h-7"
         :disabled="busy"
         @click="pill.clear()"
       >
@@ -198,7 +198,7 @@ function resetKpiFilters() {
         size="sm"
         color="neutral"
         variant="ghost"
-        class="min-h-7 rounded-full px-2.5 text-xs"
+        class="min-h-11 rounded-full px-2.5 text-xs lg:min-h-7"
         :disabled="busy"
         @click="emit('resetAllFilters')"
       >
@@ -244,7 +244,7 @@ function resetKpiFilters() {
           color="primary"
           variant="solid"
           icon="i-lucide-check-check"
-          class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+          class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
           :disabled="busy"
           @click="emit('requestBulk', 'acknowledge')"
         >

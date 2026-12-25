@@ -1,6 +1,6 @@
 //! Bound statements for course-series planning. The caller retains its transaction.
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, Query, SelectStatement};
 use sqlx::PgConnection;
 
 fn template_query(template: &str, org: &str, manager: bool) -> SelectStatement {
@@ -57,7 +57,7 @@ pub(super) async fn record_request(
                 "patterns",
             ])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(request).cast_as("text").cast_as("uuid"),
                 Expr::val(digest),
                 Expr::val(runs).cast_as("text").cast_as("uuid[]"),
@@ -94,7 +94,9 @@ pub(super) async fn previous(
                     .and(Expr::col(("r", "organisation_id")).eq(uuid(org))),
             )
             .and_where(Expr::col(("q", "request_id")).eq(uuid(request)))
-            .and_where(Expr::col(("q", "actor_id")).eq(Func::cust("auth.uid"))),
+            .and_where(
+                Expr::col(("q", "actor_id")).eq(crate::invoice_repository::builder::auth_uid()),
+            ),
     );
     type Row = (Vec<u8>, Vec<String>, Option<String>);
     let mut rows = sqlx::query_as_with::<_, Row, _>(sql, args)
@@ -120,7 +122,7 @@ fn exam(run: &str) -> WithQuery {
         .values_panic([
             uuid(run),
             Expr::Constant(true.into()),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
         ])
         .returning(Query::returning().expr(Expr::Constant(1.into())))
         .take();

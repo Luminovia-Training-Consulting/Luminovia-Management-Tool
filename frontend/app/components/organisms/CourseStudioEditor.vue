@@ -1,21 +1,30 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
+import CourseStudioBlocksEditor from '~/components/organisms/CourseStudioBlocksEditor.vue'
+import CourseStudioToolbar from '~/components/organisms/CourseStudioToolbar.vue'
 import {
   actions,
   mayEdit,
   reviewLabels,
   scheduledInstant,
   lessonText,
-  plainLesson,
   paragraphs,
   curriculum,
   type Curriculum,
   type Studio,
   type StudioChange,
 } from '~/lib/course-studio'
+import {
+  applyMarkdownFormat,
+  editableRichLesson,
+  markdownToRichDoc,
+  richDocToMarkdown,
+  type FormatAction,
+} from '~/lib/course-studio-rich'
 import type { CourseWorkspace } from '~/lib/course-workspace'
 import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
+
 const props = defineProps<{ room: CourseWorkspace; data: Studio }>()
 const emit = defineEmits<{ change: [action: StudioChange] }>()
 const initial = shallowRef<Curriculum>(props.data.draft_content ?? props.data.published_content)
@@ -25,6 +34,7 @@ const lessonIndex = ref('0')
 const date = ref('')
 const selected = ref('')
 const pending = ref<StudioChange>()
+const bodyWrapRef = ref<HTMLElement | null>(null)
 watch(
   () =>
     [
@@ -47,6 +57,7 @@ watch(
 )
 const active = computed(() => draft.value.modules[Number(moduleIndex.value)])
 const lesson = computed(() => active.value?.lessons[Number(lessonIndex.value)])
+const canEditBody = computed(() => Boolean(lesson.value && editableRichLesson(lesson.value.body)))
 const moduleItems = computed<PortalSelectItem[]>(() =>
   draft.value.modules.map((row, i) =>
     selectItem(`${row.title}${row.archived ? ' · Archiv' : ''}`, String(i)),
@@ -70,9 +81,12 @@ const duration = computed({
   },
 })
 const text = computed({
-  get: () => (lesson.value ? lessonText(lesson.value.body) : ''),
+  get: () => {
+    if (!lesson.value) return ''
+    return canEditBody.value ? richDocToMarkdown(lesson.value.body) : lessonText(lesson.value.body)
+  },
   set: (value) => {
-    if (lesson.value) lesson.value.body = paragraphs(value)
+    if (lesson.value) lesson.value.body = markdownToRichDoc(value)
   },
 })
 const dirty = computed(() => JSON.stringify(initial.value) !== JSON.stringify(draft.value))
@@ -103,6 +117,21 @@ function addLesson() {
     objectives: '',
     body: paragraphs(''),
   })
+}
+async function formatBody(action: FormatAction, href?: string) {
+  if (!lesson.value || !canEditBody.value) return
+  const el = bodyWrapRef.value?.querySelector('textarea') ?? null
+  const current = text.value
+  const start = el?.selectionStart ?? current.length
+  const end = el?.selectionEnd ?? current.length
+  const next = applyMarkdownFormat(current, start, end, action, href)
+  text.value = next.text
+  await nextTick()
+  const updatedEl = bodyWrapRef.value?.querySelector('textarea') ?? null
+  if (updatedEl) {
+    updatedEl.focus()
+    updatedEl.setSelectionRange(next.start, next.end)
+  }
 }
 </script>
 <template>
@@ -179,14 +208,40 @@ function addLesson() {
               />
             </label>
             <label>Lernziele<UTextarea v-model="lesson.objectives" maxlength="1000" class="w-full" /></label>
-            <label v-if="plainLesson(lesson.body)">
-              Inhalt
+            <div v-if="canEditBody" ref="bodyWrapRef" class="grid min-w-0 gap-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-sm font-medium">Inhalt</span>
+                <CourseStudioToolbar :disabled="!allowed('save_draft')" @format="formatBody" />
+              </div>
               <UTextarea v-model="text" :rows="8" maxlength="20000" class="w-full" />
-            </label>
+              <p class="text-xs text-muted">
+                Markdown-Formatierung (**fett**, *kursiv*, ## Überschrift, - Liste, `Code`, [Text](URL)).
+              </p>
+            </div>
             <div v-else>
-              <p class="text-muted-foreground">Formatierter Inhalt bleibt unverändert.</p>
+              <p class="text-muted">Formatierter Inhalt bleibt unverändert.</p>
               <p class="whitespace-pre-wrap">{{ text }}</p>
             </div>
+            <CourseStudioBlocksEditor
+              :blocks="lesson.blocks"
+              :material-ids="lesson.material_ids"
+              :resources="room.resources"
+              :disabled="!allowed('save_draft')"
+              @update:blocks="
+                (next) => {
+                  if (!lesson) return
+                  if (next) lesson.blocks = next
+                  else delete lesson.blocks
+                }
+              "
+              @update:material-ids="
+                (next) => {
+                  if (!lesson) return
+                  if (next) lesson.material_ids = next
+                  else delete lesson.material_ids
+                }
+              "
+            />
             <UCheckbox
               :model-value="Boolean(lesson.archived)"
               label="Lektion archivieren"

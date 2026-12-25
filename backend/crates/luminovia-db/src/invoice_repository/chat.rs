@@ -753,7 +753,7 @@ pub(super) async fn scoped<T>(repo: &InvoiceRepository, f: impl Future<Output = 
 impl InvoiceRepository {
     pub async fn with_chat_keys(mut self, options: PgConnectOptions) -> Result<Self> {
         let pool = PgPoolOptions::new()
-            .max_connections(1)
+            .max_connections(4)
             .min_connections(0)
             .acquire_timeout(Duration::from_secs(2))
             .idle_timeout(Some(Duration::from_secs(60)))

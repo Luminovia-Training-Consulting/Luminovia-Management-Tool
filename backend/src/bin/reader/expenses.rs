@@ -194,7 +194,7 @@ mod projections {
         assert!(selection.contains(r#"CASE WHEN ("a"."staff") THEN "p"."display_name""#));
         assert!(selection.contains(r#"CASE WHEN ("a"."staff") THEN "o"."id""#));
         let invoices = expense_invoices().to_string(PostgresQueryBuilder);
-        assert!(invoices.contains(r#""e"."lecturer_id" <> auth.uid()"#));
+        assert!(invoices.contains(r#""e"."lecturer_id" <> (SELECT auth.uid())"#));
         assert!(invoices.contains(r#"SELECT "staff" FROM "private"."expense_actor""#));
     }
 }

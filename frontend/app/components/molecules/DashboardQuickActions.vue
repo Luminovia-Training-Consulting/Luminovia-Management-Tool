@@ -17,6 +17,7 @@ const props = withDefaults(
     teaching: boolean
     manage?: boolean
     lms?: boolean
+    permissions?: readonly string[]
   }>(),
   { manage: false, lms: true },
 )
@@ -123,57 +124,92 @@ const teachingActions = computed<QuickAction[]>(() => [
   },
 ])
 
-const staffActions = computed<QuickAction[]>(() => [
-  {
-    to: '/admin',
-    label: 'Verwaltungsübersicht',
-    shortLabel: 'Verwaltung',
-    description: 'Zentrale Steuerung für Betrieb und Verzeichnis',
-    icon: 'i-lucide-sliders-horizontal',
-  },
-  {
-    to: '/job-board',
-    label: 'Auftragsverwaltung',
-    shortLabel: 'Aufträge',
-    description: 'Offene, geplante und überfällige Aufträge steuern',
-    icon: 'i-lucide-columns-3',
-  },
-  {
-    to: '/enquiries',
-    label: 'Kundenanfragen',
-    shortLabel: 'Anfragen',
-    description: 'Neue Schulungsanfragen sichten und zuweisen',
-    icon: 'i-lucide-inbox',
-  },
-  {
-    to: '/admin/accounts',
-    label: 'Benutzerkonten',
-    shortLabel: 'Konten',
-    description: 'Rollen, Einladungen und Zugriffe pflegen',
-    icon: 'i-lucide-user-cog',
-  },
-  {
-    to: '/admin/finance',
-    label: 'Finanzverwaltung',
-    shortLabel: 'Finanzen',
-    description: 'Rechnungen, Auszahlungen und Berichte prüfen',
-    icon: 'i-lucide-chart-column',
-  },
-  {
-    to: '/admin/platform/support',
-    label: 'Support-Posteingang',
-    shortLabel: 'Support',
-    description: 'Support-Tickets bearbeiten und zuweisen',
-    icon: 'i-lucide-life-buoy',
-  },
-  {
-    to: '/admin/platform',
-    label: 'Plattform & E-Mail',
-    shortLabel: 'Plattform',
-    description: 'Zustellung, Branding und Systemstatus',
-    icon: 'i-lucide-server-cog',
-  },
-])
+const staffPlatformAccess = [
+  'mail.settings.manage',
+  'announcements.manage',
+  'support.manage',
+  'audit.read',
+  'audit.activity.read',
+  'users.manage',
+] as const
+
+const staffActions = computed<QuickAction[]>(() => {
+  const perms = props.permissions
+  const has = (p: string) => !perms || perms.includes(p)
+  const list: QuickAction[] = []
+  if (
+    has('jobs.manage') ||
+    has('courses.manage') ||
+    has('users.manage') ||
+    has('organisations.manage') ||
+    has('finance.manage') ||
+    has('finance.gross.read') ||
+    staffPlatformAccess.some(has)
+  ) {
+    list.push({
+      to: '/admin',
+      label: 'Verwaltungsübersicht',
+      shortLabel: 'Verwaltung',
+      description: 'Zentrale Steuerung für Betrieb und Verzeichnis',
+      icon: 'i-lucide-sliders-horizontal',
+    })
+  }
+  if (has('jobs.manage')) {
+    list.push({
+      to: '/job-board',
+      label: 'Auftragsverwaltung',
+      shortLabel: 'Aufträge',
+      description: 'Offene, geplante und überfällige Aufträge steuern',
+      icon: 'i-lucide-columns-3',
+    })
+  }
+  if (has('organisations.manage')) {
+    list.push({
+      to: '/enquiries',
+      label: 'Kundenanfragen',
+      shortLabel: 'Anfragen',
+      description: 'Neue Schulungsanfragen sichten und zuweisen',
+      icon: 'i-lucide-inbox',
+    })
+  }
+  if (has('users.manage')) {
+    list.push({
+      to: '/admin/accounts',
+      label: 'Benutzerkonten',
+      shortLabel: 'Konten',
+      description: 'Rollen, Einladungen und Zugriffe pflegen',
+      icon: 'i-lucide-user-cog',
+    })
+  }
+  if (has('finance.manage') || has('finance.gross.read')) {
+    list.push({
+      to: '/admin/finance',
+      label: 'Finanzverwaltung',
+      shortLabel: 'Finanzen',
+      description: 'Rechnungen, Auszahlungen und Berichte prüfen',
+      icon: 'i-lucide-chart-column',
+    })
+  }
+  if (has('support.manage')) {
+    list.push({
+      to: '/admin/platform/support',
+      label: 'Support-Posteingang',
+      shortLabel: 'Support',
+      description: 'Support-Tickets bearbeiten und zuweisen',
+      icon: 'i-lucide-life-buoy',
+    })
+  }
+  if (staffPlatformAccess.some(has)) {
+    list.push({
+      to: '/admin/platform',
+      label: 'Plattform & E-Mail',
+      shortLabel: 'Plattform',
+      description: 'Zustellung, Branding und Systemstatus',
+      icon: 'i-lucide-server-cog',
+    })
+  }
+  return list
+})
 
 const actions = computed<QuickAction[]>(() => {
   const seen = new Set<string>()
@@ -224,13 +260,11 @@ const actions = computed<QuickAction[]>(() => {
               </span>
               <UIcon
                 name="i-lucide-arrow-right"
-                class="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-tone sm:size-4"
+                class="size-3.5 shrink-0 text-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-tone sm:size-4"
                 aria-hidden="true"
               />
             </span>
-            <span class="hidden text-xs text-muted-foreground wrap-anywhere sm:block">{{
-              item.description
-            }}</span>
+            <span class="hidden text-xs text-muted wrap-anywhere sm:block">{{ item.description }}</span>
           </span>
         </NuxtLink>
       </div>

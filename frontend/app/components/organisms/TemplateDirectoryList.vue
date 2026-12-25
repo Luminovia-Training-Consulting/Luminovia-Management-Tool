@@ -26,7 +26,7 @@ defineEmits<{
   <section class="min-w-0 space-y-4" aria-label="Geladene Kursvorlagen">
     <header class="flex flex-wrap items-center justify-between gap-2 px-1">
       <h3 class="font-display text-lg font-semibold tracking-tight">Geladene Vorlagen</h3>
-      <span class="text-xs text-muted-foreground" aria-live="polite"
+      <span class="text-xs text-muted" aria-live="polite"
         >{{ items.length }} von {{ total }} geladenen Vorlagen</span
       >
     </header>

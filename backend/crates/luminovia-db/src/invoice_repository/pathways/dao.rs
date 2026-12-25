@@ -123,7 +123,7 @@ pub(super) async fn save_decision(db: &mut PgConnection, d: Decision<'_>) -> Res
                 uuid(d.level),
                 Expr::val(d.note.to_owned()),
                 Expr::val(d.quiz).cast_as("text").cast_as("uuid"),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 evidence(d.assignment),
                 evidence(d.exam),
             ]),

@@ -97,7 +97,7 @@ mod locks {
         assert!(sql.contains("submission_lock_claim"));
         assert!(sql.contains("/rpc/submit_exception_invoice"));
         assert!(sql.contains("/rpc/submit_invoice_series_entry"));
-        assert!(sql.contains(r#""owner_id" = auth.uid()"#));
+        assert!(sql.contains(r#""owner_id" = (SELECT auth.uid())"#));
         assert!(sql.contains("application/pdf"));
         assert!(sql.contains(r#""sha256" IS NOT NULL"#));
         assert_eq!(

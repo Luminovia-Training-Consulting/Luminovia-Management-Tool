@@ -3,8 +3,16 @@
 	auto_https off
 	log {
 		output stderr
-		format json
 		level ERROR
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "[?].*$" ""
+				request>headers delete
+				uri regexp "[?].*$" ""
+				url regexp "[?].*$" ""
+			}
+		}
 	}
 }
 
@@ -15,6 +23,7 @@
 			header Origin *
 			header Access-Control-Request-Headers *
 			method OPTIONS
+			expression `"{$SUPABASE_PUBLIC_URL:}" != "" && {http.request.header.Origin} != "" && ({http.request.header.Origin} == "{$SUPABASE_PUBLIC_URL:}" || "{$SUPABASE_PUBLIC_URL:}".startsWith({http.request.header.Origin} + "/"))`
 		}
 		handle @cors_preflight_acrh {
 			route {
@@ -22,6 +31,7 @@
 				header Access-Control-Allow-Methods "GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD"
 				header Access-Control-Allow-Headers {http.request.header.Access-Control-Request-Headers}
 				header Access-Control-Max-Age "3600"
+				header Vary "Origin, Access-Control-Request-Method, Access-Control-Request-Headers"
 				respond 204
 			}
 		}
@@ -30,13 +40,15 @@
 			not path /functions/v1/*
 			header Origin *
 			method OPTIONS
+			expression `"{$SUPABASE_PUBLIC_URL:}" != "" && {http.request.header.Origin} != "" && ({http.request.header.Origin} == "{$SUPABASE_PUBLIC_URL:}" || "{$SUPABASE_PUBLIC_URL:}".startsWith({http.request.header.Origin} + "/"))`
 		}
 		handle @cors_preflight {
 			route {
 				header Access-Control-Allow-Origin {http.request.header.Origin}
 				header Access-Control-Allow-Methods "GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD"
-				header Access-Control-Allow-Headers "*"
+				header Access-Control-Allow-Headers "authorization,apikey,content-type,x-client-info,prefer,range,accept-profile,content-profile,x-supabase-api-version,x-upsert,cache-control,if-none-match,if-modified-since"
 				header Access-Control-Max-Age "3600"
+				header Vary "Origin, Access-Control-Request-Method, Access-Control-Request-Headers"
 				respond 204
 			}
 		}
@@ -44,11 +56,13 @@
 		@cors_actual {
 			not path /functions/v1/*
 			header Origin *
+			expression `"{$SUPABASE_PUBLIC_URL:}" != "" && {http.request.header.Origin} != "" && ({http.request.header.Origin} == "{$SUPABASE_PUBLIC_URL:}" || "{$SUPABASE_PUBLIC_URL:}".startsWith({http.request.header.Origin} + "/"))`
 		}
 		header @cors_actual {
 			defer
 			Access-Control-Allow-Origin {http.request.header.Origin}
-			Access-Control-Expose-Headers "*"
+			Access-Control-Expose-Headers "Content-Range,Content-Disposition,Range-Unit,X-Total-Count,sb-error-code"
+			+Vary "Origin"
 		}
 
 		@no_xfh header !X-Forwarded-Host

@@ -304,7 +304,7 @@ function exportIcs() {
                   {{ courseTime(row.starts_at, row.time_zone) }} –
                   {{ courseTime(row.ends_at, row.time_zone) }} · {{ row.time_zone }}
                 </p>
-                <p v-if="row.venue" class="text-muted-foreground">{{ row.venue }}</p>
+                <p v-if="row.venue" class="text-muted">{{ row.venue }}</p>
               </NuxtLink>
             </UCard>
           </section>

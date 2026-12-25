@@ -1,10 +1,14 @@
 use super::*;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseTextExamGradeExportInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Page {
+pub(crate) struct Page {
     p_run_id: String,
     p_revision: i32,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_after: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_as_of: Option<String>,
 }
 fn points(value: &Value) -> Result<i64> {

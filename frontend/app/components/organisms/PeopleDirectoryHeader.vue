@@ -25,7 +25,6 @@ const props = defineProps<{
   failedCount?: number
   canManage: boolean
   canInvite: boolean
-  inviteOpen: boolean
   showMailCheck: boolean
   showCompanyLink: boolean
   inspect: boolean
@@ -205,7 +204,7 @@ function resetAllFilters() {
           <p
             v-if="!loading && !failure && (accounts || !feedback)"
             role="status"
-            class="text-sm text-muted-foreground tabular-nums"
+            class="text-sm text-muted tabular-nums"
           >
             <span>{{ summaryText }}</span>
             <span v-if="!accounts && rowCount === peopleLimit">
@@ -277,7 +276,6 @@ function resetAllFilters() {
         />
       </div>
     </div>
-    <slot name="invite" />
     <div class="grid gap-3">
       <div class="flex flex-wrap items-end gap-3">
         <SearchField
@@ -295,9 +293,7 @@ function resetAllFilters() {
           :disabled="blocked"
         />
         <div class="grid w-full gap-1 sm:w-44">
-          <label :for="`${filterId}-sort`" class="text-xs font-medium text-muted-foreground"
-            >Sortierung</label
-          >
+          <label :for="`${filterId}-sort`" class="text-xs font-medium text-muted">Sortierung</label>
           <USelect
             :id="`${filterId}-sort`"
             :model-value="toSelectValue(sortBy)"
@@ -308,7 +304,7 @@ function resetAllFilters() {
           />
         </div>
         <div v-if="accounts" class="grid w-full gap-1 sm:w-48">
-          <label :for="`${filterId}-role`" class="text-xs font-medium text-muted-foreground">Rolle</label>
+          <label :for="`${filterId}-role`" class="text-xs font-medium text-muted">Rolle</label>
           <USelect
             :id="`${filterId}-role`"
             :model-value="toSelectValue(roleFilter)"
@@ -319,7 +315,7 @@ function resetAllFilters() {
           />
         </div>
         <div v-else-if="topicOptions?.length" class="grid w-full gap-1 sm:w-48">
-          <label :for="`${filterId}-topic`" class="text-xs font-medium text-muted-foreground">Thema</label>
+          <label :for="`${filterId}-topic`" class="text-xs font-medium text-muted">Thema</label>
           <USelect
             :id="`${filterId}-topic`"
             :model-value="toSelectValue(topicFilter)"
@@ -344,7 +340,7 @@ function resetAllFilters() {
       </div>
       <div v-if="accounts" class="flex flex-wrap items-end gap-x-5 gap-y-3">
         <div class="grid gap-1">
-          <span class="text-xs font-medium text-muted-foreground">Kontostatus</span>
+          <span class="text-xs font-medium text-muted">Kontostatus</span>
           <PortalToggleGroup
             :model-value="statusFilter"
             :items="statusItems"
@@ -354,7 +350,7 @@ function resetAllFilters() {
           />
         </div>
         <div class="grid gap-1">
-          <span class="text-xs font-medium text-muted-foreground">E-Mail-Bestätigung</span>
+          <span class="text-xs font-medium text-muted">E-Mail-Bestätigung</span>
           <PortalToggleGroup
             :model-value="confirmationFilter"
             :items="confirmationItems"
@@ -394,7 +390,7 @@ function resetAllFilters() {
         >{{ feedback ? 'Gebuchte Lehrkräfte' : 'Lehrkräfte und Bewertungen' }}</UButton
       >
     </div>
-    <p v-if="inspect && hasReadiness" class="text-xs text-muted-foreground">
+    <p v-if="inspect && hasReadiness" class="text-xs text-muted">
       Der Einladungsstatus zeigt, ob die E-Mail-Adresse seit der Einladung bestätigt wurde. Linkklicks werden
       nicht erfasst.
     </p>

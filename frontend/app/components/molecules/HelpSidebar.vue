@@ -49,7 +49,7 @@ const areaItems = computed(() => [
       :aria-label="word('Bereich', 'Area')"
       @update:model-value="emit('change-area', fromSelectValue($event) || undefined)"
     />
-    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
       <p role="status" aria-live="polite">
         {{ results.length }}
         {{
@@ -97,7 +97,7 @@ const areaItems = computed(() => [
           :aria-current="normalizedTopic === item.id ? 'page' : undefined"
           :class="
             cn(
-              'group flex items-start gap-3 rounded-xl border border-hairline/90 border-t-[3px] border-t-tone bg-card p-3.5 text-sm shadow-2xs transition-all duration-150 hover:-translate-y-0.5 hover:border-tone/50 hover:bg-tone/10 hover:shadow-sm motion-reduce:hover:translate-y-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              'group flex items-start gap-3 rounded-xl border border-hairline/90 border-t-[3px] border-t-tone bg-default p-3.5 text-sm shadow-2xs transition-all duration-150 hover:-translate-y-0.5 hover:border-tone/50 hover:bg-tone/10 hover:shadow-sm motion-reduce:hover:translate-y-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               toneClass[toneAt(index)],
               normalizedTopic === item.id && 'surface-tone ring-1 ring-tone/45',
             )
@@ -111,7 +111,7 @@ const areaItems = computed(() => [
             <strong class="font-display font-semibold text-foreground wrap-anywhere">{{
               item.title[lang]
             }}</strong>
-            <span class="line-clamp-2 text-xs text-muted-foreground">{{ item.summary[lang] }}</span>
+            <span class="line-clamp-2 text-xs text-muted">{{ item.summary[lang] }}</span>
           </span>
           <UIcon
             name="i-lucide-arrow-right"
@@ -121,7 +121,7 @@ const areaItems = computed(() => [
         </a>
       </li>
     </ul>
-    <p v-if="!results.length" class="text-sm text-muted-foreground">
+    <p v-if="!results.length" class="text-sm text-muted">
       {{ word('Keine passenden Themen.', 'No matching topics.') }}
     </p>
   </nav>

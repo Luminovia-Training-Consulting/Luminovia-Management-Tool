@@ -16,16 +16,22 @@ defineEmits<{
 </script>
 
 <template>
-  <form v-if="canSubmit" class="grid min-w-0 gap-3 border-t pt-3" @submit.prevent="$emit('submit')">
+  <UForm
+    v-if="canSubmit"
+    :state="{}"
+    :loading-auto="false"
+    class="grid min-w-0 gap-3 border-t pt-3"
+    @submit="$emit('submit')"
+  >
     <h4 class="font-semibold">Aufgabe abgeben</h4>
-    <p class="text-xs text-muted-foreground">Maximal 10 MiB. Erlaubte Formate: PDF, Bilder, TXT, Office.</p>
+    <p class="text-xs text-muted">Maximal 10 MiB. Erlaubte Formate: PDF, Bilder, TXT, Office.</p>
     <PortalFilePicker
       label="Abgabedatei auswählen"
       :accept="acceptedFiles"
       :disabled="disabled"
       @select="$emit('select', $event)"
     />
-    <p v-if="submission" class="wrap-anywhere text-xs text-muted-foreground">
+    <p v-if="submission" class="wrap-anywhere text-xs text-muted">
       {{ submission.file.name }}{{ submission.version ? ' · Hochgeladen' : '' }}
     </p>
     <UButton
@@ -37,8 +43,8 @@ defineEmits<{
     >
       {{ submission?.version ? 'Abgabe erneut einreichen' : 'Hochladen und abgeben' }}
     </UButton>
-  </form>
-  <p v-else-if="showUnavailable" class="text-xs text-muted-foreground">
+  </UForm>
+  <p v-else-if="showUnavailable" class="text-xs text-muted">
     Diese Aufgabe kann derzeit nicht abgegeben werden.
   </p>
 </template>

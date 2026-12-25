@@ -203,7 +203,7 @@ mod deletion_index;
 pub(crate) mod deletion_review;
 pub(crate) mod discussions;
 mod enrolment_pins;
-mod enrolments;
+pub(crate) mod enrolments;
 pub use enrolments::registration_statements;
 mod exam_papers;
 mod exam_write_dao;
@@ -354,7 +354,7 @@ pub use participants::participant_membership_hooks;
 pub use webhook_worker::webhook_finish_signature;
 mod scoped_activity_dao;
 pub use scoped_activity_dao::{ScopedWrite, scoped_activity_hooks};
-mod pathways;
+pub(crate) mod pathways;
 pub use pathways::{path_program_create_hooks, path_step_signature};
 pub(crate) mod people;
 pub(crate) mod plan;
@@ -855,15 +855,7 @@ impl InvoiceRepository {
     /// Use a dedicated NOINHERIT login whose only membership is authenticated.
     /// Reject privileged or unrelated roles on every new physical connection.
     pub async fn connect(options: PgConnectOptions, connections: u32) -> Result<Self, ReadError> {
-        let min_connections = if cfg!(test) {
-            0
-        } else if connections >= 4 {
-            2
-        } else if connections >= 2 {
-            1
-        } else {
-            0
-        };
+        let min_connections = if cfg!(test) { 0 } else { 4.min(connections) };
         Self::connect_with_min(options, connections, min_connections).await
     }
 
@@ -887,7 +879,7 @@ impl InvoiceRepository {
             .max_connections(connections)
             .min_connections(min_connections)
             .acquire_timeout(Duration::from_secs(10))
-            .idle_timeout(Some(Duration::from_secs(300)))
+            .idle_timeout(Some(Duration::from_secs(1800)))
             .max_lifetime(Some(Duration::from_secs(1800)))
             .test_before_acquire(false)
             .after_connect(|conn, _| {
@@ -920,6 +912,12 @@ impl InvoiceRepository {
     pub async fn emit_auth_revoke(&self, payload: &str) -> Result<(), sqlx::Error> {
         let mut conn = self.reader.acquire().await?;
         crate::storage::emit_pg_notify(&mut conn, "luminovia_auth_revoke", payload).await
+    }
+
+    /// Publish a best-effort cache invalidation wakeup on `luminovia_cache_invalidate`.
+    pub async fn emit_cache_invalidate(&self, payload: &str) -> Result<(), sqlx::Error> {
+        let mut conn = self.reader.acquire().await?;
+        crate::storage::emit_pg_notify(&mut conn, "luminovia_cache_invalidate", payload).await
     }
 
     /// Return live size, idle count, and maximum capacity for every configured pool.
@@ -1051,6 +1049,9 @@ impl InvoiceRepository {
     }
     pub async fn close(&self) {
         self.reader.close().await;
+        if let Some(pool) = &self.deletion {
+            pool.close().await;
+        }
         if let Some(pool) = &self.xapi_key {
             pool.close().await;
         }

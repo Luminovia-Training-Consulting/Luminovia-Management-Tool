@@ -532,7 +532,7 @@ onMounted(() => {
             <UBadge :color="row.active ? 'success' : row.approved ? 'warning' : 'neutral'" variant="subtle">
               {{ row.active ? 'Aktiv' : row.approved ? 'Abgelaufen' : 'Nicht freigegeben' }}
             </UBadge>
-            <span v-if="row.valid_until" class="text-xs text-muted-foreground">
+            <span v-if="row.valid_until" class="text-xs text-muted">
               Gültig bis {{ formatDate(row.valid_until) }}
             </span>
           </div>
@@ -590,7 +590,6 @@ onMounted(() => {
       </template>
     </template>
     <UModal
-      v-if="bulkDialog"
       :open="!!bulkDialog"
       :dismissible="!busy"
       :title="bulkDialog === 'approve' ? 'Ausgewählte Verträge freigeben' : 'Freigaben für Auswahl aufheben'"
@@ -609,7 +608,7 @@ onMounted(() => {
             <span class="font-medium">Gemeinsames Ablaufdatum (optional)</span>
             <UInput v-model="bulkExpiry" type="date" :disabled="busy" class="w-full" />
           </label>
-          <p v-else class="text-muted-foreground">Die Freigabe der ausgewählten Verträge wird aufgehoben.</p>
+          <p v-else class="text-muted">Die Freigabe der ausgewählten Verträge wird aufgehoben.</p>
         </div>
       </template>
       <template #footer>

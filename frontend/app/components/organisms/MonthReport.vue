@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AsyncState from '~/components/molecules/AsyncState.vue'
 import type { PersonalMonth } from '~/lib/dashboard-month'
 import { money } from '~/lib/finance'
 import { getNumberFormatter } from '~/lib/format-cache'
@@ -12,11 +13,31 @@ const tones = ['tone-lilac', 'tone-blue', 'tone-mint'] as const
       <h3 class="font-display text-base font-semibold tracking-tight">
         {{ report.label }} · {{ hours.format(report.hours) }} Stunden Unterricht
       </h3>
-      <span class="text-xs text-muted-foreground">{{ report.zone }}</span>
+      <span class="text-xs text-muted">{{ report.zone }}</span>
     </header>
-    <p v-if="!report.amounts.length" class="text-muted-foreground">
-      Für diesen Monat sind noch keine Beträge erfasst.
-    </p>
+    <AsyncState
+      v-if="!report.amounts.length"
+      state="empty"
+      icon="i-lucide-wallet"
+      :title="report.hours > 0 ? 'Beträge stehen noch aus' : 'Noch keine Beträge'"
+      :message="
+        report.hours > 0
+          ? 'Für die geplanten Unterrichtsstunden sind noch keine Beträge erfasst.'
+          : 'Für diesen Monat sind noch keine Beträge erfasst.'
+      "
+    >
+      <template #actions>
+        <UButton
+          to="/calendar"
+          color="primary"
+          variant="soft"
+          size="sm"
+          icon="i-lucide-calendar-days"
+          class="rounded-full"
+          >Kalender öffnen</UButton
+        >
+      </template>
+    </AsyncState>
     <dl v-for="amount in report.amounts" :key="amount.code" class="grid gap-3 sm:grid-cols-3">
       <div
         v-for="(row, index) in [
@@ -35,7 +56,7 @@ const tones = ['tone-lilac', 'tone-blue', 'tone-mint'] as const
       </div>
     </dl>
     <footer class="flex flex-wrap items-center justify-between gap-2">
-      <span class="text-xs text-muted-foreground"
+      <span class="text-xs text-muted"
         >Honorare netto. Zahlungen nach Eingangsdatum, einschließlich Erstattungen.</span
       >
       <UButton color="neutral" variant="outline" size="sm" class="rounded-full" to="/finance/analytics">

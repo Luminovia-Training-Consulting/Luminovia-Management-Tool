@@ -52,7 +52,7 @@ const emit = defineEmits<{
     >
       <div class="min-w-0 wrap-anywhere">
         <h3 class="font-semibold">{{ opt.title }}</h3>
-        <p class="text-sm text-muted-foreground">{{ opt.lecturer_name }}</p>
+        <p class="text-sm text-muted">{{ opt.lecturer_name }}</p>
       </div>
       <UButton
         color="neutral"

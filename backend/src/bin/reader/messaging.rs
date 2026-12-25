@@ -860,7 +860,7 @@ fn personal_chat_state_requires_current_membership_and_account() {
     ] {
         let condition = rule(name);
         for guard in [
-            r#""user_id" = auth.uid()"#,
+            r#""user_id" = (SELECT auth.uid())"#,
             r#""removed_at" IS NULL"#,
             r#""private"."reader_chat_scope""#,
         ] {

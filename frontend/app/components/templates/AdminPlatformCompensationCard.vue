@@ -159,7 +159,7 @@ onMounted(() => {
           <h3 class="font-display text-lg leading-tight font-semibold tracking-tight wrap-anywhere">
             Vergütungsstandards
           </h3>
-          <p class="text-sm text-muted-foreground wrap-anywhere">
+          <p class="text-sm text-muted wrap-anywhere">
             Standardanteile für neue und noch unbesetzte Angebote. Bereits angenommene Verträge bleiben
             unverändert.
           </p>
@@ -185,25 +185,25 @@ onMounted(() => {
     <template v-else>
       <div class="grid gap-3 sm:grid-cols-2">
         <div class="grid gap-0.5 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3">
-          <span class="text-xs font-medium text-muted-foreground">Standard-Dozierende (aktuell)</span>
+          <span class="text-xs font-medium text-muted">Standard-Dozierende (aktuell)</span>
           <strong class="font-display text-lg font-semibold tabular-nums">
             {{ formatPercentDe(policy.regular_lecturer_percent) }}
           </strong>
           <span
             v-if="policy.regular_lecturer_percent !== null && policy.regular_lecturer_percent !== undefined"
-            class="text-xs text-muted-foreground tabular-nums"
+            class="text-xs text-muted tabular-nums"
           >
             Plattformanteil: {{ formatPercentDe(100 - policy.regular_lecturer_percent) }}
           </span>
         </div>
         <div class="grid gap-0.5 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3">
-          <span class="text-xs font-medium text-muted-foreground">Senior-Dozierende (aktuell)</span>
+          <span class="text-xs font-medium text-muted">Senior-Dozierende (aktuell)</span>
           <strong class="font-display text-lg font-semibold tabular-nums">
             {{ formatPercentDe(policy.senior_lecturer_percent) }}
           </strong>
           <span
             v-if="policy.senior_lecturer_percent !== null && policy.senior_lecturer_percent !== undefined"
-            class="text-xs text-muted-foreground tabular-nums"
+            class="text-xs text-muted tabular-nums"
           >
             Plattformanteil: {{ formatPercentDe(100 - policy.senior_lecturer_percent) }}
           </span>
@@ -272,7 +272,7 @@ onMounted(() => {
           role="alert"
           :description="validation.message"
         />
-        <p v-else-if="validation.ok" class="text-xs text-muted-foreground tabular-nums">
+        <p v-else-if="validation.ok" class="text-xs text-muted tabular-nums">
           Plattformanteil bei Speicherung: Standard {{ formatPercentDe(100 - validation.regular) }} · Senior
           {{ formatPercentDe(100 - validation.senior) }}
         </p>

@@ -91,6 +91,39 @@ pub async fn verify_storage(db: &mut PgConnection) -> Result<()> {
     Ok(())
 }
 
+fn parse_origin(origin: &str) -> Result<Url> {
+    let api = Url::parse(origin).map_err(|_| BAD)?;
+    if api.scheme() != "https"
+        || api.host_str().is_none()
+        || !matches!(api.path(), "/" | "/backend/")
+        || !api.username().is_empty()
+        || api.password().is_some()
+        || api.query().is_some()
+        || api.fragment().is_some()
+    {
+        return Err(BAD);
+    }
+    Ok(api)
+}
+
+fn build_url(base: &Url, item: &DeletionObject, info: bool) -> Result<Url> {
+    validate(item)?;
+    let mut url = base.clone();
+    let has_backend_prefix = url.path() == "/backend/";
+    let mut path = url.path_segments_mut().map_err(|_| BAD)?;
+    if has_backend_prefix {
+        path.clear().extend(["backend", "storage", "v1", "object"]);
+    } else {
+        path.clear().extend(["storage", "v1", "object"]);
+    }
+    if info {
+        path.push("info");
+    }
+    path.push(&item.bucket).extend(item.path.split('/'));
+    drop(path);
+    Ok(url)
+}
+
 impl ObjectStorage {
     /// Templates never own storage objects. Do not mount a token or construct
     /// an HTTP client. A non-empty object manifest must fail closed.
@@ -104,17 +137,8 @@ impl ObjectStorage {
         if templates_only() {
             return Err(DENIED);
         }
-        let api = Url::parse(origin).map_err(|_| BAD)?;
-        if api.scheme() != "https"
-            || api.host_str().is_none()
-            || api.path() != "/"
-            || !api.username().is_empty()
-            || api.password().is_some()
-            || api.query().is_some()
-            || api.fragment().is_some()
-            || token.trim().is_empty()
-            || api_key.trim().is_empty()
-        {
+        let api = parse_origin(origin)?;
+        if token.trim().is_empty() || api_key.trim().is_empty() {
             return Err(BAD);
         }
         let mut token = HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| BAD)?;
@@ -136,16 +160,7 @@ impl ObjectStorage {
         })))
     }
     fn url(&self, item: &DeletionObject, info: bool) -> Result<Url> {
-        validate(item)?;
-        let mut url = self.0.as_ref().ok_or(DENIED)?.api.clone();
-        let mut path = url.path_segments_mut().map_err(|_| BAD)?;
-        path.clear().extend(["storage", "v1", "object"]);
-        if info {
-            path.push("info");
-        }
-        path.push(&item.bucket).extend(item.path.split('/'));
-        drop(path);
-        Ok(url)
+        build_url(&self.0.as_ref().ok_or(DENIED)?.api, item, info)
     }
     async fn call(
         &self,
@@ -215,4 +230,53 @@ fn validate_path(path: &str) -> Result<()> {
     luminovia_domain::deletion_worker::valid_path(path)
         .then_some(())
         .ok_or(INVALID)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_item() -> DeletionObject {
+        DeletionObject {
+            bucket: BUCKETS[0].to_owned(),
+            path: "folder/file.pdf".to_owned(),
+        }
+    }
+
+    #[test]
+    fn accepts_root_and_backend_origins_and_preserves_prefix() {
+        let root = parse_origin("https://example.supabase.co/").unwrap();
+        assert_eq!(
+            build_url(&root, &sample_item(), false).unwrap().as_str(),
+            "https://example.supabase.co/storage/v1/object/portal-clean/folder/file.pdf"
+        );
+        assert_eq!(
+            build_url(&root, &sample_item(), true).unwrap().as_str(),
+            "https://example.supabase.co/storage/v1/object/info/portal-clean/folder/file.pdf"
+        );
+
+        let selfhost = parse_origin("https://cms.luminovia.org/backend/").unwrap();
+        assert_eq!(
+            build_url(&selfhost, &sample_item(), false)
+                .unwrap()
+                .as_str(),
+            "https://cms.luminovia.org/backend/storage/v1/object/portal-clean/folder/file.pdf"
+        );
+        assert_eq!(
+            build_url(&selfhost, &sample_item(), true).unwrap().as_str(),
+            "https://cms.luminovia.org/backend/storage/v1/object/info/portal-clean/folder/file.pdf"
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_storage_origins() {
+        for bad in [
+            "http://cms.luminovia.org/backend/",
+            "https://cms.luminovia.org/other/",
+            "https://cms.luminovia.org/backend",
+            "https://cms.luminovia.org/backend/?x=1",
+        ] {
+            assert!(parse_origin(bad).is_err(), "{bad}");
+        }
+    }
 }

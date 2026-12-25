@@ -74,7 +74,7 @@ pub(super) async fn existing(
             .expr_as(text("id"), "id")
             .expr_as(text("request_payload"), "request_payload")
             .from(("private", "work_edit_tasks"))
-            .and_where(Expr::col("creator_id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("creator_id").eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col("client_id").eq(uuid(client))),
     );
     Ok(sqlx::query_as_with(sql, args).fetch_optional(db).await?)
@@ -91,7 +91,7 @@ pub(super) async fn history(
             .columns(["task_id", "actor_id", "before_state", "after_state"])
             .values_panic([
                 uuid(key),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(before).cast_as("text").cast_as("jsonb"),
                 Expr::val(after).cast_as("text").cast_as("jsonb"),
             ]),
@@ -217,7 +217,7 @@ fn create(f: TaskFields<'_>, source: Option<String>, client: String, payload: St
             "request_payload",
         ])
         .values_panic([
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             uuid(f.target),
             Expr::val(f.scope),
             Expr::val(f.title.to_owned()),

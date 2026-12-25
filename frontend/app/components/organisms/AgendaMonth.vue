@@ -43,7 +43,7 @@ function description(key: string) {
 </script>
 <template>
   <div
-    class="min-w-0 overflow-hidden rounded-2xl border border-t-4 border-hairline border-t-calendar bg-card shadow-xs"
+    class="min-w-0 overflow-hidden rounded-2xl border border-t-4 border-hairline border-t-calendar bg-default shadow-xs"
     role="group"
     aria-label="Monatsansicht"
   >
@@ -52,7 +52,7 @@ function description(key: string) {
         v-for="(name, index) in weekdays"
         :key="name"
         class="py-2.5 text-center text-[0.7rem] font-semibold tracking-wider uppercase sm:text-xs"
-        :class="index >= 5 ? 'text-calendar-peach' : 'text-muted-foreground'"
+        :class="index >= 5 ? 'text-calendar-peach' : 'text-muted'"
         >{{ name }}</span
       >
     </div>
@@ -63,7 +63,7 @@ function description(key: string) {
         :key="cell.key"
         class="relative grid min-h-16 min-w-0 grid-cols-1 content-start gap-1 px-1 py-1.5 text-xs sm:min-h-20 md:min-h-28 md:px-1.5"
         :class="[
-          cell.weekend ? 'bg-surface-muted/40' : 'bg-card',
+          cell.weekend ? 'bg-surface-muted/40' : 'bg-default',
           day === cell.key ? 'bg-calendar/10 ring-2 ring-calendar ring-inset' : '',
         ]"
       >
@@ -74,17 +74,17 @@ function description(key: string) {
           :aria-pressed="day === cell.key"
           :aria-label="description(cell.key)"
           :aria-current="cell.key === today ? 'date' : undefined"
-          class="absolute inset-0 h-auto min-h-0 rounded-none p-0 hover:bg-calendar/15 focus-visible:z-10"
+          class="absolute inset-0 h-auto min-h-11 rounded-none p-0 hover:bg-calendar/15 focus-visible:z-10 md:min-h-0"
           @click="$emit('select', cell.key)"
         />
         <span
           class="pointer-events-none grid size-7 place-items-center justify-self-center rounded-full text-sm font-semibold tabular-nums md:justify-self-start"
           :class="
             cell.key === today
-              ? 'bg-primary text-primary-foreground shadow-sm'
+              ? 'bg-primary text-inverted shadow-sm'
               : cell.weekend
-                ? 'text-muted-foreground'
-                : 'text-foreground'
+                ? 'text-muted'
+                : 'text-default'
           "
           aria-hidden="true"
           >{{ cell.number }}</span
@@ -107,7 +107,7 @@ function description(key: string) {
           type="button"
           color="neutral"
           variant="ghost"
-          class="relative z-10 hidden h-auto min-h-0 min-w-0 justify-start truncate rounded-md border-l-[3px] px-1.5 py-0.5 text-left text-[0.7rem] leading-tight font-medium text-foreground md:block"
+          class="relative z-10 hidden h-auto min-h-0 min-w-0 justify-start truncate rounded-md border-l-[3px] px-1.5 py-0.5 text-left text-[0.7rem] leading-tight font-medium text-default md:block"
           :class="[chip.tone.chip, isSelectedChip(chip.item) ? 'ring-2 ring-primary/60' : '']"
           :aria-label="'Details: ' + chip.item.title"
           :aria-pressed="isSelectedChip(chip.item)"
@@ -116,7 +116,7 @@ function description(key: string) {
         >
         <span
           v-if="cell.items.length > 3"
-          class="pointer-events-none hidden px-1.5 text-left text-[0.7rem] font-medium text-muted-foreground md:block"
+          class="pointer-events-none hidden px-1.5 text-left text-[0.7rem] font-medium text-muted md:block"
           >+{{ cell.items.length - 3 }} weitere</span
         >
       </div>

@@ -1,7 +1,7 @@
 //! Persistence operations for leaving a waitlist.
 use super::super::{DENIED, Result};
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
-use sea_query::{Expr, ExprTrait, Func, JoinType, Order, Query};
+use sea_query::{Expr, ExprTrait, JoinType, Order, Query};
 use sqlx::PgConnection;
 
 pub(super) async fn leave(db: &mut PgConnection, job_id: &str) -> Result<()> {
@@ -23,7 +23,7 @@ pub(super) async fn leave(db: &mut PgConnection, job_id: &str) -> Result<()> {
             Query::delete()
                 .from_table(("private", table))
                 .and_where(Expr::col(column).eq(uuid(job_id)))
-                .and_where(Expr::col("user_id").eq(Func::cust("auth.uid"))),
+                .and_where(Expr::col("user_id").eq(crate::invoice_repository::builder::auth_uid())),
         );
         sqlx::query_with(sql, args).execute(&mut *db).await?;
     }

@@ -286,7 +286,7 @@ function exportJson() {
   <AsyncState v-else-if="!value" state="empty" message="Das LMS ist für diese Installation deaktiviert." />
   <template v-else>
     <div v-if="filteredItems.length" class="flex flex-wrap items-center justify-between gap-2 text-sm">
-      <p class="text-muted-foreground tabular-nums" aria-live="polite">
+      <p class="text-muted tabular-nums" aria-live="polite">
         {{ filteredItems.length }} {{ filteredItems.length === 1 ? 'Kurs' : 'Kurse' }} auf dieser Seite
       </p>
       <UBadge
@@ -320,27 +320,28 @@ function exportJson() {
         </div>
         <div class="space-y-1">
           <h3 class="font-display text-lg leading-snug font-semibold tracking-tight">{{ row.title }}</h3>
-          <p v-if="row.instructor_names.length" class="flex items-center gap-1.5 text-muted-foreground">
+          <p v-if="row.instructor_names.length" class="flex items-center gap-1.5 text-muted">
             <UIcon name="i-lucide-user-round" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
             <span>{{ row.instructor_names.join(', ') }}</span>
           </p>
         </div>
-        <p v-if="row.starts_at" class="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+        <p v-if="row.starts_at" class="flex items-center gap-1.5 text-xs text-muted tabular-nums">
           <UIcon name="i-lucide-calendar-days" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
           <span>{{ courseTime(row.starts_at, row.time_zone) }} · {{ row.time_zone }}</span>
         </p>
         <div v-if="row.lms_enabled" class="grid gap-1.5">
-          <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <div class="flex items-center justify-between gap-2 text-xs text-muted">
             <span>Fortschritt</span>
             <span class="tabular-nums"
               >{{ row.elapsed_session_count }} von {{ row.session_count }} Terminen vergangen</span
             >
           </div>
-          <progress
-            :value="row.elapsed_session_count"
+          <UProgress
+            :model-value="row.elapsed_session_count"
             :max="Math.max(row.session_count, 1)"
+            size="sm"
+            :ui="{ base: 'bg-surface-muted', indicator: 'bg-tone' }"
             :aria-label="'Fortschritt ' + row.title"
-            class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-tone [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-tone"
           />
         </div>
         <div class="mt-auto flex flex-wrap gap-2 pt-1">
@@ -392,9 +393,7 @@ function exportJson() {
         @click="page()"
         >Zurück</UButton
       >
-      <span class="text-sm font-medium text-muted-foreground tabular-nums"
-        >Seite {{ filter.pages.length }}</span
-      >
+      <span class="text-sm font-medium text-muted tabular-nums">Seite {{ filter.pages.length }}</span>
       <UButton
         color="neutral"
         variant="outline"

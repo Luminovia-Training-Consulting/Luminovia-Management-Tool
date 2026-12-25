@@ -180,7 +180,7 @@ function onStatusTab(value: string | number) {
               {{ wikiCategoryLabel(item, appLocale) || 'Ohne Kategorie' }}
             </UBadge>
           </div>
-          <p class="w-full text-xs text-muted-foreground tabular-nums">
+          <p class="w-full text-xs text-muted tabular-nums">
             v{{ item.version }} · {{ formatDateTimeDe(item.updated_at) }}
           </p>
         </UButton>

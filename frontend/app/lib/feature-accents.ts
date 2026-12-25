@@ -1,8 +1,10 @@
+import { toneCycle, tonePalette, type AccentTone } from './tones'
+
 /**
  * Deterministic colour accents for course, readiness, job and template cards.
- * Class strings are spelled out in full so Tailwind can detect them statically.
+ * Class strings come from the shared semantic `tonePalette` so Tailwind scans them statically.
  */
-export type FeatureAccentTone = 'mint' | 'peach' | 'yellow' | 'lilac' | 'pink' | 'blue'
+export type FeatureAccentTone = AccentTone
 
 export interface FeatureAccent {
   tone: FeatureAccentTone
@@ -20,71 +22,29 @@ export interface FeatureAccent {
   rail: string
 }
 
-const palette: Record<FeatureAccentTone, FeatureAccent> = {
-  mint: {
-    tone: 'mint',
-    top: 'border-t-calendar-mint',
-    wash: 'from-calendar-mint/10',
-    chip: 'bg-calendar-mint/15 text-calendar-mint',
-    ink: 'text-calendar-mint',
-    stroke: 'stroke-calendar-mint',
-    rail: 'border-l-calendar-mint',
-  },
-  peach: {
-    tone: 'peach',
-    top: 'border-t-calendar-peach',
-    wash: 'from-calendar-peach/10',
-    chip: 'bg-calendar-peach/15 text-calendar-peach',
-    ink: 'text-calendar-peach',
-    stroke: 'stroke-calendar-peach',
-    rail: 'border-l-calendar-peach',
-  },
-  yellow: {
-    tone: 'yellow',
-    top: 'border-t-calendar-yellow',
-    wash: 'from-calendar-yellow/10',
-    chip: 'bg-calendar-yellow/15 text-calendar-yellow',
-    ink: 'text-calendar-yellow',
-    stroke: 'stroke-calendar-yellow',
-    rail: 'border-l-calendar-yellow',
-  },
-  lilac: {
-    tone: 'lilac',
-    top: 'border-t-calendar-lilac',
-    wash: 'from-calendar-lilac/10',
-    chip: 'bg-calendar-lilac/15 text-calendar-lilac',
-    ink: 'text-calendar-lilac',
-    stroke: 'stroke-calendar-lilac',
-    rail: 'border-l-calendar-lilac',
-  },
-  pink: {
-    tone: 'pink',
-    top: 'border-t-calendar-pink',
-    wash: 'from-calendar-pink/10',
-    chip: 'bg-calendar-pink/15 text-calendar-pink',
-    ink: 'text-calendar-pink',
-    stroke: 'stroke-calendar-pink',
-    rail: 'border-l-calendar-pink',
-  },
-  blue: {
-    tone: 'blue',
-    top: 'border-t-primary',
-    wash: 'from-primary/10',
-    chip: 'bg-primary/15 text-primary',
-    ink: 'text-primary',
-    stroke: 'stroke-primary',
-    rail: 'border-l-primary',
-  },
+function toFeatureAccent(tone: FeatureAccentTone): FeatureAccent {
+  const entry = tonePalette[tone]
+  return {
+    tone,
+    top: entry.top,
+    wash: entry.wash,
+    chip: entry.chip,
+    ink: entry.ink,
+    stroke: entry.stroke,
+    rail: entry.rail,
+  }
 }
 
-export const featureAccentOrder: readonly FeatureAccentTone[] = [
-  'mint',
-  'peach',
-  'yellow',
-  'lilac',
-  'pink',
-  'blue',
-]
+const palette: Record<FeatureAccentTone, FeatureAccent> = {
+  mint: toFeatureAccent('mint'),
+  peach: toFeatureAccent('peach'),
+  yellow: toFeatureAccent('yellow'),
+  lilac: toFeatureAccent('lilac'),
+  pink: toFeatureAccent('pink'),
+  blue: toFeatureAccent('blue'),
+}
+
+export const featureAccentOrder: readonly FeatureAccentTone[] = toneCycle
 
 function accentIndex(key: string | number): number {
   if (typeof key === 'number') return Math.abs(Math.trunc(key)) % featureAccentOrder.length

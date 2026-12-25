@@ -145,18 +145,54 @@ export function readMyWaitlist(ctx: JobInsightsContext, force = false): Promise<
   )
 }
 
-export async function leaveJobWaitlist(ctx: JobInsightsContext, jobId: string): Promise<WaitlistEntry> {
+export function readJobWaitlist(
+  ctx: JobInsightsContext,
+  jobId: string,
+  force = false,
+): Promise<WaitlistEntry> {
   const parsedJobId = z.uuid().parse(jobId)
+  return fetchPortalQuery(
+    {
+      userId: ctx.session.user.id,
+      key: `${WAITLIST_CACHE_PREFIX}job:${parsedJobId}`,
+      ttlMs: INSIGHTS_TTL_MS,
+      force,
+      signal: ctx.signal,
+    },
+    async (signal) => {
+      const raw = await sessionRequest(
+        ctx.client,
+        ctx.session,
+        'job_waitlist',
+        { p_job_id: parsedJobId },
+        signal,
+      )
+      return waitlistEntrySchema.parse(raw)
+    },
+  )
+}
+
+export async function setJobWaitlist(
+  ctx: JobInsightsContext,
+  jobId: string,
+  join: boolean,
+): Promise<WaitlistEntry> {
+  const parsedJobId = z.uuid().parse(jobId)
+  const parsedJoin = z.boolean().parse(join)
   const raw = await sessionRequest(
     ctx.client,
     ctx.session,
     'set_job_waitlist',
     {
       p_job_id: parsedJobId,
-      p_join: false,
+      p_join: parsedJoin,
     },
     ctx.signal,
   )
   invalidatePortalQueries(WAITLIST_CACHE_PREFIX)
   return waitlistEntrySchema.parse(raw)
+}
+
+export function leaveJobWaitlist(ctx: JobInsightsContext, jobId: string): Promise<WaitlistEntry> {
+  return setJobWaitlist(ctx, jobId, false)
 }

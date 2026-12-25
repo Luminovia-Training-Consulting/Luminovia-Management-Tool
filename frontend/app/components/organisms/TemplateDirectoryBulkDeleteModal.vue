@@ -78,7 +78,7 @@ function onConfirm() {
             >
               <div class="min-w-0">
                 <p class="font-medium wrap-anywhere">{{ templateName(item.row) }}</p>
-                <p v-if="item.linkedCount > 0" class="text-xs text-muted-foreground">
+                <p v-if="item.linkedCount > 0" class="text-xs text-muted">
                   {{ item.linkedCount }} verknüpfte Durchführung(en) verhindern die Löschung.
                 </p>
               </div>
@@ -115,7 +115,7 @@ function onConfirm() {
               label="Ich verstehe, dass diese Löschung unwiderruflich ist."
               @update:model-value="bulkAck = $event === true"
             />
-            <label class="grid gap-1 text-xs text-muted-foreground">
+            <label class="grid gap-1 text-xs text-muted">
               Zur Bestätigung DELETE eingeben
               <UInput
                 :model-value="bulkConfirmText"

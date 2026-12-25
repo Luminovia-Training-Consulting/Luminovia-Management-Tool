@@ -2,7 +2,7 @@
 //! All values remain bound. Never vary the projection based on caller data.
 use super::{INVALID, ReadError, Result, Versions};
 use crate::invoice_repository::builder::uuid;
-use sea_query::{Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query, SelectStatement};
 use sqlx::{PgConnection, Row};
 use std::sync::LazyLock;
 
@@ -20,7 +20,7 @@ pub(in crate::invoice_repository) fn own(
     claim: &str,
     version: Option<i32>,
 ) -> SelectStatement {
-    let uid: Expr = Func::cust("auth.uid").into();
+    let uid: Expr = crate::invoice_repository::builder::auth_uid();
     Query::select()
         .expr_as(Expr::col(("f", "amount")).cast_as("text"), "amount")
         .expr_as(
@@ -193,7 +193,7 @@ pub(in crate::invoice_repository) async fn latest(
                     "o",
                     Expr::col(("o", "id")).equals(("v", "id")),
                 )
-                .and_where(Expr::from(Func::cust("auth.uid")).eq(uuid(actor)))
+                .and_where(crate::invoice_repository::builder::auth_uid().eq(uuid(actor)))
                 .and_where(Expr::col(("o", "job_id")).eq(
                     sea_query::extension::postgres::PgFunc::any(
                         Expr::val(jobs.to_vec()).cast_as("text[]").cast_as("uuid[]"),

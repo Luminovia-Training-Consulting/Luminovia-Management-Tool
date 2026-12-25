@@ -204,7 +204,7 @@ fn course_scopes_are_distinct_and_parameter_independent() {
 }
 
 pub(super) fn contact_events(write: sea_query::InsertStatement) -> WithQuery {
-    use sea_query::{CommonTableExpression, Func};
+    use sea_query::CommonTableExpression;
     let mut changed = CommonTableExpression::new();
     changed.table_name("changed").column("target").query(write);
     let mut transition = Query::insert();
@@ -213,7 +213,7 @@ pub(super) fn contact_events(write: sea_query::InsertStatement) -> WithQuery {
         .columns(["actor_id", "action", "resource_id"])
         .select_from_checked(
             Query::select()
-                .expr(Func::cust("auth.uid"))
+                .expr(crate::invoice_repository::builder::auth_uid())
                 .expr(Expr::Constant("course.contact_changed".into()))
                 .expr(Expr::col("target"))
                 .from("changed")

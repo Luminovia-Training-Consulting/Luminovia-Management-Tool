@@ -2,7 +2,7 @@
 //! The offline installer fingerprints these same builders, including reversals.
 use super::{INVALID, PgConnection, Result, dao, source};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, InsertStatement, Query};
+use sea_query::{Expr, ExprTrait, InsertStatement, Query};
 use std::sync::LazyLock;
 #[derive(Default)]
 pub(in crate::invoice_repository::claims) struct Invoice<'a> {
@@ -44,7 +44,7 @@ fn optional(value: Option<&str>) -> Expr {
 impl Command<'_> {
     fn build(self) -> (&'static source::Source, bool, InsertStatement) {
         let mut q = Query::insert();
-        let actor = Func::cust("auth.uid").into();
+        let actor = crate::invoice_repository::builder::auth_uid();
         let (source, reverse) = match self {
             Self::Register(v) => {
                 q.into_table(("private", "receivable_new"))

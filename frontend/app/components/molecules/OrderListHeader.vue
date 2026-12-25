@@ -67,7 +67,7 @@ const emit = defineEmits<{
       </template>
     </div>
     <SearchField v-model="query" label="Geladene Aufträge durchsuchen" placeholder="Auftrag suchen" />
-    <p v-if="showLimitNotice" class="text-xs text-muted-foreground">
+    <p v-if="showLimitNotice" class="text-xs text-muted">
       Die Liste ist auf 100 Aufträge begrenzt. Weitere Termine findest du in der Monatsansicht.
     </p>
   </header>

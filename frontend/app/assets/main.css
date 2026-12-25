@@ -46,7 +46,7 @@
   --sidebar-blob-coral: #ffae9a;
   /* Nuxt UI v4 semantic token mapping (light mode). */
   --ui-primary: var(--primary);
-  --ui-secondary: var(--secondary);
+  --ui-secondary: var(--calendar-slate);
   --ui-success: var(--success);
   --ui-info: var(--info);
   --ui-warning: var(--warning);
@@ -55,13 +55,17 @@
   --ui-bg-muted: var(--surface-muted);
   --ui-bg-elevated: var(--elevated);
   --ui-bg-accented: var(--accent);
+  --ui-bg-inverted: var(--foreground);
   --ui-text: var(--foreground);
   --ui-text-toned: var(--foreground);
   --ui-text-muted: var(--muted-foreground);
+  --ui-text-dimmed: color-mix(in oklab, var(--muted-foreground) 85%, var(--surface));
   --ui-text-highlighted: var(--foreground);
+  --ui-text-inverted: var(--surface);
   --ui-border: var(--hairline);
   --ui-border-muted: var(--hairline);
   --ui-border-accented: var(--input);
+  --ui-border-inverted: var(--foreground);
   --ui-radius: 0.75rem;
 }
 .dark {
@@ -98,7 +102,7 @@
   --tint-wash-strong: 30%;
   /* Nuxt UI v4 semantic token mapping (dark mode). */
   --ui-primary: var(--primary);
-  --ui-secondary: var(--secondary);
+  --ui-secondary: var(--calendar-slate);
   --ui-success: var(--success);
   --ui-info: var(--info);
   --ui-warning: var(--warning);
@@ -107,13 +111,17 @@
   --ui-bg-muted: var(--surface-muted);
   --ui-bg-elevated: var(--elevated);
   --ui-bg-accented: var(--accent);
+  --ui-bg-inverted: var(--foreground);
   --ui-text: var(--foreground);
   --ui-text-toned: var(--foreground);
   --ui-text-muted: var(--muted-foreground);
+  --ui-text-dimmed: color-mix(in oklab, var(--muted-foreground) 82%, var(--surface));
   --ui-text-highlighted: var(--foreground);
+  --ui-text-inverted: var(--surface);
   --ui-border: var(--hairline);
   --ui-border-muted: var(--hairline);
   --ui-border-accented: var(--input);
+  --ui-border-inverted: var(--foreground);
 }
 @theme inline {
   --color-canvas: var(--canvas);
@@ -150,7 +158,7 @@
   --color-card-foreground: var(--foreground);
   --color-popover: var(--elevated);
   --color-popover-foreground: var(--foreground);
-  --color-muted: var(--secondary);
+  --color-muted: var(--surface-muted);
   --color-secondary-foreground: var(--foreground);
   --color-accent-foreground: var(--foreground);
   --color-border: var(--hairline);
@@ -214,9 +222,6 @@
 @utility surface-tone {
   background-color: color-mix(in oklab, var(--tone, var(--primary)) var(--tint-wash), var(--surface));
 }
-@utility surface-tone-strong {
-  background-color: color-mix(in oklab, var(--tone, var(--primary)) var(--tint-wash-strong), var(--surface));
-}
 /* Rich coloured KPI tile surface matching the dashboard overview cards. */
 @utility surface-tile {
   background-color: color-mix(in oklab, var(--tone, var(--primary)) var(--tint-wash-strong), var(--surface));
@@ -227,6 +232,11 @@
   );
   border-color: color-mix(in oklab, var(--tone, var(--primary)) 46%, var(--hairline));
 }
+/* Primary brand gradient for hero actions; uses theme-independent brand stops. */
+@utility btn-brand-gradient {
+  background-color: var(--brand);
+  background-image: linear-gradient(135deg, var(--brand), var(--brand-deep));
+}
 /* Navy navigation rail with the playful colour drops of the original portal. */
 @utility sidebar-surface {
   background:
@@ -236,12 +246,125 @@
     radial-gradient(ellipse 4.5rem 4.5rem at 2% 106%, var(--sidebar-blob-coral) 99%, transparent),
     linear-gradient(160deg, var(--sidebar-from), var(--sidebar-to));
 }
-@utility text-balance-pretty {
-  text-wrap: pretty;
-}
 @utility list-row-virtual {
   content-visibility: auto;
   contain-intrinsic-size: auto 96px;
+}
+
+@keyframes portal-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* Subtle horizontal loading bar shimmer (AgendaResults). */
+@utility shimmer-bar {
+  position: relative;
+  overflow: hidden;
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in oklab, var(--calendar) 85%, transparent) 50%,
+      transparent 100%
+    );
+    transform: translateX(-100%);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    &::after {
+      animation: portal-shimmer 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .portal-fade-enter-active,
+  .portal-fade-leave-active {
+    transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .portal-fade-enter-from,
+  .portal-fade-leave-to {
+    opacity: 0;
+  }
+
+  .portal-page-enter-active {
+    transition:
+      opacity 160ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .portal-page-leave-active {
+    transition:
+      opacity 120ms cubic-bezier(0.4, 0, 1, 1),
+      transform 120ms cubic-bezier(0.4, 0, 1, 1);
+  }
+  .portal-page-enter-from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  .portal-page-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  .portal-inspector-enter-active {
+    transition:
+      opacity 170ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 170ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .portal-inspector-leave-active {
+    transition:
+      opacity 130ms cubic-bezier(0.4, 0, 1, 1),
+      transform 130ms cubic-bezier(0.4, 0, 1, 1);
+  }
+  .portal-inspector-enter-from,
+  .portal-inspector-leave-to {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+
+  .portal-banner-enter-active {
+    transition:
+      opacity 160ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .portal-banner-leave-active {
+    transition:
+      opacity 130ms cubic-bezier(0.4, 0, 1, 1),
+      transform 130ms cubic-bezier(0.4, 0, 1, 1);
+  }
+  .portal-banner-enter-from,
+  .portal-banner-leave-to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  .portal-banner-move {
+    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .portal-chip-enter-active {
+    transition:
+      opacity 140ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .portal-chip-leave-active {
+    transition:
+      opacity 120ms cubic-bezier(0.4, 0, 1, 1),
+      transform 120ms cubic-bezier(0.4, 0, 1, 1);
+  }
+  .portal-chip-enter-from,
+  .portal-chip-leave-to {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  .portal-chip-move {
+    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
 }
 
 @layer base {
@@ -279,9 +402,12 @@
     html {
       scroll-behavior: auto !important;
     }
-    * {
-      transition-duration: 0s !important;
-      animation-duration: 0s !important;
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
     }
   }
   @media print {

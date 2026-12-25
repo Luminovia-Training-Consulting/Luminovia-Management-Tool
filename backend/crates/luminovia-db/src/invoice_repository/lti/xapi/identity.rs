@@ -16,7 +16,7 @@ tokio::task_local! {static POOL: PgPool;}
 impl InvoiceRepository {
     pub async fn with_xapi_key(mut self, options: PgConnectOptions) -> Result<Self> {
         let pool = PgPoolOptions::new()
-            .max_connections(1)
+            .max_connections(4)
             .acquire_timeout(Duration::from_secs(2))
             .idle_timeout(Some(Duration::from_secs(60)))
             .max_lifetime(Some(Duration::from_secs(900)))

@@ -404,7 +404,7 @@ function grant() {
       </template>
     </div>
     <p v-if="!list.grants.length">Keine Freigaben vorhanden.</p>
-    <p v-else-if="!filteredGrants.length" class="text-sm text-muted-foreground">
+    <p v-else-if="!filteredGrants.length" class="text-sm text-muted">
       Keine Freigaben für diesen Filter gefunden.
     </p>
     <UCard
@@ -429,7 +429,7 @@ function grant() {
           square
           color="neutral"
           variant="ghost"
-          class="size-9 min-h-9 rounded-full"
+          class="size-11 lg:size-9 min-h-11 lg:min-h-9 rounded-full"
           :icon="copiedKey === 'mail:' + item.id ? 'i-lucide-check' : 'i-lucide-copy'"
           aria-label="E-Mail kopieren"
           @click="copyField('mail:' + item.id, item.grantee_email)"
@@ -447,7 +447,7 @@ function grant() {
           square
           color="neutral"
           variant="ghost"
-          class="size-9 min-h-9 rounded-full"
+          class="size-11 lg:size-9 min-h-11 lg:min-h-9 rounded-full"
           :icon="copiedKey === 'course:' + item.id ? 'i-lucide-check' : 'i-lucide-copy'"
           aria-label="Kurs-ID kopieren"
           @click="copyField('course:' + item.id, item.course_id)"

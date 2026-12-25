@@ -1,6 +1,6 @@
 //! Comment inserts and revision history use the actor of the authenticated transaction.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::PgConnection;
 
 fn target(id: Option<&str>) -> Expr {
@@ -23,7 +23,7 @@ pub(super) async fn add(
             .values_panic([
                 target(job),
                 target(template),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(request),
                 Expr::val(body.to_owned()),
             ])
@@ -51,7 +51,7 @@ pub(super) async fn edit_revision(
             .values_panic([
                 uuid(id),
                 Expr::val(version),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(previous.to_owned()),
                 Expr::Constant("edit".into()),
             ]),

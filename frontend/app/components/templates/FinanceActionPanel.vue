@@ -215,6 +215,7 @@ onScopeDispose(() => controller.abort())
   <UModal
     :open="true"
     :title="!invoiceId ? 'Rechnung einreichen' : mode === 'staff' ? 'Rechnung prüfen' : 'Rechnungsdetails'"
+    description="Rechnungsdaten, Belege und Prüfstatus verwalten."
     :dismissible="!busy"
     :ui="{
       content: 'max-h-[min(92dvh,56rem)] w-[calc(100%-2rem)] sm:max-w-[56rem]',

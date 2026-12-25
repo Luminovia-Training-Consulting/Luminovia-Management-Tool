@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{HashMap, HashSet};
 mod activity;
-mod attendance;
+pub(crate) mod attendance;
 mod registration_dao;
 pub use registration_dao::registration_statements;
 mod chat;
@@ -38,8 +38,10 @@ struct Run {
     p_run_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseEnrolmentRunInput"))]
 #[serde(deny_unknown_fields)]
-struct Course {
+pub(crate) struct Course {
     p_course_run_id: String,
 }
 fn id(s: &str) -> Result<String> {

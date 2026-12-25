@@ -209,29 +209,69 @@ mod scope {
     }
 
     pub(super) fn planner_runs() -> SelectStatement {
+        let confirmed_run = || {
+            Expr::exists(
+                Query::select()
+                    .expr(Expr::val(1))
+                    .from_as(("public", "jobs"), "j")
+                    .join_as(
+                        JoinType::InnerJoin,
+                        ("public", "job_claims"),
+                        "c",
+                        Expr::col(("c", "job_id")).equals(("j", "id")),
+                    )
+                    .and_where(Expr::col(("j", "course_run_id")).equals(("r", "id")))
+                    .and_where(Expr::col(("c", "status")).eq("confirmed"))
+                    .take(),
+            )
+        };
+        let is_manager = grant("courses.manage");
+        let allowed_path = || path().eq("/rpc/calendar_course_runs");
+        let allowed_identity = || operational().or(scalar_field("reader_identity", "participant"));
+        let manager_runs = Query::select()
+            .columns([
+                ("r", "id"),
+                ("r", "organisation_id"),
+                ("r", "template_id"),
+                ("r", "time_zone"),
+                ("t", "title"),
+                ("o", "name"),
+            ])
+            .from_as(("public", "course_runs"), "r")
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "installation_identity"),
+                "i",
+                Expr::val(true),
+            )
+            .join_as(
+                JoinType::LeftJoin,
+                ("public", "organisations"),
+                "o",
+                Expr::col(("o", "id")).equals(("r", "organisation_id")),
+            )
+            .join_as(
+                JoinType::LeftJoin,
+                ("public", "course_templates"),
+                "t",
+                Expr::col(("t", "id")).equals(("r", "template_id")),
+            )
+            .and_where(allowed_path())
+            .and_where(allowed_identity())
+            .and_where(is_manager.clone())
+            .and_where(Expr::col(("r", "archived_at")).is_null())
+            .and_where(Expr::col(("r", "published")).or(confirmed_run()))
+            .take();
+
         let same_template = Expr::col(("t", "owner_organisation_id"))
             .is_null()
             .or(Expr::col(("t", "owner_organisation_id")).equals(("r", "organisation_id")));
-        let template_visible = Expr::col(("a", "manager")).or(same_template.and(
+        let template_visible = same_template.and(
             Expr::col(("a", "teacher"))
                 .or(Expr::col(("a", "learner")))
                 .or(Expr::col(("a", "client"))),
-        ));
-        let confirmed_run = Expr::exists(
-            Query::select()
-                .expr(Expr::val(1))
-                .from_as(("public", "jobs"), "j")
-                .join_as(
-                    JoinType::InnerJoin,
-                    ("public", "job_claims"),
-                    "c",
-                    Expr::col(("c", "job_id")).equals(("j", "id")),
-                )
-                .and_where(Expr::col(("j", "course_run_id")).equals(("r", "id")))
-                .and_where(Expr::col(("c", "status")).eq("confirmed"))
-                .take(),
         );
-        Query::select()
+        let scoped_runs = Query::select()
             .columns([
                 ("r", "id"),
                 ("r", "organisation_id"),
@@ -253,7 +293,7 @@ mod scope {
                 "r",
                 Expr::col(("r", "id"))
                     .equals(("a", "id"))
-                    .and(Expr::col(("r", "published")).or(confirmed_run))
+                    .and(Expr::col(("r", "published")).or(confirmed_run()))
                     .and(Expr::col(("r", "archived_at")).is_null()),
             )
             .join_as(
@@ -270,13 +310,18 @@ mod scope {
                     .equals(("r", "template_id"))
                     .and(template_visible),
             )
-            .and_where(path().eq("/rpc/calendar_course_runs"))
-            .and_where(operational().or(scalar_field("reader_identity", "participant")))
+            .and_where(allowed_path())
+            .and_where(allowed_identity())
+            .and_where(is_manager.not())
             .and_where(
-                Expr::col(("a", "manager")).or(Expr::col(("a", "teacher"))
-                    .or(Expr::col(("a", "client")).or(Expr::col(("a", "learner"))))),
+                Expr::col(("a", "teacher"))
+                    .or(Expr::col(("a", "client")).or(Expr::col(("a", "learner")))),
             )
-            .take()
+            .take();
+
+        let mut union = manager_runs;
+        union.union(UnionType::All, scoped_runs);
+        union
     }
     pub(super) fn planner_course_slots() -> SelectStatement {
         Query::select()
@@ -285,6 +330,11 @@ mod scope {
                 ("s", "course_run_id"),
                 ("s", "starts_at"),
                 ("s", "ends_at"),
+                ("r", "template_id"),
+                ("r", "organisation_id"),
+                ("r", "time_zone"),
+                ("r", "title"),
+                ("r", "name"),
             ])
             .from_as(("public", "course_sessions"), "s")
             .join_as(
@@ -690,4 +740,28 @@ fn calendar_metadata_uses_optional_customer_scope() {
     );
     let topics = scope::planner_topics().to_string(PostgresQueryBuilder);
     assert!(topics.contains(" UNION ") && !topics.contains(" UNION ALL "));
+    let runs = scope::planner_runs().to_string(PostgresQueryBuilder);
+    assert!(runs.contains(" UNION ALL "), "{runs}");
+    assert!(
+        runs.contains(r#"INNER JOIN "private"."installation_identity" AS "i""#),
+        "{runs}"
+    );
+    assert!(runs.contains("NOT EXISTS("), "{runs}");
+    let course_slots = scope::planner_course_slots().to_string(PostgresQueryBuilder);
+    for col in [
+        r#""s"."id""#,
+        r#""s"."course_run_id""#,
+        r#""s"."starts_at""#,
+        r#""s"."ends_at""#,
+        r#""r"."template_id""#,
+        r#""r"."organisation_id""#,
+        r#""r"."time_zone""#,
+        r#""r"."title""#,
+        r#""r"."name""#,
+    ] {
+        assert!(
+            course_slots.contains(col),
+            "{col} missing in {course_slots}"
+        );
+    }
 }

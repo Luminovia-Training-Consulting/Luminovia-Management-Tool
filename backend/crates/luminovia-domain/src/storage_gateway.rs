@@ -123,6 +123,8 @@ header_up -apikey
 header_up -Cookie
 header_up -Referer
 header_up -sb-api-key
+header_up X-Real-IP {remote_host}
+header_up -CF-Connecting-IP
 header_down -X-Request-Id
 transport http {
 dial_timeout 2s
@@ -140,6 +142,8 @@ header_up -Cookie
 header_up -Referer
 header_up -apikey
 header_up -sb-api-key
+header_up X-Real-IP {remote_host}
+header_up -CF-Connecting-IP
 header_down -X-Request-Id
 transport http {
 dial_timeout 2s
@@ -477,7 +481,8 @@ header_up -Forwarded
 header_up -X-Forwarded-For
 header_up -X-Forwarded-Host
 header_up -X-Forwarded-Proto
-header_up -X-Real-IP
+header_up X-Real-IP {remote_host}
+header_up -CF-Connecting-IP
 header_up -Proxy-Authorization
 header_up -X-API-Key
 header_up -X-Supabase-Api-Key
@@ -543,7 +548,8 @@ header_up -Forwarded
 header_up -X-Forwarded-For
 header_up -X-Forwarded-Host
 header_up -X-Forwarded-Proto
-header_up -X-Real-IP
+header_up X-Real-IP {remote_host}
+header_up -CF-Connecting-IP
 header_up -Proxy-Authorization
 header_up -X-API-Key
 header_up -X-Supabase-Api-Key
@@ -702,7 +708,8 @@ header_up -Forwarded
 header_up -X-Forwarded-For
 header_up -X-Forwarded-Host
 header_up -X-Forwarded-Proto
-header_up -X-Real-IP
+header_up X-Real-IP {remote_host}
+header_up -CF-Connecting-IP
 header_up -Proxy-Authorization
 header_up -X-API-Key
 header_up -X-Supabase-Api-Key
@@ -726,7 +733,8 @@ header_up -Forwarded
 header_up -X-Forwarded-For
 header_up -X-Forwarded-Host
 header_up -X-Forwarded-Proto
-header_up -X-Real-IP
+header_up X-Real-IP {remote_host}
+header_up -CF-Connecting-IP
 header_up -Proxy-Authorization
 header_up -X-API-Key
 header_up -X-Supabase-Api-Key
@@ -752,6 +760,8 @@ root /srv/current
 reverse_proxy @nativeAcademyOverlay unix//srv/.platform-finance.sock {
 header_up -apikey
 header_up -sb-api-key
+header_up X-Real-IP {remote_host}
+header_up -CF-Connecting-IP
 header_down -X-Request-Id
 transport http {
 dial_timeout 2s
@@ -991,6 +1001,8 @@ pub fn parse(raw: &str) -> Result<BTreeMap<&str, BTreeSet<&str>>, &'static str> 
         if lines.next() != Some("header_up -Cookie")
             || lines.next() != Some("header_up -Referer")
             || (group != "rustBootstrap" && lines.next() != Some("header_up -apikey"))
+            || lines.next() != Some("header_up X-Real-IP {remote_host}")
+            || lines.next() != Some("header_up -CF-Connecting-IP")
             || ![
                 "transport http {",
                 "dial_timeout 2s",

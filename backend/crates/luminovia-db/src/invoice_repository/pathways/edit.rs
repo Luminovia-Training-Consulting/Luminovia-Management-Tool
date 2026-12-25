@@ -91,8 +91,10 @@ pub(super) async fn steps(db: &mut PgConnection) -> Result<Vec<(i32, Option<Stri
         .await?)
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveLearningProgramInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_program_id: String,
     p_organisation_id: String,
     p_title: String,

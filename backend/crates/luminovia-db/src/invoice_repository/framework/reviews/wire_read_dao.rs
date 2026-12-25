@@ -1,6 +1,6 @@
 use super::super::Result;
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Query};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use sqlx::PgConnection;
 
 fn timestamp(value: String) -> Expr {
@@ -59,7 +59,7 @@ pub(super) async fn save(
                     "comment",
                 ])
                 .values_panic([
-                    Func::cust("auth.uid").into(),
+                    crate::invoice_repository::builder::auth_uid(),
                     uuid(input.run),
                     uuid(input.teacher),
                     input.rating.into(),

@@ -495,8 +495,17 @@ mod outbound {
         }
         Err(Failure::Authentication)
     }
+    use std::sync::atomic::{AtomicBool, Ordering};
+    fn timeout_failure(data_started: &AtomicBool) -> Failure {
+        if data_started.load(Ordering::Acquire) {
+            Failure::Uncertain
+        } else {
+            Failure::Timeout
+        }
+    }
     type Message<'a> = (&'a str, &'a [u8], Option<(&'a str, &'a str)>);
     pub(super) async fn smtp(settings: &Value, message: Option<Message<'_>>) -> Outcome<()> {
+        let data_started = AtomicBool::new(false);
         timeout(Duration::from_secs(90), async {
             super::check_transport(settings, false)?;
             let host = settings["host"].as_str().ok_or(Failure::Config)?;
@@ -515,7 +524,7 @@ mod outbound {
             let tcp = connect(host, port).await?;
             if security == "implicit_tls" {
                 let mut s = secure(host, tcp).await?;
-                deliver(&mut s, settings, message, user, pass, sender).await
+                deliver(&mut s, settings, message, user, pass, sender, &data_started).await
             } else if security == "starttls" {
                 let mut s = tcp;
                 if reply(&mut s).await? != 220 {
@@ -528,13 +537,13 @@ mod outbound {
                     return Err(Failure::Tls);
                 }
                 let mut s = secure(host, s).await?;
-                deliver(&mut s, settings, message, user, pass, sender).await
+                deliver(&mut s, settings, message, user, pass, sender, &data_started).await
             } else {
                 Err(Failure::Config)
             }
         })
         .await
-        .map_err(|_| Failure::Timeout)?
+        .map_err(|_| timeout_failure(&data_started))?
     }
     async fn deliver<S: AsyncReadExt + AsyncWriteExt + Unpin>(
         s: &mut S,
@@ -543,6 +552,7 @@ mod outbound {
         user: &str,
         pass: &str,
         sender: &str,
+        data_started: &AtomicBool,
     ) -> Outcome<()> {
         if settings["security"] == "implicit_tls" && reply(s).await? != 220 {
             return Err(Failure::Protocol);
@@ -568,7 +578,7 @@ mod outbound {
                 return Err(Failure::Scope);
             }
         }
-        submit(s, sender, recipient, raw).await
+        submit(s, sender, recipient, raw, data_started).await
     }
 
     // The development capture address is fixed. It never receives provider credentials.
@@ -576,6 +586,7 @@ mod outbound {
         if raw.is_empty() || raw.len() > LIMIT || !super::mailbox(recipient) {
             return Err(Failure::Protocol);
         }
+        let data_started = AtomicBool::new(false);
         let mut stream = timeout(
             Duration::from_secs(8),
             tokio::net::TcpStream::connect(("mailpit", 1025)),
@@ -587,14 +598,22 @@ mod outbound {
             return Err(Failure::Protocol);
         }
         hello(&mut stream).await?;
-        submit(&mut stream, "no-reply@example.invalid", recipient, raw).await
+        submit(
+            &mut stream,
+            "no-reply@example.invalid",
+            recipient,
+            raw,
+            &data_started,
+        )
+        .await
     }
 
-    async fn submit<S: AsyncReadExt + AsyncWriteExt + Unpin>(
+    pub(super) async fn submit<S: AsyncReadExt + AsyncWriteExt + Unpin>(
         s: &mut S,
         sender: &str,
         recipient: &str,
         raw: &[u8],
+        data_started: &AtomicBool,
     ) -> Outcome<()> {
         match cmd(s, format!("MAIL FROM:<{sender}>").as_bytes()).await? {
             250 | 251 => (),
@@ -607,7 +626,7 @@ mod outbound {
             _ => return Err(Failure::Protocol),
         }
         match cmd(s, b"DATA").await? {
-            354 => (),
+            354 => data_started.store(true, Ordering::Release),
             code @ 400..=599 => return Err(Failure::Rejected(code)),
             _ => return Err(Failure::Protocol),
         }
@@ -628,6 +647,84 @@ mod outbound {
             250 => Ok(()),
             code @ 400..=599 => Err(Failure::Rejected(code)),
             _ => Err(Failure::Uncertain),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use tokio::io::{AsyncBufReadExt, BufReader};
+
+        #[test]
+        fn timeout_classification_depends_on_data_phase() {
+            let started = AtomicBool::new(false);
+            assert!(timeout_failure(&started) == Failure::Timeout);
+            started.store(true, Ordering::Release);
+            assert!(timeout_failure(&started) == Failure::Uncertain);
+        }
+
+        #[tokio::test]
+        async fn submit_marks_data_started_only_after_354_and_maps_post_data_timeout_to_uncertain()
+        {
+            let (mut client, server) = tokio::io::duplex(4096);
+            let server_task = tokio::spawn(async move {
+                let mut reader = BufReader::new(server);
+                let mut buf = String::new();
+                reader.read_line(&mut buf).await.unwrap();
+                reader.get_mut().write_all(b"250 OK\r\n").await.unwrap();
+                buf.clear();
+                reader.read_line(&mut buf).await.unwrap();
+                reader.get_mut().write_all(b"250 OK\r\n").await.unwrap();
+                buf.clear();
+                reader.read_line(&mut buf).await.unwrap();
+                reader
+                    .get_mut()
+                    .write_all(b"354 Start mail input\r\n")
+                    .await
+                    .unwrap();
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            });
+            let data_started = AtomicBool::new(false);
+            let outcome = timeout(
+                Duration::from_millis(60),
+                submit(
+                    &mut client,
+                    "a@example.invalid",
+                    "b@example.invalid",
+                    b"Subject: hi\r\n\r\nhello",
+                    &data_started,
+                ),
+            )
+            .await
+            .map_err(|_| timeout_failure(&data_started));
+            assert!(data_started.load(Ordering::Acquire));
+            assert!(matches!(outcome, Err(Failure::Uncertain)));
+            let _ = server_task.await;
+
+            // Timeout before 354 remains Failure::Timeout.
+            let (mut client, server) = tokio::io::duplex(4096);
+            let server_task = tokio::spawn(async move {
+                let mut reader = BufReader::new(server);
+                let mut buf = String::new();
+                let _ = reader.read_line(&mut buf).await;
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            });
+            let data_started = AtomicBool::new(false);
+            let outcome = timeout(
+                Duration::from_millis(60),
+                submit(
+                    &mut client,
+                    "a@example.invalid",
+                    "b@example.invalid",
+                    b"Subject: hi\r\n\r\nhello",
+                    &data_started,
+                ),
+            )
+            .await
+            .map_err(|_| timeout_failure(&data_started));
+            assert!(!data_started.load(Ordering::Acquire));
+            assert!(matches!(outcome, Err(Failure::Timeout)));
+            let _ = server_task.await;
         }
     }
 }

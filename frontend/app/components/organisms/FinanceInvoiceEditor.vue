@@ -38,7 +38,7 @@ function setClaimChecked(id: string, checked: boolean) {
   <form v-if="choices.length" class="space-y-5 text-sm" @submit.prevent="emit('submit')">
     <fieldset :disabled="busy" class="min-w-0 space-y-3">
       <legend class="font-semibold">Abrechenbare Aufträge</legend>
-      <p class="text-muted-foreground">
+      <p class="text-muted">
         Wähle bis zu 50 Aufträge in derselben Währung. Serienabrechnungen sind ausgeschlossen.
       </p>
       <SearchField
@@ -52,7 +52,7 @@ function setClaimChecked(id: string, checked: boolean) {
       >
         <li v-for="row in visible.slice(0, limit)" :key="row.claim_id">
           <UCheckbox
-            class="w-full px-3 py-2 transition-colors hover:bg-card/60"
+            class="w-full px-3 py-2 transition-colors hover:bg-default/60"
             :ui="{
               root: 'items-center',
               wrapper: 'min-w-0 flex-1',
@@ -87,7 +87,7 @@ function setClaimChecked(id: string, checked: boolean) {
       <label class="grid gap-1 font-medium"
         >Fällig am (optional)<UInput type="date" v-model="model.due" :min="model.issued"
       /></label>
-      <p v-if="due" class="text-xs text-muted-foreground">
+      <p v-if="due" class="text-xs text-muted">
         Fälligkeit {{ due.split('-').reverse().join('.') }} · ohne Angabe 30 Kalendertage ab Rechnungsdatum
       </p>
       <UAlert
@@ -105,7 +105,7 @@ function setClaimChecked(id: string, checked: boolean) {
       />
       <UAlert v-if="pdf" color="success" variant="subtle" :description="'PDF geprüft · ' + pdf.name" />
       <template v-else-if="selected"
-        ><p class="text-muted-foreground wrap-anywhere">{{ selected }}</p>
+        ><p class="text-muted wrap-anywhere">{{ selected }}</p>
         <UButton
           color="primary"
           variant="soft"

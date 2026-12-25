@@ -210,7 +210,7 @@ mod contacts {
             );
             for (peer, actor) in [("lecturer_id", "client_id"), ("client_id", "lecturer_id")] {
                 let membership = format!(
-                    r#""m"."user_id" IN (SELECT "{peer}" FROM "history" WHERE "{actor}" = auth.uid())"#
+                    r#""m"."user_id" IN (SELECT "{peer}" FROM "history" WHERE "{actor}" = (SELECT auth.uid()))"#
                 );
                 assert!(sql.contains(&membership), "{sql}");
             }

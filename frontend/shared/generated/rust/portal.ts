@@ -14,3 +14,20 @@ export type InstallationCapabilities = {
   company_premium_switch_available: boolean
   academy_standard_only?: boolean
 }
+
+export type PortalBootstrapPreferences = {
+  widget_order: Array<string>
+  hidden_widgets: Array<string>
+  version: number
+}
+
+export type PortalBootstrapAvatar = { version_id: string; updated_at: string }
+
+export type PortalBootstrapResponse = {
+  access: boolean
+  permissions: Array<string>
+  capabilities: InstallationCapabilities
+  directory: Array<string> | null
+  preferences: PortalBootstrapPreferences | null
+  avatar: PortalBootstrapAvatar | null
+}

@@ -81,7 +81,7 @@ pub(super) async fn insert(db: &mut PgConnection, kind: String, id: &str) -> Res
             .into_table(("private", "favourite_write_add"))
             .columns(["user_id", "kind", "resource_id"])
             .values_panic([
-                Expr::from(Func::cust("auth.uid")),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(kind),
                 uuid(id),
             ])

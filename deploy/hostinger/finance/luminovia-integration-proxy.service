@@ -15,3 +15,5 @@ PrivateTmp=yes
 PrivateDevices=yes
 RestrictAddressFamilies=AF_UNIX
 CapabilityBoundingSet=
+MemoryMax=64M
+TasksMax=16

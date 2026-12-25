@@ -290,7 +290,7 @@ function onCompanyChange(value: unknown) {
             Filter zurücksetzen
           </UButton>
         </div>
-        <p v-if="rows" class="text-xs text-muted-foreground">Aus den geladenen Kursen der Übersicht.</p>
+        <p v-if="rows" class="text-xs text-muted">Aus den geladenen Kursen der Übersicht.</p>
         <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
         <AsyncState v-if="!value" :state="status" @retry="reload" />
         <template v-else>
@@ -302,7 +302,7 @@ function onCompanyChange(value: unknown) {
             description="Keine Durchführungen auf dieser Seite."
           />
           <div v-else-if="!review" class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-xs text-muted-foreground tabular-nums">{{ selected.length }} ausgewählt</span>
+            <span class="text-xs text-muted tabular-nums">{{ selected.length }} ausgewählt</span>
             <div class="flex flex-wrap gap-2">
               <UButton
                 color="neutral"
@@ -351,7 +351,7 @@ function onCompanyChange(value: unknown) {
                 >
                   <template #label>
                     <span class="font-medium wrap-anywhere">{{ row.title }}</span>
-                    <span class="block text-xs text-muted-foreground tabular-nums">
+                    <span class="block text-xs text-muted tabular-nums">
                       {{ row.organisation_name }} ·
                       {{ row.starts_at ? courseTime(row.starts_at, row.time_zone) : 'Ohne Termin' }}
                     </span>

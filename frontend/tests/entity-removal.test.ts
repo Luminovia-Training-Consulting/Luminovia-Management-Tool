@@ -2,13 +2,23 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const toastAdd = vi.fn()
+vi.mock('#imports', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#imports')>()),
+  useToast: () => ({ add: toastAdd }),
+}))
+
 import PermanentDeletionDialog from '~/components/templates/PermanentDeletionDialog.vue'
 import {
   buildDeletionAttempt,
   confirmEntityDeletion,
   deletionAccess,
+  deletionContactChoices,
   deletionFailure,
+  humanizeDeletionDependency,
   previewEntityDeletion,
+  reassignOrganisationContact,
   resumeEntityDeletion,
   type DeletableKind,
   type DeletionContext,
@@ -277,5 +287,96 @@ describe('PermanentDeletionDialog', () => {
     )
     expect(wrapper.emitted('deleted')).toEqual([[completed]])
     expect(wrapper.emitted('update:open')).toEqual([[false]])
+  })
+
+  it('wires contact_reassignment choices, calls reassign_organisation_contact, and reloads preview', async () => {
+    const replacementId = 'a1000000-0000-4000-8000-000000000009'
+    const nextPlanId = 'a1000000-0000-4000-8000-000000000010'
+    const session = { user: { id: otherId }, access_token: 'tok-entity' } as Session
+    const getSession = vi.fn().mockResolvedValue({ data: { session } })
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: makePlan('organisation_contact', {
+          can_confirm: false,
+          blockers: [{ kind: 'private.course_workspace_settings', count: 1 }],
+          contact_reassignment: {
+            course_count: 1,
+            company_default_count: 1,
+            has_more: true,
+            replacements: [{ id: replacementId, name: 'Anna Ersatz' }],
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        data: makePlan('organisation_contact', {
+          plan_id: nextPlanId,
+          can_confirm: true,
+          blockers: [],
+          counts: { 'public.organisation_contacts': 1 },
+        }),
+      })
+    const abortSignal = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: { items: [{ id: replacementId, name: 'Anna Ersatz' }], next_cursor: null },
+        status: 200,
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: { course_count: 1, company_default_count: 1 },
+        status: 200,
+        error: null,
+      })
+    const setHeader = vi.fn(() => ({ abortSignal }))
+    const rpc = vi.fn(() => ({ setHeader }))
+    const client = { auth: { getSession }, functions: { invoke }, rpc } as unknown as SupabaseClient
+    const ctx: DeletionContext = { client, session, signal: new AbortController().signal }
+
+    expect(humanizeDeletionDependency('private.course_workspace_settings')).toBe('Kurseinstellungen')
+    expect(deletionContactChoices).toBeTypeOf('function')
+    expect(reassignOrganisationContact).toBeTypeOf('function')
+
+    track(
+      mount(PermanentDeletionDialog, {
+        attachTo: document.body,
+        props: {
+          open: true,
+          ctx,
+          kind: 'organisation_contact',
+          targetId,
+          targetLabel: 'Alte Person',
+        },
+      }),
+    )
+    await flushPromises()
+
+    const dialog = document.body.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('Aktive Verknüpfungen vor der Löschung umhängen')
+    expect(dialog.textContent).toContain('Kurseinstellungen')
+
+    const searchBtn = Array.from(dialog.querySelectorAll('button')).find(
+      (btn) => btn.textContent?.trim() === 'Suchen',
+    )!
+    searchBtn.click()
+    await flushPromises()
+    expect(rpc).toHaveBeenCalledWith('deletion_contact_choices', {
+      p_plan_id: planId,
+      p_search: null,
+      p_after_id: null,
+    })
+
+    const applyBtn = Array.from(dialog.querySelectorAll('button')).find(
+      (btn) => btn.textContent?.trim() === 'Verknüpfungen übertragen',
+    )!
+    applyBtn.click()
+    await flushPromises()
+
+    expect(rpc).toHaveBeenLastCalledWith('reassign_organisation_contact', {
+      p_plan_id: planId,
+      p_replacement_id: replacementId,
+    })
+    expect(invoke).toHaveBeenCalledTimes(2)
+    expect(dialog.textContent).toContain('Endgültig löschen')
   })
 })

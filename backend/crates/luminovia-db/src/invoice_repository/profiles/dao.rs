@@ -3,7 +3,7 @@ use crate::invoice_repository::{
     activity_dao::{business, business_write, revised_by, wire},
     builder::{auth_uid, statement, text, uuid},
 };
-use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, Order, Query, WithQuery};
+use sea_query::{Expr, ExprTrait, LockType, OnConflict, Order, Query, WithQuery};
 use sqlx::postgres::{PgQueryResult, PgRow};
 use std::sync::LazyLock;
 pub(super) async fn permissions(db: &mut PgConnection) -> Result<Vec<String>> {
@@ -101,7 +101,7 @@ fn details_query(d: &Details<'_>, at: Option<String>) -> WithQuery {
                 "labels",
             ])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(d.country.to_owned()),
                 Expr::val(d.languages.clone()),
                 Expr::val(d.experience.clone()),
@@ -146,7 +146,7 @@ pub(super) async fn welcome(
             .into_table(("private", "profiles_write_welcome"))
             .columns(["user_id", "step", "status", "version"])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 step.into(),
                 status.into(),
                 1.into(),
@@ -311,7 +311,7 @@ pub(super) async fn insert_managed_audit(
             .into_table(("private", "profiles_managed_audit"))
             .columns(["actor_id", "action", "resource_id", "details"])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val("account.profile_details_updated"),
                 uuid(user_id),
                 Expr::val(details_json.to_owned())

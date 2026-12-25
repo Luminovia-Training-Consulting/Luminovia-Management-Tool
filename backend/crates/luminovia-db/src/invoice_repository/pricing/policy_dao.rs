@@ -1,6 +1,6 @@
 use super::policy::Payment;
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, JoinType, Query};
+use sea_query::{Expr, ExprTrait, JoinType, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 fn decimal(value: String) -> Expr {
     Expr::val(value).cast_as("text").cast_as("numeric")
@@ -104,7 +104,7 @@ pub(super) async fn store(
         decimal(p.p_daily_rate.to_string()),
         Expr::val(p.p_currency.as_str()),
         Expr::val(next),
-        Func::cust("auth.uid").into(),
+        crate::invoice_repository::builder::auth_uid(),
     ];
     let (sql, args) = if custom {
         let mut q = Query::update();

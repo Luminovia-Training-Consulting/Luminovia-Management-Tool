@@ -206,7 +206,8 @@ export async function assign(request: ScopedRpc, command: ReturnType<typeof assi
 export type StaffAction =
   | { action: 'cancel'; claim: string; why: string }
   | { action: 'dispatch'; classId: string }
-  | { action: 'duplicate' | 'reopen' }
+  | { action: 'duplicate' }
+  | { action: 'reopen'; why: string; claimDeadline?: string | null }
 export async function changeStaffing(request: ScopedRpc, state: Staffing, change: StaffAction, key: Retry) {
   const { info, actor, job, options } = state
   const rights = assignmentRights(info, job, actor)
@@ -229,7 +230,16 @@ export async function changeStaffing(request: ScopedRpc, state: Staffing, change
     return job.id
   }
   if (!rights[change.action]) return denied()
-  const args = { ...base, p_action: change.action, p_payload: {} }
+  const p_payload: Record<string, string | null> =
+    change.action === 'reopen'
+      ? {
+          reason: reason.parse(change.why),
+          ...(change.claimDeadline !== undefined
+            ? { claim_deadline: change.claimDeadline === null ? null : instant.parse(change.claimDeadline) }
+            : {}),
+        }
+      : {}
+  const args = { ...base, p_action: change.action, p_payload }
   const receipt = id.parse(await request('manage_job_offer', { ...args, p_request_id: key(args) }))
   if ((change.action === 'duplicate') === (receipt === job.id)) throw new Error('conflict')
   return receipt

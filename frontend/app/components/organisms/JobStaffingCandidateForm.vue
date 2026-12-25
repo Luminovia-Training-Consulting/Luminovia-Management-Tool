@@ -122,7 +122,7 @@ function formatMatchReasons(tags?: string[]) {
       >
         {{ loading ? 'Kandidaten werden geladen …' : 'Kandidaten laden' }}
       </UButton>
-      <p v-if="loading" role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
+      <p v-if="loading" role="status" class="flex items-center gap-2 text-sm text-muted">
         <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" aria-hidden="true" />
         Lehrkräfte werden geladen …
       </p>
@@ -170,17 +170,17 @@ function formatMatchReasons(tags?: string[]) {
               </span>
               <span
                 v-if="formatMatchReasons(person.match_reasons) || person.quote"
-                class="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
+                class="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-muted"
               >
                 <span>{{ formatMatchReasons(person.match_reasons) }}</span>
-                <span v-if="person.quote" class="font-medium text-foreground tabular-nums">
+                <span v-if="person.quote" class="font-medium text-default tabular-nums">
                   {{ formatQuote(person.quote) }}
                 </span>
               </span>
             </UButton>
           </li>
         </ul>
-        <p v-else-if="!loading" class="text-sm text-muted-foreground">
+        <p v-else-if="!loading" class="text-sm text-muted">
           {{
             people.length
               ? 'Keine passenden Lehrkräfte im geladenen Ergebnis. Mit „Kandidaten laden“ auf dem Server suchen.'

@@ -137,7 +137,7 @@ mod availability {
 }
 mod operations {
     //! Management operations are always narrowed to the actor's training runs.
-    use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
+    use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 
     pub(super) fn training_positions() -> SelectStatement {
         let cover = Query::select()
@@ -188,7 +188,7 @@ mod operations {
                 "r",
                 Expr::col(("r", "id")).equals(("a", "run_id")),
             )
-            .and_where(Expr::col(("a", "actor_id")).eq(Func::cust("auth.uid")))
+            .and_where(Expr::col(("a", "actor_id")).eq(crate::commands::uid()))
             .take()
     }
 
@@ -245,7 +245,7 @@ mod operations {
 }
 mod visibility {
     //! Course management and lecturer readiness use different access rules.
-    use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
+    use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 
     fn course() -> SelectStatement {
         Query::select()
@@ -286,7 +286,7 @@ mod visibility {
     fn confirmed() -> Expr {
         Expr::col(("c", "job_id"))
             .equals(("j", "id"))
-            .and(Expr::col(("c", "lecturer_id")).eq(Func::cust("auth.uid")))
+            .and(Expr::col(("c", "lecturer_id")).eq(crate::commands::uid()))
             .and(Expr::col(("c", "status")).eq("confirmed"))
     }
 

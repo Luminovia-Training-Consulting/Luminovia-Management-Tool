@@ -1,6 +1,6 @@
 use super::super::Result;
 use crate::invoice_repository::builder::statement;
-use sea_query::{Expr, ExprTrait, Func, LockType, Query};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 
 pub(super) async fn retry_source(
@@ -38,7 +38,10 @@ pub(super) fn attempts<'a>(db: &'a mut PgConnection, id: &Option<String>) -> Row
             .expr_as(Expr::col("actor_id").cast_as("text"), "actor_id")
             .expr_as(Expr::col("request_id").cast_as("text"), "request_id")
             .column("email")
-            .expr_as(Expr::from(Func::cust("auth.uid")).cast_as("text"), "actor")
+            .expr_as(
+                crate::invoice_repository::builder::auth_uid().cast_as("text"),
+                "actor",
+            )
             .from(("private", "invite_academy_requests"))
             .and_where(
                 Expr::col("retry_of").eq(Expr::val(id.clone()).cast_as("text").cast_as("uuid")),
@@ -62,7 +65,7 @@ pub(super) async fn reservation(db: &mut PgConnection, key: &str) -> Result<Opti
             .expr_as(Expr::col("retry_of").cast_as("text"), "retry_of")
             .expr_as(Expr::col("created_at").cast_as("text"), "created_at")
             .from(("private", "invite_academy_requests"))
-            .and_where(Expr::col("actor_id").eq(Expr::from(Func::cust("auth.uid"))))
+            .and_where(Expr::col("actor_id").eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col("request_id").eq(crate::invoice_repository::builder::uuid(key)))
             .lock(LockType::Update),
     );

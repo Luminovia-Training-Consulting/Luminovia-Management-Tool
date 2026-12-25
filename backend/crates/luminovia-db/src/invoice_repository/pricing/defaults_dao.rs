@@ -40,7 +40,7 @@ impl Policy {
             Expr::val(jiff::Timestamp::now().to_string())
                 .cast_as("text")
                 .cast_as("timestamptz"),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
         ];
         let (sql, args) = if existing {
             let mut q = Query::update();

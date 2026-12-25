@@ -11,7 +11,7 @@ import FollowupTasks from '~/components/templates/FollowupTasks.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { selectItem } from '~/lib/select-items'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import { portalCardClass } from '~/lib/tones'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import { taskScope } from '~/lib/closeout'
@@ -27,6 +27,7 @@ import {
   type WorkTaskScope,
   type WorkTaskState,
 } from '~/lib/work-tasks'
+import type { WorkAssigneeOption } from '../../../shared/generated/rust'
 
 const route = useRoute()
 const portal = usePortal()
@@ -95,12 +96,18 @@ const draftDescription = ref('')
 const draftState = ref<WorkTaskState>('open')
 const draftScope = ref<WorkTaskScope>('operations')
 const draftDueDate = ref('')
+const draftAssigneeId = ref('')
+const assigneeOptions = shallowRef<WorkAssigneeOption[]>([])
+const assigneesLoaded = ref(false)
+const assigneesLoading = ref(false)
 
 let loadController: AbortController | undefined
 let actionController: AbortController | undefined
+let assigneeController: AbortController | undefined
 onScopeDispose(() => {
   loadController?.abort()
   actionController?.abort()
+  assigneeController?.abort()
 })
 
 function makeRpc(ctx: AdminContext | undefined, signal: AbortSignal): ScopedRpc | undefined {
@@ -274,6 +281,53 @@ async function executeBulkState(targets: WorkTaskItem[], nextState: WorkTaskStat
   }
 }
 
+const assigneeItems = computed(() => {
+  const userId = session.value?.user.id
+  const userName =
+    (typeof session.value?.user.user_metadata?.display_name === 'string' &&
+      session.value.user.user_metadata.display_name.trim()) ||
+    session.value?.user.email ||
+    'Ich selbst'
+  const items = new Map<string, string>()
+  for (const option of assigneeOptions.value) {
+    items.set(option.id, option.name)
+  }
+  const existing = editingTask.value
+  if (existing?.assignee_id && !items.has(existing.assignee_id)) {
+    items.set(existing.assignee_id, existing.assignee_name || existing.display_name || 'Zugewiesene Person')
+  }
+  if (userId && !items.has(userId)) {
+    items.set(userId, userName)
+  }
+  return [...items.entries()].map(([id, label]) => selectItem(label, id))
+})
+
+async function loadAssignees() {
+  if (assigneesLoaded.value || assigneesLoading.value) return
+  assigneeController?.abort()
+  const controller = new AbortController()
+  assigneeController = controller
+  const rpc = makeRpc(undefined, controller.signal)
+  if (!rpc) return
+  assigneesLoading.value = true
+  try {
+    const result = await rpc('training_escalation_assignees')
+    if (controller.signal.aborted) return
+    assigneeOptions.value = Array.isArray(result) ? result : []
+    assigneesLoaded.value = true
+  } catch {
+    if (!controller.signal.aborted) {
+      assigneeOptions.value = []
+      assigneesLoaded.value = true
+    }
+  } finally {
+    if (assigneeController === controller) {
+      assigneeController = undefined
+      assigneesLoading.value = false
+    }
+  }
+}
+
 function openCreateDialog() {
   editingTask.value = undefined
   draftTitle.value = ''
@@ -281,8 +335,10 @@ function openCreateDialog() {
   draftState.value = 'open'
   draftScope.value = 'operations'
   draftDueDate.value = ''
+  draftAssigneeId.value = session.value?.user.id ?? ''
   actionError.value = ''
   editorOpen.value = true
+  void loadAssignees()
 }
 
 function openEditDialog(row: WorkTaskItem) {
@@ -292,8 +348,10 @@ function openEditDialog(row: WorkTaskItem) {
   draftState.value = row.state
   draftScope.value = row.scope
   draftDueDate.value = row.due_at ? row.due_at.slice(0, 10) : ''
+  draftAssigneeId.value = row.assignee_id || session.value?.user.id || ''
   actionError.value = ''
   editorOpen.value = true
+  void loadAssignees()
 }
 
 async function submitTask() {
@@ -322,7 +380,7 @@ async function submitTask() {
         due_at: dueIso,
         time_zone: existing?.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin',
         scope: draftScope.value,
-        assignee_id: existing?.assignee_id || userId,
+        assignee_id: draftAssigneeId.value || existing?.assignee_id || userId,
         source_message_id: existing?.source_message_id ?? null,
       },
     })
@@ -400,7 +458,7 @@ function exportTasksJson() {
             color="primary"
             variant="solid"
             icon="i-lucide-plus"
-            class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+            class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
             :disabled="busy"
             @click="openCreateDialog"
           >
@@ -616,10 +674,10 @@ function exportTasksJson() {
                       row.scope === 'private' ? 'Privat' : 'Betrieb'
                     }}</UBadge>
                   </div>
-                  <p v-if="row.description" class="line-clamp-2 text-xs text-muted-foreground wrap-anywhere">
+                  <p v-if="row.description" class="line-clamp-2 text-xs text-muted wrap-anywhere">
                     {{ row.description }}
                   </p>
-                  <p v-if="row.due_at" class="text-xs text-muted-foreground tabular-nums">
+                  <p v-if="row.due_at" class="text-xs text-muted tabular-nums">
                     Fällig am {{ dateTime(row.due_at, 'de', row.time_zone) }}
                   </p>
                 </div>
@@ -684,7 +742,7 @@ function exportTasksJson() {
       @update:open="!$event && !busy && (cancelConfirmTargets = [])"
     >
       <template #body>
-        <p class="text-sm text-muted-foreground">
+        <p class="text-sm text-muted">
           Möchtest du {{ cancelConfirmTargets.length }} Aufgabe(n) wirklich abbrechen?
         </p>
       </template>
@@ -724,6 +782,7 @@ function exportTasksJson() {
       :dismissible="!busy"
       :close="!busy"
       :title="editingTask ? 'Aufgabe bearbeiten' : 'Neue Aufgabe'"
+      description="Titel, Beschreibung, Zuständigkeit und Fälligkeit der Aufgabe pflegen."
       @update:open="!$event && !busy && (editorOpen = false)"
     >
       <template #body>
@@ -776,16 +835,32 @@ function exportTasksJson() {
               />
             </label>
           </div>
-          <label class="grid gap-1">
-            Fälligkeitsdatum
-            <UInput
-              :model-value="draftDueDate"
-              type="date"
-              :disabled="busy"
-              class="w-full"
-              @update:model-value="draftDueDate = String($event ?? '')"
-            />
-          </label>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="grid gap-1">
+              Fälligkeitsdatum
+              <UInput
+                :model-value="draftDueDate"
+                type="date"
+                :disabled="busy"
+                class="w-full"
+                @update:model-value="draftDueDate = String($event ?? '')"
+              />
+            </label>
+            <label class="grid gap-1">
+              Zuständige Person
+              <USelect
+                :model-value="toSelectValue(draftAssigneeId)"
+                :items="assigneeItems"
+                value-key="value"
+                label-key="label"
+                :loading="assigneesLoading"
+                :disabled="busy"
+                aria-label="Zuständige Person"
+                class="w-full"
+                @update:model-value="draftAssigneeId = fromSelectValue($event)"
+              />
+            </label>
+          </div>
           <UAlert v-if="actionError" color="error" variant="subtle" role="alert" :title="actionError" />
           <div class="flex flex-wrap justify-end gap-2 pt-1">
             <UButton

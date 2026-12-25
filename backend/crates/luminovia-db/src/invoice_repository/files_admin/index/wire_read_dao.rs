@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, Order, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use sqlx::PgConnection;
 
 fn literal(s: &'static str) -> Expr {
@@ -57,7 +57,7 @@ pub(super) async fn own_pdf(
     let mut q = Query::select();
     q.expr(Expr::col("id").cast_as("text"))
         .from(("private", "filing_versions"))
-        .and_where(Expr::col("owner_id").eq(Expr::from(Func::cust("auth.uid"))))
+        .and_where(Expr::col("owner_id").eq(crate::invoice_repository::builder::auth_uid()))
         .and_where(Expr::col("owner_id").eq(uuid(&owner)))
         .and_where(Expr::col("sha256").eq(hash))
         .and_where(Expr::col("size_bytes").eq(bytes))

@@ -1,6 +1,6 @@
 use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
+use sea_query::{Expr, ExprTrait, OnConflict, Query};
 use sqlx::{PgConnection, postgres::PgQueryResult};
 fn timestamp(raw: String) -> Expr {
     Expr::val(raw).cast_as("text").cast_as("timestamptz")
@@ -10,7 +10,10 @@ pub(super) async fn subject(db: &mut PgConnection, registration: &str) -> Result
         Query::insert()
             .into_table(("private", "launch_consume_subject"))
             .columns(["registration_id", "user_id"])
-            .values_panic([uuid(registration), Func::cust("auth.uid").into()])
+            .values_panic([
+                uuid(registration),
+                crate::invoice_repository::builder::auth_uid(),
+            ])
             .on_conflict(
                 OnConflict::columns(["registration_id", "user_id"])
                     .do_nothing()
@@ -28,7 +31,7 @@ pub(super) async fn selection(
     let source = Query::select()
         .expr(Expr::val(hash))
         .columns(["registration", "version"])
-        .expr(Func::cust("auth.uid"))
+        .expr(crate::invoice_repository::builder::auth_uid())
         .columns(["session_id", "portal_origin"])
         .expr(timestamp(expires))
         .from(("private", "launch_scope"))
@@ -63,7 +66,7 @@ pub(super) async fn hint(db: &mut PgConnection, h: Hint) -> Result<PgQueryResult
         .expr(Expr::val(h.message))
         .expr(Expr::val(h.proof))
         .columns(["registration", "version"])
-        .expr(Func::cust("auth.uid"))
+        .expr(crate::invoice_repository::builder::auth_uid())
         .column("session_id")
         .expr(timestamp(h.expires))
         .expr(Expr::val(h.link).cast_as("text").cast_as("uuid"))
@@ -102,7 +105,7 @@ pub(super) async fn grant(db: &mut PgConnection, g: Grant) -> Result<PgQueryResu
     let source = Query::select()
         .expr(Expr::val(g.token))
         .column("id")
-        .expr(Func::cust("auth.uid"))
+        .expr(crate::invoice_repository::builder::auth_uid())
         .column("session_id")
         .expr(Expr::val(g.issuer))
         .expr(Expr::val(g.jwks))

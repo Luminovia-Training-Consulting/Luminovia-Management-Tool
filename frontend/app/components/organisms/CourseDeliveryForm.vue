@@ -70,7 +70,7 @@ function change(value: DeliveryConfig | null) {
               @update:model-value="selected = fromSelectValue($event)"
             />
           </label>
-          <p class="text-xs text-muted-foreground">
+          <p class="text-xs text-muted">
             Leere Felder übernehmen den Kursstandard. Die Änderungen gelten nur für diesen Termin.
           </p>
           <CourseDeliveryFields

@@ -19,6 +19,11 @@ const canAccessForum = computed(
     (rolesLoaded.value &&
       roles.value.some((role) => role !== 'client' && role !== 'participant' && role !== 'guest')),
 )
+const canAccessAnnouncements = computed(
+  () =>
+    permissions.value.length > 0 ||
+    (rolesLoaded.value && roles.value.some((role) => role !== 'participant' && role !== 'guest')),
+)
 
 useHead(() => ({ title: word('Kommunikation', 'Communication') }))
 
@@ -50,23 +55,23 @@ const entries = computed<
       tone: 'mint',
     })
   }
-  list.push(
-    {
+  if (canAccessAnnouncements.value) {
+    list.push({
       to: '/announcements',
       title: word('Ankündigungen', 'Announcements'),
       description: word('Neuigkeiten und wichtige Hinweise.', 'News and important notices.'),
       icon: 'i-lucide-megaphone',
       tone: 'peach',
-    },
-    {
-      to: '/notifications',
-      title: word('Benachrichtigungen', 'Notifications'),
-      description: word('Deine aktuellen Hinweise und Aufgaben.', 'Your latest alerts and tasks.'),
-      icon: 'i-lucide-bell',
-      tone: 'lilac',
-      badge: unreadCount.value > 0 ? unreadCount.value : undefined,
-    },
-  )
+    })
+  }
+  list.push({
+    to: '/notifications',
+    title: word('Benachrichtigungen', 'Notifications'),
+    description: word('Deine aktuellen Hinweise und Aufgaben.', 'Your latest alerts and tasks.'),
+    icon: 'i-lucide-bell',
+    tone: 'lilac',
+    badge: unreadCount.value > 0 ? unreadCount.value : undefined,
+  })
   return list
 })
 </script>
@@ -83,10 +88,12 @@ const entries = computed<
               'Chats, Forum, Ankündigungen und Benachrichtigungen an einem Ort.',
               'Chats, forum, announcements and notifications in one place.',
             )
-          : word(
-              'Chats, Ankündigungen und Benachrichtigungen an einem Ort.',
-              'Chats, announcements and notifications in one place.',
-            )
+          : canAccessAnnouncements
+            ? word(
+                'Chats, Ankündigungen und Benachrichtigungen an einem Ort.',
+                'Chats, announcements and notifications in one place.',
+              )
+            : word('Chats und Benachrichtigungen an einem Ort.', 'Chats and notifications in one place.')
       "
     >
       <template #actions>
@@ -117,13 +124,15 @@ const entries = computed<
     <nav
       :aria-label="word('Kommunikation', 'Communication')"
       class="grid gap-3 sm:grid-cols-2"
-      :class="canAccessForum ? 'xl:grid-cols-4' : 'xl:grid-cols-3'"
+      :class="
+        canAccessForum ? 'xl:grid-cols-4' : canAccessAnnouncements ? 'xl:grid-cols-3' : 'xl:grid-cols-2'
+      "
     >
       <NuxtLink
         v-for="entry in entries"
         :key="entry.to"
         :to="entry.to"
-        class="rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        class="rounded-2xl focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
       >
         <UCard
           :class="[portalCardClass({ accent: entry.tone, interactive: true }), 'h-full']"
@@ -139,7 +148,7 @@ const entries = computed<
                 {{ entry.badge }}
               </UBadge>
             </span>
-            <span class="text-sm text-muted-foreground">{{ entry.description }}</span>
+            <span class="text-sm text-muted">{{ entry.description }}</span>
           </span>
         </UCard>
       </NuxtLink>

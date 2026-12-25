@@ -1,6 +1,6 @@
 //! Bound invoice review reads and writes. Locks remain on the original views.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Query};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use sqlx::{Error, PgConnection, postgres::PgRow};
 
 pub(super) async fn claim(
@@ -44,7 +44,7 @@ pub(super) async fn submit(
             .columns(["claim_id", "requested_by", "request_id", "reason"])
             .values_panic([
                 uuid(claim),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(request),
                 Expr::val(reason.to_owned()),
             ])
@@ -59,7 +59,10 @@ pub(super) async fn resolution(db: &mut PgConnection, id: &str) -> Result<Option
             .expr(text("claim_id"))
             .column("reason")
             .column("status")
-            .expr_as(Expr::col("resolved_by").eq(Func::cust("auth.uid")), "mine")
+            .expr_as(
+                Expr::col("resolved_by").eq(crate::invoice_repository::builder::auth_uid()),
+                "mine",
+            )
             .column("resolution_note")
             .from(("private", "case_resolve"))
             .and_where(Expr::col("id").eq(uuid(id)))
@@ -78,7 +81,10 @@ pub(super) async fn resolve(
         Query::update()
             .table(("private", "case_resolve"))
             .value("status", Expr::Constant("resolved".into()))
-            .value("resolved_by", Func::cust("auth.uid"))
+            .value(
+                "resolved_by",
+                crate::invoice_repository::builder::auth_uid(),
+            )
             .value(
                 "resolved_at",
                 Expr::val(at).cast_as("text").cast_as("timestamptz"),

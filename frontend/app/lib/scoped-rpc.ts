@@ -103,15 +103,37 @@ export function isAuthTokenError(error: unknown, status?: number): boolean {
   return code === 'PGRST301' || code === 'PT401'
 }
 
+let activeInMemorySession: Session | null = null
+
 /**
- * Confirm the session still belongs to the same user. If the access token rotated
- * transparently in the background for the same `user.id`, return the fresh session
- * instead of failing with `session_changed`.
+ * Sync the live in-memory Supabase session from `portal.client.ts` so RPC calls
+ * avoid calling `client.auth.getSession()` on every request.
+ */
+export function setActivePortalSession(session: Session | null): void {
+  activeInMemorySession = session
+}
+
+export function getActivePortalSession(): Session | null {
+  return activeInMemorySession
+}
+
+/**
+ * Confirm the session still belongs to the same user. Uses the reactive in-memory
+ * session when synced, falling back to `client.auth.getSession()` for standalone callers.
  */
 export async function resolveCurrentSession(
   client: SupabaseClient,
   expected: Session,
 ): Promise<{ session: Session; rotated: boolean }> {
+  if (activeInMemorySession !== null) {
+    if (activeInMemorySession.user.id !== expected.user.id || !activeInMemorySession.access_token) {
+      throw new Error('session_changed')
+    }
+    return {
+      session: activeInMemorySession,
+      rotated: activeInMemorySession.access_token !== expected.access_token,
+    }
+  }
   try {
     await assertCurrent(client, expected)
     return { session: expected, rotated: false }
@@ -196,6 +218,9 @@ export async function executeScopedRpc(
       const refreshed = await refreshSessionOnAuthError(client, activeSession)
       signal.throwIfAborted()
       if (refreshed) {
+        if (activeInMemorySession?.user.id === refreshed.user.id) {
+          activeInMemorySession = refreshed
+        }
         activeSession = refreshed
         tokenRetried = true
         continue

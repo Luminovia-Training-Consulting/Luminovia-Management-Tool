@@ -1,7 +1,7 @@
 //! SeaQuery persistence for support request idempotency.
 use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
-use sea_query::{CommonTableExpression, DeleteStatement, Expr, ExprTrait, Func, Query, WithQuery};
+use sea_query::{CommonTableExpression, DeleteStatement, Expr, ExprTrait, Query, WithQuery};
 use sqlx::PgConnection;
 pub(super) async fn prior(
     db: &mut PgConnection,
@@ -39,7 +39,7 @@ pub(super) async fn receipt(
                 "created_at",
             ])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(token),
                 Expr::val(signature.to_owned())
                     .cast_as("text")
@@ -122,7 +122,7 @@ pub(super) async fn attach_file(
                 uuid(key),
                 uuid(document),
                 uuid(version),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(internal),
             ]),
     );
@@ -152,7 +152,7 @@ pub(super) async fn event_created(db: &mut PgConnection, key: &str) -> Result<()
             .columns(["ticket_id", "actor_id", "action"])
             .values_panic([
                 uuid(key),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val("created"),
             ]),
     );
@@ -170,7 +170,7 @@ pub(super) async fn created_alerts(db: &mut PgConnection, key: &str) -> Result<(
                     .expr(Expr::val("support_update"))
                     .expr(uuid(key))
                     .from(("private", "assist_write_staff"))
-                    .and_where(Expr::col("id").ne(Func::cust("auth.uid")))
+                    .and_where(Expr::col("id").ne(crate::invoice_repository::builder::auth_uid()))
                     .take(),
             )
             .on_conflict(sea_query::OnConflict::new().do_nothing().to_owned()),
@@ -264,7 +264,7 @@ pub(super) async fn notify(
         .expr(Expr::Constant("support_update".into()))
         .expr(uuid(key))
         .from_subquery(recipients, "recipients")
-        .and_where(Expr::col("recipient").ne(Func::cust("auth.uid")))
+        .and_where(Expr::col("recipient").ne(crate::invoice_repository::builder::auth_uid()))
         .take();
     let (sql, args) = statement(
         Query::insert()
@@ -310,7 +310,7 @@ pub(super) async fn event(
             ])
             .values_panic([
                 uuid(key),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(action.to_owned()),
                 Expr::val(reason.to_owned()),
                 Expr::val(previous.map(str::to_owned)),
@@ -340,6 +340,17 @@ pub(super) fn delete_query(
 
 fn delete_ticket_query(key: &str, version: i32) -> WithQuery {
     let mut query = WithQuery::new();
+    let mut ticket = delete_query("assist_delete_ticket", "id", key, Some(version));
+    ticket.returning_col("id");
+    let mut deleted_ticket = CommonTableExpression::new();
+    deleted_ticket.table_name("deleted_ticket").query(ticket);
+    query.cte(deleted_ticket);
+    let ticket_deleted = Expr::exists(
+        Query::select()
+            .expr(Expr::Constant(1_i32.into()))
+            .from("deleted_ticket")
+            .take(),
+    );
     for (name, view, column) in [
         (
             "deleted_notifications",
@@ -355,16 +366,13 @@ fn delete_ticket_query(key: &str, version: i32) -> WithQuery {
         ("deleted_messages", "assist_delete_messages", "ticket_id"),
         ("deleted_requests", "assist_delete_requests", "ticket_id"),
     ] {
+        let mut child_delete = delete_query(view, column, key, None);
+        child_delete.and_where(ticket_deleted.clone());
         let mut cte = CommonTableExpression::new();
-        cte.table_name(name)
-            .query(delete_query(view, column, key, None));
+        cte.table_name(name).query(child_delete);
         query.cte(cte);
     }
-    let mut ticket = delete_query("assist_delete_ticket", "id", key, Some(version));
-    ticket.returning_col("id");
-    let mut deleted_ticket = CommonTableExpression::new();
-    deleted_ticket.table_name("deleted_ticket").query(ticket);
-    query.cte(deleted_ticket).query(
+    query.query(
         Query::select()
             .expr(Expr::Constant(1_i32.into()))
             .from("deleted_ticket")
@@ -383,4 +391,47 @@ pub(super) async fn delete_ticket(
         .fetch_optional(db)
         .await?
         .is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delete_ticket_query_guards_child_deletes_on_matching_ticket_cte() {
+        let (sql, _) = statement(&delete_ticket_query(
+            "22222222-2222-4222-8222-222222222222",
+            4,
+        ));
+        let text = sql.0;
+        let ticket_pos = text.find(r#"WITH "deleted_ticket" AS"#);
+        assert!(
+            ticket_pos.is_some(),
+            "deleted_ticket CTE must run first: {text}"
+        );
+        assert!(text.contains(r#""version" = $2"#));
+        assert_eq!(
+            text.matches("EXISTS(").count(),
+            5,
+            "every child DELETE CTE must check EXISTS: {text}"
+        );
+        assert_eq!(
+            text.matches(r#"FROM "deleted_ticket""#).count(),
+            6,
+            "every child DELETE CTE and final SELECT must reference deleted_ticket: {text}"
+        );
+        for view in [
+            "assist_delete_notifications",
+            "assist_delete_attachments",
+            "assist_delete_events",
+            "assist_delete_messages",
+            "assist_delete_requests",
+        ] {
+            let view_pos = text.find(view).unwrap_or(0);
+            assert!(
+                view_pos > ticket_pos.unwrap_or(usize::MAX),
+                "{view} must appear after deleted_ticket"
+            );
+        }
+    }
 }

@@ -95,7 +95,7 @@ function isPreviewable(name: string) {
         </div>
       </div>
     </div>
-    <p v-if="!filteredMessages.length" class="text-sm text-muted-foreground">Keine passenden Nachrichten.</p>
+    <p v-if="!filteredMessages.length" class="text-sm text-muted">Keine passenden Nachrichten.</p>
     <UCard
       v-for="entry in filteredMessages"
       :key="entry.id"
@@ -110,7 +110,7 @@ function isPreviewable(name: string) {
       <div v-if="entry.internal">
         <UBadge color="warning" variant="subtle">Interne Notiz</UBadge>
       </div>
-      <span class="text-sm text-muted-foreground tabular-nums"
+      <span class="text-sm text-muted tabular-nums"
         >{{ entry.author_name }} · {{ formatDateTimeDe(entry.created_at) }}</span
       >
       <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ entry.body }}</p>

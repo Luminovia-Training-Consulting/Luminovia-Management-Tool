@@ -55,7 +55,7 @@ impl Browser {
         let mut response = if keys {
             json(200, self.signing.jwks())
         } else if !allowed {
-            json(403, json!({"error":"lti_origin"}))
+            super::lti_http::problem(403, "lti_origin")
         } else if request.method() == hyper::Method::OPTIONS {
             let mut r = Response::new(Body::empty());
             *r.status_mut() = StatusCode::NO_CONTENT;
@@ -71,11 +71,11 @@ impl Browser {
         } else if request.method() != hyper::Method::POST
             || request.uri().path() != "/functions/v1/learning-lti"
         {
-            json(405, json!({"error":"lti_method"}))
+            super::lti_http::problem(405, "lti_method")
         } else {
             match self.action(base, request).await {
                 Ok(data) => json(200, data),
-                Err((status, error)) => json(status, json!({"error":error})),
+                Err((status, error)) => super::lti_http::problem(status, error),
             }
         };
         response

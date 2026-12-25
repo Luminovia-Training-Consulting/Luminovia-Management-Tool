@@ -111,7 +111,7 @@ function handleExtend(user: string, date: string) {
         @extend="handleExtend"
         @error="error = $event"
       />
-      <p v-else class="text-xs text-muted-foreground">
+      <p v-else class="text-xs text-muted">
         Individuelle Fristverlängerungen sind erst nach dem Veröffentlichen möglich.
       </p>
 

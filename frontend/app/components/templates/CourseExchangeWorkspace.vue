@@ -122,7 +122,7 @@ onScopeDispose(() => {
           <ExchangeExport v-if="exportContext" :context="exportContext" :offers="access.offers" />
           <UCard v-else :class="portalCardClass({ accent: 'blue' })" :ui="{ body: 'grid gap-3' }"
             ><h3 class="font-display text-base font-semibold tracking-tight">JSON exportieren</h3>
-            <p class="text-sm text-muted-foreground">
+            <p class="text-sm text-muted">
               Vorlagen, Durchführungen und Aufträge mit ausgewählten Anhängen herunterladen.
             </p>
             <UButton
@@ -136,7 +136,7 @@ onScopeDispose(() => {
         </template>
         <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'grid gap-3' }">
           <h3 class="font-display text-base font-semibold tracking-tight">Katalogexport (JSON)</h3>
-          <p class="text-sm text-muted-foreground">
+          <p class="text-sm text-muted">
             {{
               access.scope === 'staff'
                 ? 'Mehrere Kurse, Entwürfe oder Vorlagen gefiltert oder einzeln als JSON-Datei exportieren.'

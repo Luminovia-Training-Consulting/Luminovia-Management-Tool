@@ -6,19 +6,20 @@ import type { Appointment } from './agenda'
 import { courseRpc } from './course-request'
 import type { TemplateContext } from './template-library'
 import { getDateTimeFormatter } from './format-cache'
+import { toneCycle, tonePalette, type Tone as PortalTone } from './tones'
 
 export type Palette = z.infer<typeof calendarColorsSchema>
 export const accents = {
-  calendarColorBlue: ['Blau', 'border-calendar'],
-  calendarColorMint: ['Mint', 'border-calendar-mint'],
-  calendarColorYellow: ['Gelb', 'border-calendar-yellow'],
-  calendarColorPeach: ['Pfirsich', 'border-calendar-peach'],
-  calendarColorLilac: ['Flieder', 'border-calendar-lilac'],
-  calendarColorPink: ['Rosa', 'border-calendar-pink'],
-  calendarColorSlate: ['Schiefer', 'border-calendar-slate'],
+  calendarColorBlue: ['Blau', tonePalette.sky.border],
+  calendarColorMint: ['Mint', tonePalette.mint.border],
+  calendarColorYellow: ['Gelb', tonePalette.yellow.border],
+  calendarColorPeach: ['Pfirsich', tonePalette.peach.border],
+  calendarColorLilac: ['Flieder', tonePalette.lilac.border],
+  calendarColorPink: ['Rosa', tonePalette.pink.border],
+  calendarColorSlate: ['Schiefer', tonePalette.slate.border],
 } as const
 export function accent(item: Appointment, palette?: Palette) {
-  if (!palette || !palette.version || item.published) return 'border-calendar'
+  if (!palette || !palette.version || item.published) return tonePalette.sky.border
   const key = item.customer
     ? 'customer_event_color'
     : item.personal
@@ -26,39 +27,19 @@ export function accent(item: Appointment, palette?: Palette) {
       : 'assignment_event_color'
   return accents[calendarSwatches[palette[key]]][1]
 }
-/** Literal Tailwind classes per calendar colour so the compiler keeps every variant. */
+function calendarToneEntry(canonical: PortalTone) {
+  const entry = tonePalette[canonical]
+  return { chip: entry.calendarChip, dot: entry.dot, border: entry.border }
+}
+/** Calendar blue maps to semantic `sky` (`--calendar`) to stay distinct from primary UI chrome. */
 export const tones = {
-  blue: { chip: 'border-l-calendar bg-calendar/15', dot: 'bg-calendar', border: 'border-calendar' },
-  mint: {
-    chip: 'border-l-calendar-mint bg-calendar-mint/15',
-    dot: 'bg-calendar-mint',
-    border: 'border-calendar-mint',
-  },
-  yellow: {
-    chip: 'border-l-calendar-yellow bg-calendar-yellow/15',
-    dot: 'bg-calendar-yellow',
-    border: 'border-calendar-yellow',
-  },
-  peach: {
-    chip: 'border-l-calendar-peach bg-calendar-peach/15',
-    dot: 'bg-calendar-peach',
-    border: 'border-calendar-peach',
-  },
-  lilac: {
-    chip: 'border-l-calendar-lilac bg-calendar-lilac/15',
-    dot: 'bg-calendar-lilac',
-    border: 'border-calendar-lilac',
-  },
-  pink: {
-    chip: 'border-l-calendar-pink bg-calendar-pink/15',
-    dot: 'bg-calendar-pink',
-    border: 'border-calendar-pink',
-  },
-  slate: {
-    chip: 'border-l-calendar-slate bg-calendar-slate/15',
-    dot: 'bg-calendar-slate',
-    border: 'border-calendar-slate',
-  },
+  blue: calendarToneEntry('sky'),
+  mint: calendarToneEntry('mint'),
+  yellow: calendarToneEntry('yellow'),
+  peach: calendarToneEntry('peach'),
+  lilac: calendarToneEntry('lilac'),
+  pink: calendarToneEntry('pink'),
+  slate: calendarToneEntry('slate'),
 } as const
 export type Tone = keyof typeof tones
 const swatchTones: Record<keyof typeof accents, Tone> = {
@@ -70,7 +51,7 @@ const swatchTones: Record<keyof typeof accents, Tone> = {
   calendarColorPink: 'pink',
   calendarColorSlate: 'slate',
 }
-const rotation: Tone[] = ['blue', 'mint', 'yellow', 'peach', 'lilac', 'pink']
+const rotation: readonly Tone[] = toneCycle
 /** Saved preferences win; otherwise each course keeps a stable colour and categories differ. */
 export function tone(item: Appointment, palette?: Palette): Tone {
   if (palette?.version && !item.published) {

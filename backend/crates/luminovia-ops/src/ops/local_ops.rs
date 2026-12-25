@@ -286,12 +286,49 @@ pub fn read_env_file(path: &Path) -> BTreeMap<String, String> {
 pub fn parse_env_str(content: &str) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
     for raw_line in content.lines() {
-        let line = raw_line.trim_end_matches('\r');
-        if line.is_empty() || line.starts_with('#') {
+        let trimmed = raw_line.trim_end_matches('\r').trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        if let Some((k, v)) = line.split_once('=') {
-            map.insert(k.to_owned(), v.to_owned());
+        let body = trimmed
+            .strip_prefix("export")
+            .filter(|rest| rest.starts_with([' ', '\t']))
+            .map(str::trim_start)
+            .unwrap_or(trimmed);
+        if let Some((raw_k, raw_v)) = body.split_once('=') {
+            let key = raw_k.trim();
+            if key.is_empty() {
+                continue;
+            }
+            let raw_v = raw_v.trim();
+            let value = if let Some(inner) =
+                raw_v.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+            {
+                let mut unescaped = String::with_capacity(inner.len());
+                let mut chars = inner.chars();
+                while let Some(ch) = chars.next() {
+                    if ch == '\\' {
+                        match chars.next() {
+                            Some('"') => unescaped.push('"'),
+                            Some('\\') => unescaped.push('\\'),
+                            Some(other) => {
+                                unescaped.push('\\');
+                                unescaped.push(other);
+                            }
+                            None => unescaped.push('\\'),
+                        }
+                    } else {
+                        unescaped.push(ch);
+                    }
+                }
+                unescaped
+            } else if let Some(inner) = raw_v.strip_prefix('\'').and_then(|s| s.strip_suffix('\''))
+            {
+                inner.to_owned()
+            } else {
+                raw_v.to_owned()
+            };
+            map.insert(key.to_owned(), value);
         }
     }
     map
@@ -6125,6 +6162,33 @@ mod tests {
         let sql = preview_admin_sql(&valid).unwrap();
         assert!(sql.contains("68fb716d-ffb4-4719-a81a-b332f3e35b08"));
         assert!(sql.contains("luminovia_preview_bootstrap"));
+    }
+
+    #[test]
+    fn parse_env_str_handles_quotes_export_and_os_release() {
+        let input = "\
+# comment
+  export FOO = \"bar \\\"baz\\\" \\\\qux\"
+SINGLE='hello world'
+PLAIN=raw=value
+ID=\"ubuntu\"
+VERSION_ID=\"24.04\"
+EMPTY_KEY=ignored
+=no_key
+";
+        let parsed = parse_env_str(input);
+        assert_eq!(
+            parsed.get("FOO").map(String::as_str),
+            Some("bar \"baz\" \\qux")
+        );
+        assert_eq!(
+            parsed.get("SINGLE").map(String::as_str),
+            Some("hello world")
+        );
+        assert_eq!(parsed.get("PLAIN").map(String::as_str), Some("raw=value"));
+        assert_eq!(parsed.get("ID").map(String::as_str), Some("ubuntu"));
+        assert_eq!(parsed.get("VERSION_ID").map(String::as_str), Some("24.04"));
+        assert!(!parsed.contains_key(""));
     }
 
     #[tokio::test(flavor = "current_thread")]

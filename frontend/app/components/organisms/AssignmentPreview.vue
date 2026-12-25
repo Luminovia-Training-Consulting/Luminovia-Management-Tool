@@ -55,13 +55,11 @@ const offers = computed(() =>
             class="h-auto w-full justify-start rounded-xl px-2 py-2 text-left whitespace-normal"
           >
             <span class="grid min-w-0 flex-1 gap-1">
-              <time
-                :datetime="row.starts_at"
-                class="text-xs font-normal text-muted-foreground tabular-nums"
-                >{{ shortInstant(row.starts_at) }}</time
-              >
+              <time :datetime="row.starts_at" class="text-xs font-normal text-muted tabular-nums">{{
+                shortInstant(row.starts_at)
+              }}</time>
               <span class="font-display font-semibold wrap-anywhere">{{ row.job.title }}</span>
-              <span v-if="scope.teaching && row.fee" class="text-xs text-muted-foreground"
+              <span v-if="scope.teaching && row.fee" class="text-xs text-muted"
                 >{{ money(row.fee.total_amount, row.fee.currency) }} netto pro Auftrag</span
               >
             </span>
@@ -133,7 +131,7 @@ const offers = computed(() =>
           >
             <span class="grid min-w-0 flex-1 gap-1">
               <span class="font-display text-sm font-semibold wrap-anywhere">{{ offer.title }}</span>
-              <time v-if="offer.at" :datetime="offer.at" class="text-xs font-normal text-muted-foreground"
+              <time v-if="offer.at" :datetime="offer.at" class="text-xs font-normal text-muted"
                 >{{ shortInstant(offer.at, offer.zone) }} · {{ offer.zone }}</time
               >
             </span>
@@ -141,7 +139,7 @@ const offers = computed(() =>
               <UBadge color="success" variant="subtle">{{ offer.available }} frei</UBadge>
               <span
                 aria-hidden="true"
-                class="grid size-8 place-items-center rounded-full bg-primary/15 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground"
+                class="grid size-8 place-items-center rounded-full bg-primary/15 text-primary transition-colors group-hover:bg-primary group-hover:text-inverted"
               >
                 <UIcon name="i-lucide-arrow-up-right" class="size-4" />
               </span>

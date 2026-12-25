@@ -637,15 +637,13 @@ const bulkStatusItems = computed<PortalSelectItem[]>(() => [
             class="flex min-w-0 flex-1 flex-wrap justify-between gap-3 py-4"
           >
             <div class="grid min-w-0 gap-1 wrap-anywhere">
-              <p class="text-sm text-muted-foreground">{{ row.company_name }}</p>
+              <p class="text-sm text-muted">{{ row.company_name }}</p>
               <strong>{{ row.topic }}</strong>
-              <span class="text-sm text-muted-foreground">{{
-                row.responsible_name || 'Nicht zugewiesen'
-              }}</span>
+              <span class="text-sm text-muted">{{ row.responsible_name || 'Nicht zugewiesen' }}</span>
             </div>
             <div class="flex flex-col items-start gap-1 sm:items-end">
               <UBadge :color="statusColor(row.status)" variant="subtle">{{ statuses[row.status] }}</UBadge>
-              <time class="text-sm text-muted-foreground tabular-nums" :datetime="row.received_at">{{
+              <time class="text-sm text-muted tabular-nums" :datetime="row.received_at">{{
                 shortInstant(row.received_at)
               }}</time>
             </div>
@@ -675,7 +673,6 @@ const bulkStatusItems = computed<PortalSelectItem[]>(() => [
       <CasePagination :page="page" :more="!!inbox.next" @previous="turn(false)" @next="turn(true)" />
     </template>
     <UModal
-      v-if="bulkMode"
       :open="!!bulkMode"
       :title="
         bulkMode === 'assign'

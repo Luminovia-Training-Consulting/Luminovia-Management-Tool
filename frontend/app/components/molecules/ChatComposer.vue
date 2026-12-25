@@ -121,7 +121,7 @@ function onPaste(event: ClipboardEvent) {
 </script>
 
 <template>
-  <form class="space-y-2 border-t p-2.5 sm:p-3" @submit.prevent="submit">
+  <UForm :state="{ draft }" :loading-auto="false" class="space-y-2 border-t p-2.5 sm:p-3" @submit="submit">
     <div v-if="reply" class="flex items-center justify-between gap-2 rounded-md bg-muted px-2 text-xs">
       <p class="truncate">Antwort an {{ reply.sender_name }} · {{ formatChatBodyPreview(reply.body) }}</p>
       <UButton
@@ -236,5 +236,5 @@ function onPaste(event: ClipboardEvent) {
         :disabled="busy || hasFailure || (!draft.trim() && !attachment) || loading"
       />
     </div>
-  </form>
+  </UForm>
 </template>

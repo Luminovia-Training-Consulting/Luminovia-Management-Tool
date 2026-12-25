@@ -189,7 +189,7 @@ function submit() {
                 @click="lookup"
                 >{{ candidatesLoading ? 'Suche läuft …' : 'Personen suchen' }}</UButton
               >
-              <p v-if="candidatesLoading" role="status" class="text-xs text-muted-foreground">
+              <p v-if="candidatesLoading" role="status" class="text-xs text-muted">
                 Kandidaten werden geladen …
               </p>
               <div v-else-if="availableChoices.length" class="max-h-40 space-y-1 overflow-auto">
@@ -206,7 +206,7 @@ function submit() {
                   ><span class="truncate">+ {{ person.name }}</span></UButton
                 >
               </div>
-              <p v-else-if="candidatesLoaded" class="text-xs text-muted-foreground">
+              <p v-else-if="candidatesLoaded" class="text-xs text-muted">
                 {{
                   choices.length
                     ? 'Alle gefundenen Lehrkräfte sind bereits ausgewählt.'

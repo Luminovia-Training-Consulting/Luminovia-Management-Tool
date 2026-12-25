@@ -72,7 +72,7 @@ pub(super) async fn record(
                 "authorization_context",
             ])
             .values_panic([
-                Expr::from(Func::cust("auth.uid")),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(op.request),
                 uuid(op.plan),
                 Expr::val(op.kind.to_owned()),

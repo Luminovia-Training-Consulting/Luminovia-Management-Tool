@@ -1,7 +1,7 @@
 use crate::invoice_repository::builder::{statement, uuid};
 use futures_core::stream::BoxStream;
 use sea_query::{
-    Expr, ExprTrait, Func,
+    Expr, ExprTrait,
     JoinType::{InnerJoin, LeftJoin},
     Order, Query, SelectStatement, UnionType,
 };
@@ -40,7 +40,7 @@ pub(super) async fn save_policy(db: &mut PgConnection, p: Policy<'_>) -> Result<
                 Expr::val(p.missing),
                 Expr::val(p.separate),
                 json(p.items),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 json(p.groups),
             ]),
     );
@@ -81,7 +81,7 @@ pub(super) async fn exempt(
                 Expr::val(c.revision),
                 Expr::val(excused),
                 Expr::val(c.reason),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;
@@ -117,7 +117,7 @@ pub(super) async fn review(
                 Expr::val(fingerprint),
                 json(body),
                 Expr::val(c.reason),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;

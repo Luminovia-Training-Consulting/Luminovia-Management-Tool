@@ -29,7 +29,7 @@ const emit = defineEmits<{
           }}
           ({{ secret.label }})
         </p>
-        <p class="text-xs text-muted-foreground">
+        <p class="text-xs text-muted">
           Dieses Geheimnis wird aus Sicherheitsgründen <strong>nur einmal</strong> angezeigt und kann später
           nicht erneut abgerufen werden. Verwahre es sicher im Zielsystem.
         </p>

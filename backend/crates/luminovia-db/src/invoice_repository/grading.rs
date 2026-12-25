@@ -8,10 +8,10 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{HashMap, HashSet};
 mod assessment_dao;
-mod command;
+pub(crate) mod command;
 mod dao;
 mod evidence;
-mod exams;
+pub(crate) mod exams;
 pub(crate) mod marks;
 pub(super) mod quiz;
 pub(super) mod score {
@@ -283,7 +283,7 @@ mod snapshot {
         })
     }
 }
-mod weighted;
+pub(crate) mod weighted;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const INVALID: ReadError = ReadError::Invalid;

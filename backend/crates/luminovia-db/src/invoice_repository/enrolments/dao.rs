@@ -2,14 +2,15 @@
 //! and UUID columns, even when the response projects their text forms.
 use super::{DENIED, PgConnection, PgRow, Result};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{
-    Expr, ExprTrait, Func, JoinType, LockType, Order, Query, extension::postgres::PgFunc,
-};
+use sea_query::{Expr, ExprTrait, JoinType, LockType, Order, Query, extension::postgres::PgFunc};
 
 pub(super) async fn context(db: &mut PgConnection) -> Result<PgRow> {
     let (s, a) = statement(
         Query::select()
-            .expr_as(Expr::from(Func::cust("auth.uid")).cast_as("text"), "actor")
+            .expr_as(
+                crate::invoice_repository::builder::auth_uid().cast_as("text"),
+                "actor",
+            )
             .columns([
                 "edition",
                 "writable",
@@ -170,7 +171,7 @@ pub(super) async fn publish(
                 contact,
                 protected.into(),
                 Expr::val(files).cast_as("text[]").cast_as("uuid[]"),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
             ]),
     );
     sqlx::query_with(s, a).execute(db).await?;

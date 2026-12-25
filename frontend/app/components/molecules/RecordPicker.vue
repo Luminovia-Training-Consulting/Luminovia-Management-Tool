@@ -27,7 +27,7 @@ const selectedValue = computed({
 </script>
 <template>
   <div class="grid min-w-0 gap-2">
-    <form class="flex min-w-0 gap-2" @submit.prevent="$emit('search')">
+    <UForm :state="{ keyword }" :loading-auto="false" class="flex min-w-0 gap-2" @submit="$emit('search')">
       <SearchField
         v-model="keyword"
         :disabled="disabled"
@@ -47,20 +47,19 @@ const selectedValue = computed({
         aria-label="Suche starten"
         :disabled="disabled || busy"
       />
-    </form>
-    <p v-if="busy" role="status" class="text-sm text-muted-foreground">Suche läuft …</p>
-    <p v-else-if="searched && !items.length" role="status" class="text-sm text-muted-foreground">
+    </UForm>
+    <p v-if="busy" role="status" class="text-sm text-muted">Suche läuft …</p>
+    <p v-else-if="searched && !items.length" role="status" class="text-sm text-muted">
       Keine Treffer für diese Suche.
     </p>
-    <label v-if="items.length" class="grid min-w-0 gap-1 text-sm"
-      >{{ label }}
+    <UFormField v-if="items.length" :label="label" class="min-w-0">
       <USelect
         v-model="selectedValue"
         :items="selectItems"
         class="w-full min-w-0 truncate"
         :disabled="disabled"
       />
-    </label>
+    </UFormField>
     <InfiniteSentinel v-if="more" @visible="!disabled && !busy && $emit('next')" />
   </div>
 </template>

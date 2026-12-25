@@ -45,7 +45,7 @@ async function copyReaderLink() {
     ]"
     :ui="{ body: 'space-y-3' }"
   >
-    <div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+    <div class="flex flex-wrap items-center gap-2 text-sm text-muted">
       <UCheckbox
         :model-value="!!selected"
         :disabled="busy"

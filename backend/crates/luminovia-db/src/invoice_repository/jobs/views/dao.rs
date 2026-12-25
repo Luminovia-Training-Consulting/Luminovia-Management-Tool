@@ -36,7 +36,7 @@ pub(super) async fn get(db: &mut PgConnection, key: &str) -> Result<Option<Saved
 }
 
 pub(super) async fn lock(db: &mut PgConnection) -> Result<()> {
-    let actor: Expr = Func::cust("auth.uid").into();
+    let actor: Expr = crate::invoice_repository::builder::auth_uid();
     let scope = Func::cust("concat")
         .arg(Expr::val("saved-job-views:"))
         .arg(actor.cast_as("text"));
@@ -60,7 +60,7 @@ pub(super) async fn insert(
         .columns(["id", "user_id", "name", "filters"])
         .values([
             uuid(key),
-            Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::val(name.to_owned()),
             filters(json),
         ])

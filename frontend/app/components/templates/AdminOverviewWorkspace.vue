@@ -211,12 +211,11 @@ async function bulkSetActive(ids: string[], targetActive: boolean) {
       @bulk-set-active="bulkSetActive"
     />
     <UModal
-      v-if="modal"
-      :open="true"
+      :open="!!modal"
       :dismissible="!busy"
       :close="!busy"
-      :title="modal.title"
-      :description="'row' in modal ? modal.row.display_name : 'Akademieverwaltung'"
+      :title="modal?.title ?? 'Akademieverwaltung'"
+      :description="modal && 'row' in modal ? modal.row.display_name : 'Akademieverwaltung'"
       :ui="{
         content: 'max-h-[92dvh] w-[min(44rem,calc(100%-2rem))] max-w-none',
         body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain',
@@ -224,46 +223,48 @@ async function bulkSetActive(ids: string[], targetActive: boolean) {
       @update:open="!$event && !busy && (modal = undefined)"
     >
       <template #body>
-        <AcademyGrants
-          v-if="modal.kind === 'roles'"
-          :id="modal.row.id"
-          :directory="directory"
-          @changed="changed()"
-        />
-        <AcademyCreate
-          v-else-if="modal.kind === 'account' || modal.kind === 'organisation'"
-          :kind="modal.kind"
-          :directory="directory"
-          :busy="busy"
-          @create="submit"
-        />
-        <div v-else class="grid gap-3">
-          <p>Diese Änderung jetzt bestätigen?</p>
-          <UButton
-            type="button"
-            color="primary"
-            variant="solid"
-            class="rounded-full"
-            :disabled="busy || !!error"
-            @click="submit()"
-            >{{ modal.title }}</UButton
-          >
-        </div>
-        <UAlert v-if="error" color="error" variant="subtle" role="alert" class="mt-4">
-          <template #description>
-            <div class="grid gap-2">
-              <span>{{ error }}</span>
-              <UButton
-                type="button"
-                color="neutral"
-                variant="outline"
-                class="justify-self-start rounded-full"
-                @click="reload"
-                >Stand aktualisieren</UButton
-              >
-            </div>
-          </template>
-        </UAlert>
+        <template v-if="modal">
+          <AcademyGrants
+            v-if="modal.kind === 'roles'"
+            :id="modal.row.id"
+            :directory="directory"
+            @changed="changed()"
+          />
+          <AcademyCreate
+            v-else-if="modal.kind === 'account' || modal.kind === 'organisation'"
+            :kind="modal.kind"
+            :directory="directory"
+            :busy="busy"
+            @create="submit"
+          />
+          <div v-else class="grid gap-3">
+            <p>Diese Änderung jetzt bestätigen?</p>
+            <UButton
+              type="button"
+              color="primary"
+              variant="solid"
+              class="rounded-full"
+              :disabled="busy || !!error"
+              @click="submit()"
+              >{{ modal.title }}</UButton
+            >
+          </div>
+          <UAlert v-if="error" color="error" variant="subtle" role="alert" class="mt-4">
+            <template #description>
+              <div class="grid gap-2">
+                <span>{{ error }}</span>
+                <UButton
+                  type="button"
+                  color="neutral"
+                  variant="outline"
+                  class="justify-self-start rounded-full"
+                  @click="reload"
+                  >Stand aktualisieren</UButton
+                >
+              </div>
+            </template>
+          </UAlert>
+        </template>
       </template>
     </UModal>
   </div>

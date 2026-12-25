@@ -118,7 +118,7 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
     :class="[portalCardClass({ accent: 'blue' }), 'rounded-2xl']"
     :ui="{ body: 'space-y-3 p-5' }"
   >
-    <div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+    <div class="flex flex-wrap items-center gap-2 text-sm text-muted">
       <UBadge color="neutral" variant="soft" class="bg-tone/15 text-tone ring-1 ring-inset ring-tone/30">{{
         context.selected.category_label_de
       }}</UBadge>
@@ -189,7 +189,7 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
           color="neutral"
           variant="ghost"
           size="sm"
-          class="rounded-full text-destructive"
+          class="rounded-full text-error"
           :disabled="busy"
           @click="$emit('delete-thread')"
           >Endgültig löschen</UButton
@@ -276,7 +276,7 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
     <form class="grid gap-3" @submit.prevent="$emit('reply')">
       <div v-if="quote" class="space-y-2">
         <blockquote
-          class="max-h-36 overflow-auto rounded-e-lg border-s-2 border-tone bg-surface-muted/40 py-2 ps-3 pe-2 text-sm whitespace-pre-wrap text-muted-foreground"
+          class="max-h-36 overflow-auto rounded-e-lg border-s-2 border-tone bg-surface-muted/40 py-2 ps-3 pe-2 text-sm whitespace-pre-wrap text-muted"
         >
           {{ quote }}
         </blockquote>
@@ -321,5 +321,5 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
       </div>
     </form>
   </UCard>
-  <p v-else-if="context.selected" class="text-sm text-muted-foreground">Keine weiteren Antworten möglich.</p>
+  <p v-else-if="context.selected" class="text-sm text-muted">Keine weiteren Antworten möglich.</p>
 </template>

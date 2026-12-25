@@ -37,7 +37,7 @@ watch(
     <h4 class="font-semibold wrap-anywhere">
       {{ row.team_title || row.display_name }} · Versuch {{ row.attempt_no }}
     </h4>
-    <p class="wrap-anywhere text-xs text-muted-foreground">
+    <p class="wrap-anywhere text-xs text-muted">
       {{ courseTime(row.submitted_at, zone) }} · {{ row.file_name }}
     </p>
     <UButton
@@ -60,7 +60,7 @@ watch(
           :key="criterion.label"
           class="flex items-center justify-between gap-2"
         >
-          <span class="min-w-0 truncate text-muted-foreground">{{ criterion.label }}</span>
+          <span class="min-w-0 truncate text-muted">{{ criterion.label }}</span>
           <span class="shrink-0 font-medium tabular-nums">
             {{ row.review.scores[index] ?? 0 }} / {{ criterion.levels.at(-1)?.points ?? 0 }}
           </span>
@@ -69,12 +69,12 @@ watch(
       <p v-if="row.review.feedback" class="whitespace-pre-wrap wrap-anywhere">{{ row.review.feedback }}</p>
       <p
         v-if="review && row.review.private_note"
-        class="whitespace-pre-wrap wrap-anywhere text-xs text-muted-foreground"
+        class="whitespace-pre-wrap wrap-anywhere text-xs text-muted"
       >
         Interne Notiz: {{ row.review.private_note }}
       </p>
     </template>
-    <p v-else class="text-muted-foreground">Noch nicht bewertet</p>
+    <p v-else class="text-muted">Noch nicht bewertet</p>
     <PortalDisclosure v-if="review" trigger-class="font-medium" label="Abgabe bewerten">
       <form
         class="mt-2 grid min-w-0 gap-2"

@@ -2,7 +2,7 @@ use crate::invoice_repository::{
     builder::{statement, text, uuid},
     period::Cursor,
 };
-use sea_query::{Expr, ExprTrait, Func, JoinType, Order, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, JoinType, Order, Query, SelectStatement};
 use sqlx::{PgConnection, postgres::PgRow};
 
 pub(super) async fn teacher(
@@ -11,7 +11,7 @@ pub(super) async fn teacher(
 ) -> Result<Option<String>, sqlx::Error> {
     let id = key
         .map(uuid)
-        .unwrap_or_else(|| Func::cust("auth.uid").into());
+        .unwrap_or_else(crate::invoice_repository::builder::auth_uid);
     let (sql, args) = statement(
         Query::select()
             .expr(text("id"))

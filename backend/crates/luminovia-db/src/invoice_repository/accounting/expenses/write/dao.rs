@@ -1,7 +1,7 @@
 //! Permission-scoped database operations for expense commands.
 use super::{PgConnection, PgRow, Result, Value};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Query};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 
 fn cast(value: impl Into<sea_query::Value>, ty: &'static str) -> Expr {
     Expr::val(value).cast_as("text").cast_as(ty)
@@ -149,7 +149,7 @@ pub(super) async fn insert_submission(
             )
             .values_panic(s.fields().into_iter().chain([
                 uuid(claim),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::Constant("submitted".into()),
                 Expr::val(1_i32),
             ]))
@@ -291,7 +291,7 @@ pub(super) async fn save_command(
                 "result",
             ])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(request),
                 uuid(key),
                 Expr::val(revision),

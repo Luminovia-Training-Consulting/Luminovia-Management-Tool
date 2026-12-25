@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
 import { retention, type Policy, type SettingsContext } from '~/lib/account-settings'
 import { fromSelectValue, selectItem, type PortalSelectItem } from '~/lib/select-items'
 import { portalCardClass } from '~/lib/tones'
@@ -18,12 +19,15 @@ const current = ref<Policy | null>(null),
   hours = ref(''),
   confirmed = ref(false),
   busy = ref(false),
+  loaded = ref(false),
+  unavailable = ref(false),
   message = ref(''),
   messageTone = ref<'success' | 'destructive'>('success')
 async function request(change = false) {
   if (busy.value || ctx.signal.aborted || (change && (!confirmed.value || !current.value?.can_edit))) return
   busy.value = true
   message.value = ''
+  unavailable.value = false
   try {
     const next = await retention(
       ctx,
@@ -31,8 +35,13 @@ async function request(change = false) {
     )
     if (ctx.signal.aborted) return
     current.value = next
-    hours.value = String(next?.default_hours)
-    if (change) {
+    if (next === null) {
+      unavailable.value = true
+      hours.value = ''
+    } else {
+      hours.value = String(next.default_hours)
+    }
+    if (change && next) {
       messageTone.value = 'success'
       message.value = 'Globale Löschfrist gespeichert.'
     }
@@ -42,6 +51,7 @@ async function request(change = false) {
     message.value = 'Löschfrist nicht bestätigt. Bitte neu laden.'
   } finally {
     if (!ctx.signal.aborted) {
+      loaded.value = true
       confirmed.value = false
       busy.value = false
     }
@@ -50,13 +60,16 @@ async function request(change = false) {
 onMounted(() => request())
 </script>
 <template>
-  <UCard
-    v-if="current || message"
-    :class="portalCardClass({ accent: 'lilac' })"
-    :ui="{ body: 'grid gap-4 p-5' }"
-  >
+  <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'grid gap-4 p-5' }">
     <h2 class="font-display text-lg font-semibold tracking-tight">Globale Löschfrist für Chats</h2>
-    <template v-if="current">
+    <AsyncState v-if="!loaded || (busy && !current)" state="loading" />
+    <AsyncState
+      v-else-if="unavailable && !current"
+      state="unavailable"
+      message="Globale Löschfrist ist für dieses Konto derzeit nicht verfügbar."
+      @retry="request()"
+    />
+    <template v-else-if="current">
       <p>
         Diese Vorgabe gilt für alle Chats ohne eigene Frist. Ältere Nachrichten können dauerhaft gelöscht
         werden.
@@ -95,7 +108,7 @@ onMounted(() => request())
       :description="message"
     />
     <UButton
-      v-if="!current"
+      v-if="loaded && !current && !unavailable"
       color="neutral"
       variant="outline"
       class="justify-self-start"

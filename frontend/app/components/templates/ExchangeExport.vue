@@ -268,7 +268,7 @@ function onSelectTarget(value: unknown) {
       class="grid gap-2 rounded-xl border border-hairline/70 bg-surface-muted/25 p-2.5 text-xs"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="font-medium text-muted-foreground tabular-nums">
+        <span class="font-medium text-muted tabular-nums">
           {{ checkedRows.length }} / {{ filtered.length }} markiert
         </span>
         <div class="flex flex-wrap gap-1.5">

@@ -1,13 +1,13 @@
 //! Bound writes for the whole-assignment release workflow.
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::{Error, PgConnection};
 
 pub(super) async fn transfer_rooms(db: &mut PgConnection, teacher: &str) -> Result<(), Error> {
     let (sql, args) = statement(
         Query::update()
             .table(("private", "release_write_rooms"))
-            .value("owner_id", Expr::from(Func::cust("auth.uid")))
+            .value("owner_id", crate::invoice_repository::builder::auth_uid())
             .and_where(Expr::col("owner_id").eq(uuid(teacher))),
     );
     sqlx::query_with(sql, args).execute(db).await?;

@@ -301,7 +301,7 @@ function onExportSelect(format: FinanceExportOption) {
           class="space-y-2"
           :aria-label="'Summen ' + total.currency"
         >
-          <p class="text-xs font-medium text-muted-foreground tabular-nums">
+          <p class="text-xs font-medium text-muted tabular-nums">
             {{ total.currency }} · {{ total.count }} Einträge ({{ total.confirmedCount }} bestätigt,
             {{ total.openCount }} unbesetzt)
           </p>
@@ -366,7 +366,7 @@ function onExportSelect(format: FinanceExportOption) {
             :format="formatChartMoney"
             @select-index="onBreakdownSelect"
           />
-          <p class="text-xs text-muted-foreground">
+          <p class="text-xs text-muted">
             Klick auf einen Balken filtert die Liste nach Firma oder Zuordnung.
           </p>
         </UCard>
@@ -400,7 +400,7 @@ function onExportSelect(format: FinanceExportOption) {
                   >
                     {{ company.name }}
                   </UButton>
-                  <p class="text-xs text-muted-foreground tabular-nums">
+                  <p class="text-xs text-muted tabular-nums">
                     {{ company.count }} Auftrag/Aufträge
                     <template v-if="company.sharePercent !== null"> · {{ company.sharePercent }} %</template>
                   </p>
@@ -435,7 +435,7 @@ function onExportSelect(format: FinanceExportOption) {
                     {{ lecturer.name }}
                   </RouterLink>
                   <span v-else class="font-medium">{{ lecturer.name }}</span>
-                  <p class="text-xs text-muted-foreground tabular-nums">
+                  <p class="text-xs text-muted tabular-nums">
                     {{ lecturer.count }} Einsatz/Einsätze
                     <template v-if="lecturer.sharePercent !== null">
                       · {{ lecturer.sharePercent }} %</template
@@ -478,7 +478,7 @@ function onExportSelect(format: FinanceExportOption) {
             </div>
             <p
               v-if="item.organisation_name || item.lecturer_name || item.capacity"
-              class="text-xs text-muted-foreground"
+              class="text-xs text-muted"
             >
               {{
                 [item.organisation_name, item.lecturer_name, item.capacity ? `${item.capacity} Plätze` : null]
@@ -488,13 +488,13 @@ function onExportSelect(format: FinanceExportOption) {
             </p>
             <dl class="grid gap-2 tabular-nums sm:grid-cols-3">
               <div>
-                <dt class="text-xs text-muted-foreground">Umsatz brutto</dt>
+                <dt class="text-xs text-muted">Umsatz brutto</dt>
                 <dd class="font-medium">
                   {{ item.gross_total_amount !== null ? money(item.gross_total_amount, item.currency) : '–' }}
                 </dd>
               </div>
               <div>
-                <dt class="text-xs text-muted-foreground">
+                <dt class="text-xs text-muted">
                   Plattformanteil{{ item.platform_percent != null ? ` (${item.platform_percent} %)` : '' }}
                 </dt>
                 <dd class="font-medium">
@@ -506,7 +506,7 @@ function onExportSelect(format: FinanceExportOption) {
                 </dd>
               </div>
               <div>
-                <dt class="text-xs text-muted-foreground">Honorar netto</dt>
+                <dt class="text-xs text-muted">Honorar netto</dt>
                 <dd class="font-medium">
                   {{
                     item.lecturer_net_total_amount !== null

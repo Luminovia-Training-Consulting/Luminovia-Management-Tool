@@ -225,3 +225,5 @@ export async function changeGrade(
     .object({ revision: z.literal(revision + 1) })
     .parse(await save({ ...common, grade_value: change.value }))
 }
+
+export * from './course-gradebook-weighted'

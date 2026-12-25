@@ -125,7 +125,7 @@ async function executeBulkRevoke() {
         class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
       >
         <span class="font-medium tabular-nums">{{ selectedKeys.length }} ausgewählt</span>
-        <span class="text-muted-foreground">(mind. 1 Rolle muss bleiben)</span>
+        <span class="text-muted">(mind. 1 Rolle muss bleiben)</span>
         <UButton
           v-if="selectedKeys.length"
           size="sm"
@@ -163,7 +163,7 @@ async function executeBulkRevoke() {
           </UButton>
         </div>
       </div>
-      <p v-if="!filteredRoles.length" class="text-muted-foreground">Keine passenden Rollen.</p>
+      <p v-if="!filteredRoles.length" class="text-muted">Keine passenden Rollen.</p>
       <div
         v-for="grant in filteredRoles"
         :key="grantKey(grant)"
@@ -206,7 +206,7 @@ async function executeBulkRevoke() {
       </div>
       <form v-else-if="value.can_grant && canModify" class="grid gap-3" @submit.prevent="update(scope, true)">
         <AcademyScope v-model="scope" label="Zusätzliche Rolle" :directory="directory" />
-        <p v-if="assigned(value, scope)" class="text-muted-foreground">Diese Rolle ist bereits zugewiesen.</p>
+        <p v-if="assigned(value, scope)" class="text-muted">Diese Rolle ist bereits zugewiesen.</p>
         <UButton
           type="submit"
           color="primary"

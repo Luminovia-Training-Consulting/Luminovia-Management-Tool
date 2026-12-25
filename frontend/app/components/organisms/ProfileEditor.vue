@@ -3,7 +3,16 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { editableProfile, profilePatch, type Profile, type ProfileFields } from '~/lib/profile'
 import { selectItem } from '~/lib/select-items'
 
-const props = defineProps<{ profile: Profile; busy: boolean; notice: string; error: string }>()
+const props = withDefaults(
+  defineProps<{
+    profile: Profile
+    busy: boolean
+    notice: string
+    error: string
+    nameOnly?: boolean
+  }>(),
+  { nameOnly: false },
+)
 const emit = defineEmits<{ save: [fields: ProfileFields]; reload: []; edit: [] }>()
 const fields = ref(editableProfile(props.profile))
 const copiedId = ref(false)
@@ -28,7 +37,11 @@ watch(
     fields.value = editableProfile(profile)
   },
 )
-const dirty = computed(() => Object.keys(profilePatch(props.profile, fields.value)).length > 0)
+const dirty = computed(() =>
+  props.nameOnly
+    ? fields.value.name.trim() !== props.profile.display_name
+    : Object.keys(profilePatch(props.profile, fields.value)).length > 0,
+)
 const zones = computed(() =>
   Array.from(new Set([props.profile.time_zone, 'UTC', ...Intl.supportedValuesOf('timeZone')])).filter(
     (value): value is string => !!value,
@@ -46,10 +59,7 @@ const zoneItems = computed(() => zones.value.map((zone) => selectItem(zone, zone
   >
     <header>
       <h2 class="text-lg font-semibold">Mein Profil</h2>
-      <p
-        v-if="profile.luminovia_user_id"
-        class="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground"
-      >
+      <p v-if="profile.luminovia_user_id" class="flex flex-wrap items-center gap-1.5 text-sm text-muted">
         <span>Benutzer-ID <code>{{ profile.luminovia_user_id }}</code></span>
         <UButton
           type="button"
@@ -77,51 +87,51 @@ const zoneItems = computed(() => zones.value.map((zone) => selectItem(zone, zone
         @update:model-value="fields.name = String($event ?? '')"
       />
     </div>
-    <div class="space-y-2">
-      <label class="text-sm font-medium" for="biography">Über mich</label>
-      <UTextarea
-        id="biography"
-        :model-value="fields.biography"
-        :maxlength="4000"
-        :rows="6"
-        :disabled="busy"
-        aria-describedby="bio-count"
-        class="w-full"
-        @update:model-value="fields.biography = String($event ?? '')"
-      />
-      <p id="bio-count" class="text-right text-xs text-muted-foreground">
-        {{ fields.biography.length }} / 4000
-      </p>
-    </div>
-    <div class="grid gap-4 sm:grid-cols-2">
+    <template v-if="!nameOnly">
       <div class="space-y-2">
-        <label class="text-sm font-medium" for="phone">Telefon</label>
-        <UInput
-          id="phone"
-          :model-value="fields.phone"
-          type="tel"
-          autocomplete="tel"
-          :maxlength="50"
+        <label class="text-sm font-medium" for="biography">Über mich</label>
+        <UTextarea
+          id="biography"
+          :model-value="fields.biography"
+          :maxlength="4000"
+          :rows="6"
           :disabled="busy"
+          aria-describedby="bio-count"
           class="w-full"
-          @update:model-value="fields.phone = String($event ?? '')"
+          @update:model-value="fields.biography = String($event ?? '')"
         />
+        <p id="bio-count" class="text-right text-xs text-muted">{{ fields.biography.length }} / 4000</p>
       </div>
-      <div class="min-w-0 space-y-2">
-        <label class="text-sm font-medium" for="zone">Zeitzone</label>
-        <USelect
-          id="zone"
-          :model-value="fields.zone"
-          :items="zoneItems"
-          value-key="value"
-          label-key="label"
-          :disabled="busy"
-          required
-          class="w-full"
-          @update:model-value="fields.zone = String($event ?? '')"
-        />
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div class="space-y-2">
+          <label class="text-sm font-medium" for="phone">Telefon</label>
+          <UInput
+            id="phone"
+            :model-value="fields.phone"
+            type="tel"
+            autocomplete="tel"
+            :maxlength="50"
+            :disabled="busy"
+            class="w-full"
+            @update:model-value="fields.phone = String($event ?? '')"
+          />
+        </div>
+        <div class="min-w-0 space-y-2">
+          <label class="text-sm font-medium" for="zone">Zeitzone</label>
+          <USelect
+            id="zone"
+            :model-value="fields.zone"
+            :items="zoneItems"
+            value-key="value"
+            label-key="label"
+            :disabled="busy"
+            required
+            class="w-full"
+            @update:model-value="fields.zone = String($event ?? '')"
+          />
+        </div>
       </div>
-    </div>
+    </template>
     <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
     <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
     <div class="flex flex-wrap gap-3">

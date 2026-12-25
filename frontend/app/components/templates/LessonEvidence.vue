@@ -55,20 +55,20 @@ function cardAccent(state: string) {
         <UBadge v-if="value.item.customer_confirmed" color="success" variant="subtle"
           >Von der Firma bestätigt</UBadge
         >
-        <span class="inline-flex items-center gap-1.5 text-muted-foreground">
+        <span class="inline-flex items-center gap-1.5 text-muted">
           <UIcon name="i-lucide-user-round" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
           {{ value.item.lecturer_name }}
         </span>
       </div>
       <h3 class="font-display text-xl font-semibold tracking-tight">{{ value.item.title }}</h3>
-      <p class="flex items-center gap-1.5 text-muted-foreground tabular-nums">
+      <p class="flex items-center gap-1.5 text-muted tabular-nums">
         <UIcon name="i-lucide-calendar-days" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
         <span>
           {{ courseTime(value.item.scheduled_start, value.item.time_zone) }} –
           {{ courseTime(value.item.scheduled_end, value.item.time_zone) }} · {{ value.item.time_zone }}
         </span>
       </p>
-      <p class="flex items-center gap-1.5 text-muted-foreground tabular-nums">
+      <p class="flex items-center gap-1.5 text-muted tabular-nums">
         <UIcon name="i-lucide-clock" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
         <span>
           Geplant {{ value.item.scheduled_minutes }} Min. · Tatsächlich {{ value.item.actual_minutes }} Min.
@@ -79,13 +79,13 @@ function cardAccent(state: string) {
       <h4 class="font-semibold">{{ outcomes[value.item.submission.outcome] }}</h4>
       <p
         v-if="value.item.submission.actual_start && value.item.submission.actual_end"
-        class="text-muted-foreground tabular-nums"
+        class="text-muted tabular-nums"
       >
         {{ courseTime(value.item.submission.actual_start, value.item.submission.time_zone) }} –
         {{ courseTime(value.item.submission.actual_end, value.item.submission.time_zone) }}
       </p>
       <p v-if="value.item.submission.notes" class="whitespace-pre-wrap">{{ value.item.submission.notes }}</p>
-      <p v-if="value.item.submission.correction_reason" class="text-muted-foreground">
+      <p v-if="value.item.submission.correction_reason" class="text-muted">
         {{ value.item.submission.correction_reason }}
       </p>
     </section>
@@ -96,9 +96,7 @@ function cardAccent(state: string) {
         :key="event.id"
         class="mt-2 flex flex-wrap items-center gap-2"
       >
-        <span class="text-muted-foreground tabular-nums">{{
-          courseTime(event.created_at, value.item.time_zone)
-        }}</span>
+        <span class="text-muted tabular-nums">{{ courseTime(event.created_at, value.item.time_zone) }}</span>
         <UBadge :color="statusColor(event.action)" variant="subtle">{{ states[event.action] }}</UBadge>
         <span v-if="event.note">{{ event.note }}</span>
       </div>
@@ -112,7 +110,7 @@ function cardAccent(state: string) {
           {{ courseTime(row.created_at, row.time_zone) }}
         </p>
         <p v-if="row.notes" class="whitespace-pre-wrap">{{ row.notes }}</p>
-        <p v-if="row.correction_reason" class="text-muted-foreground">{{ row.correction_reason }}</p>
+        <p v-if="row.correction_reason" class="text-muted">{{ row.correction_reason }}</p>
       </article>
     </PortalDisclosure>
   </UCard>

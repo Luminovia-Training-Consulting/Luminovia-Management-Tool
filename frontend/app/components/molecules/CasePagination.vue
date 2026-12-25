@@ -16,7 +16,7 @@ defineEmits<{ previous: []; next: [] }>()
       @click="$emit('previous')"
       >Zurück</UButton
     >
-    <span aria-live="polite" class="text-sm text-muted-foreground tabular-nums">Seite {{ page }}</span>
+    <span aria-live="polite" class="text-sm text-muted tabular-nums">Seite {{ page }}</span>
     <UButton
       :disabled="!more || busy"
       color="neutral"

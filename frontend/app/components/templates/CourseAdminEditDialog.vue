@@ -127,10 +127,8 @@ const {
           activation-mode="manual"
           :ui="{
             root: 'min-w-0 gap-4',
-            list: 'grid w-full grid-cols-2 gap-1.5 rounded-2xl border border-default bg-surface-muted/80 p-1.5 sm:grid-cols-5',
-            indicator: 'hidden',
-            trigger:
-              'min-h-9 rounded-xl px-2 text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm',
+            list: 'flex w-full flex-nowrap gap-1.5 overflow-x-auto rounded-2xl border border-default bg-surface-muted/80 p-1.5',
+            trigger: 'min-h-11 flex-1 shrink-0 whitespace-nowrap rounded-xl px-2 text-xs lg:min-h-9',
             content: 'min-w-0',
           }"
           @update:model-value="activeTab = String($event)"

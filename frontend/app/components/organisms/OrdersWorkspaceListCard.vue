@@ -162,9 +162,7 @@ function handleOrderToggle(orderId: string, checked: boolean) {
           role="region"
           aria-label="Mehrfachauswahl für Aufträge"
         >
-          <span class="font-medium text-muted-foreground tabular-nums">
-            {{ selectedOrderIds.length }} ausgewählt
-          </span>
+          <span class="font-medium text-muted tabular-nums"> {{ selectedOrderIds.length }} ausgewählt </span>
           <UButton
             size="sm"
             color="neutral"
@@ -266,7 +264,7 @@ function handleOrderToggle(orderId: string, checked: boolean) {
             <span class="min-w-0 font-medium wrap-anywhere">{{ order.title }}</span>
             <span
               v-if="orderView === 'all' && order.assigned_lecturers?.length"
-              class="text-xs font-normal text-muted-foreground wrap-anywhere"
+              class="text-xs font-normal text-muted wrap-anywhere"
             >
               {{ order.assigned_lecturers.map((person) => person.name).join(', ') }}
             </span>

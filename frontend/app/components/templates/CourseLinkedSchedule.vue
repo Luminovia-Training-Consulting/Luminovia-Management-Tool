@@ -174,10 +174,7 @@ async function submit() {
                 {{ courseTime(row.ends_at, state.run.time_zone) }}
               </li>
             </ol>
-            <p
-              v-if="state.reasonRequired && review.p_reason"
-              class="text-xs text-muted-foreground wrap-anywhere"
-            >
+            <p v-if="state.reasonRequired && review.p_reason" class="text-xs text-muted wrap-anywhere">
               Begründung: {{ review.p_reason }}
             </p>
             <UButton

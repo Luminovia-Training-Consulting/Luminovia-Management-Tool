@@ -140,6 +140,7 @@ async function save() {
       success.value = venues.value.some((row) => row.id === id)
         ? 'Ort gespeichert. Bitte wähle ihn für den Kurs oder Termin aus.'
         : 'Ort gespeichert. Bitte lade die Liste neu.'
+      emit('reload')
       return
     }
     let saved: DeliveryView
@@ -163,6 +164,7 @@ async function save() {
     view.value = saved
     draft.value = undefined
     success.value = 'Durchführung gespeichert.'
+    emit('reload')
   } catch (error) {
     if (scope.signal.aborted) return
     const code = typeof error === 'object' && error && 'code' in error ? error.code : ''
@@ -191,14 +193,12 @@ async function save() {
       >Kurs neu laden</UButton
     >
     <AsyncState v-if="view === undefined" :state="state" @retry="emit('reload')" />
-    <p v-else-if="!view" class="text-muted-foreground">
-      Für diesen Kurs sind keine Zugangsdaten freigegeben.
-    </p>
+    <p v-else-if="!view" class="text-muted">Für diesen Kurs sind keine Zugangsdaten freigegeben.</p>
     <CourseVenueForm v-else-if="venue" v-model="venue" :busy="busy" @cancel="cancel" @save="save" />
     <template v-else-if="draft">
       <div v-if="isOverride" class="flex flex-wrap items-center gap-2">
         <UBadge color="warning" variant="subtle">Admin-Override aktiv</UBadge>
-        <span class="text-xs text-muted-foreground">
+        <span class="text-xs text-muted">
           Änderung erfolgt außerhalb der regulären Sperre und wird protokolliert.
         </span>
       </div>
@@ -228,16 +228,11 @@ async function save() {
         }}</UButton>
         <UBadge v-if="isOverride" color="warning" variant="subtle">Admin-Override aktiv</UBadge>
       </div>
-      <p
-        v-else-if="mayPlan(permissions) || (view.organisation_id && !course.archived_at)"
-        class="text-muted-foreground"
-      >
+      <p v-else-if="mayPlan(permissions) || (view.organisation_id && !course.archived_at)" class="text-muted">
         Die Durchführung ist für Änderungen gesperrt. Bereits veröffentlichte Aufträge, Einschreibungen oder
         begonnene Termine können Änderungen verhindern.
       </p>
-      <p v-if="!view.revision" class="text-muted-foreground">
-        Noch keine gesonderten Angaben zur Durchführung.
-      </p>
+      <p v-if="!view.revision" class="text-muted">Noch keine gesonderten Angaben zur Durchführung.</p>
       <ol class="grid gap-3">
         <li
           v-for="(slot, index) in view.sessions.filter((row) => row.effective)"

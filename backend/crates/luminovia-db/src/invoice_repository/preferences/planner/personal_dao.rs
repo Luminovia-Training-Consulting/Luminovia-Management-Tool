@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query, extension::postgres::PgFunc};
+use sea_query::{Expr, ExprTrait, Query, extension::postgres::PgFunc};
 use sqlx::PgConnection;
 pub(super) async fn create(
     db: &mut PgConnection,
@@ -12,7 +12,7 @@ pub(super) async fn create(
             .into_table(("private", "planner_write_series"))
             .columns(["user_id", "request_id", "payload_digest", "created_count"])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(request),
                 Expr::val(hash),
                 Expr::val(count),

@@ -17,15 +17,13 @@ const emit = defineEmits<{
 </script>
 <template>
   <form
-    class="grid gap-4 rounded-3xl border border-hairline/90 bg-linear-to-br from-calendar-slate/20 via-card to-card p-5 shadow-xs sm:p-6"
+    class="grid gap-4 rounded-3xl border border-hairline/90 bg-linear-to-br from-calendar-slate/20 via-default to-default p-5 shadow-xs sm:p-6"
     role="search"
     @submit.prevent="emit('submit')"
   >
     <div class="grid gap-1">
       <h2 class="font-display text-2xl font-bold tracking-tight">Aufträge finden</h2>
-      <p class="text-sm text-muted-foreground">
-        Die Suche wird auf dem Server gegen deine aktuellen Rechte geprüft.
-      </p>
+      <p class="text-sm text-muted">Die Suche wird auf dem Server gegen deine aktuellen Rechte geprüft.</p>
     </div>
     <div class="flex flex-wrap gap-2">
       <SearchField

@@ -1,14 +1,18 @@
 use super::*;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ShareCourseExamPdfInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Share {
+pub(crate) struct Share {
     p_run_id: String,
     p_version_id: String,
     p_audience: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RemoveCourseExamPdfInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Remove {
+pub(crate) struct Remove {
     p_run_id: String,
     p_exam_id: String,
 }

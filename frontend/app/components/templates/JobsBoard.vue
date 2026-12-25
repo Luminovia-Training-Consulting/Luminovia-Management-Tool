@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue'
+import { useToast } from '#imports'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import JobAcceptance from '~/components/organisms/JobAcceptance.vue'
 import JobBoardCard from '~/components/organisms/JobBoardCard.vue'
@@ -10,6 +11,7 @@ import JobsBoardFilesDisclosure from '~/components/organisms/JobsBoardFilesDiscl
 import JobsBoardInspectorHeader from '~/components/organisms/JobsBoardInspectorHeader.vue'
 import JobsBoardToolbar from '~/components/organisms/JobsBoardToolbar.vue'
 import { useJobsBoard } from '~/composables/jobs/useJobsBoard'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import { portalCardClass } from '~/lib/tones'
 
 const JobReplacementPanel = defineAsyncComponent(
@@ -20,6 +22,7 @@ const CompanyLecturerDecisionsList = defineAsyncComponent(
 )
 const JobBriefing = defineAsyncComponent(() => import('~/components/templates/JobBriefing.vue'))
 const JobCommission = defineAsyncComponent(() => import('~/components/templates/JobCommission.vue'))
+const JobCreateModal = defineAsyncComponent(() => import('~/components/templates/JobCreateModal.vue'))
 const JobDirectEditDialog = defineAsyncComponent(
   () => import('~/components/templates/JobDirectEditDialog.vue'),
 )
@@ -68,6 +71,9 @@ const {
   accept,
   personalHubOpen,
   openFromHub,
+  highlightedSubstitutionId,
+  highlightedOffer,
+  clearHighlightedSubstitution,
   replacementsOpen,
   replacementData,
   replacementState,
@@ -84,6 +90,11 @@ const {
   submitReplacementRequest,
   acceptReplacement,
   withdrawReplacement,
+  waitlist,
+  waitlistBusy,
+  waitlistNotice,
+  joinWaitlist,
+  leaveWaitlist,
   bookmarkedIds,
   onlyBookmarked,
   toggleBookmark,
@@ -127,6 +138,21 @@ const {
   submitJobFile,
   exportJobsCsv,
 } = useJobsBoard()
+
+const toast = useToast()
+const createOpen = ref(false)
+const canCreateJob = computed(() => permissions.value.includes('jobs.manage'))
+
+function onJobCreated() {
+  toast.add({ title: 'Auftrag erstellt.', color: 'success' })
+  invalidateDomainQueries('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
+  void load()
+}
+
+function reloadAfterMutation() {
+  invalidateDomainQueries('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
+  reload()
+}
 </script>
 
 <template>
@@ -153,10 +179,52 @@ const {
         :only-bookmarked="onlyBookmarked"
         :has-items="!!items.length"
         :is-internal="capabilities?.edition === 'internal'"
+        :can-create="canCreateJob"
+        @create="createOpen = true"
         @toggle-bookmarked="onlyBookmarked = !onlyBookmarked"
         @export-csv="exportJobsCsv"
         @open-hub="personalHubOpen = true"
       />
+      <UAlert
+        v-if="highlightedSubstitutionId && replacementsOpen"
+        color="info"
+        variant="subtle"
+        role="status"
+        :title="
+          highlightedOffer
+            ? `Vertretung ausgewählt: ${highlightedOffer.title}`
+            : 'Ausgewählte Vertretung wird geladen'
+        "
+        :description="
+          highlightedOffer
+            ? highlightedOffer.reason || `ID: ${highlightedOffer.id}`
+            : replacementData
+              ? `Kein offener Eintrag für ${highlightedSubstitutionId} gefunden.`
+              : undefined
+        "
+      >
+        <template #actions>
+          <UButton
+            v-if="highlightedOffer"
+            color="primary"
+            variant="soft"
+            size="sm"
+            class="rounded-full"
+            @click="select(highlightedOffer.job_id)"
+          >
+            Auftrag öffnen
+          </UButton>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            class="rounded-full"
+            @click="clearHighlightedSubstitution"
+          >
+            Ausblenden
+          </UButton>
+        </template>
+      </UAlert>
       <JobReplacementPanel
         :open="replacementsOpen"
         :offers="replacementData?.offers ?? []"
@@ -271,8 +339,13 @@ const {
               :review="review"
               :notice="notice"
               :busy="busy"
+              :waitlist="waitlist"
+              :waitlist-busy="waitlistBusy"
+              :waitlist-notice="waitlistNotice"
               @accept="accept"
               @retry="refresh++"
+              @join-waitlist="joinWaitlist"
+              @leave-waitlist="leaveWaitlist"
             />
             <AsyncState v-else :state="reviewError ?? 'loading'" @retry="refresh++" />
           </aside>
@@ -332,7 +405,7 @@ const {
                 :key="detail.id"
                 :job="detail"
                 :internal="capabilities.edition === 'internal'"
-                @saved="reload"
+                @saved="reloadAfterMutation"
               />
               <JobLinks :key="detail.id" :job="detail.id" :lms="capabilities?.lms === true" />
               <JobRequirements
@@ -345,7 +418,7 @@ const {
                 v-if="permissions.includes('jobs.manage') && capabilities?.edition === 'internal'"
                 :key="detail.id"
                 :job="detail.id"
-                @changed="reload"
+                @changed="reloadAfterMutation"
               />
               <template v-if="review?.state === 'accepted' && review.allocation">
                 <UButton
@@ -380,5 +453,6 @@ const {
         <JobsPersonalHub v-if="personalHubOpen" @select="openFromHub" />
       </template>
     </UModal>
+    <JobCreateModal v-if="createOpen && canCreateJob" v-model:open="createOpen" @created="onJobCreated" />
   </div>
 </template>

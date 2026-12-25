@@ -131,7 +131,7 @@ const {
           color="primary"
           variant="solid"
           icon="i-lucide-file-plus-2"
-          class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+          class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
           :disabled="busy"
           @click="registration = true"
           >Vertrag registrieren</UButton
@@ -300,7 +300,7 @@ const {
       </div>
       <InfiniteSentinel v-if="filtered.length > limit" @visible="limit += 25" />
       <UModal
-        v-if="manager && registration"
+        v-if="manager"
         :open="registration"
         title="Unterzeichneten Vertrag registrieren"
         description="Prüfe das PDF und die Laufzeitdaten, bevor der Vertrag registriert wird."
@@ -312,6 +312,7 @@ const {
       >
         <template #body>
           <ContractRegistration
+            v-if="registration"
             :ctx="ctx"
             :target="target"
             :records="records"

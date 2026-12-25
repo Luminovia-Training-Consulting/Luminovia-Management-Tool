@@ -19,7 +19,7 @@ export default defineAppConfig({
     },
     card: {
       slots: {
-        root: 'min-w-0 rounded-2xl border border-hairline/90 text-card-foreground shadow-xs transition-[color,background-color,border-color,box-shadow,translate] duration-150',
+        root: 'min-w-0 rounded-2xl border border-hairline/90 ring-0 text-card-foreground shadow-xs transition-[color,background-color,border-color,box-shadow,translate] duration-150',
         header: 'p-5 pb-3',
         body: 'p-5',
         footer: 'p-5 pt-3',

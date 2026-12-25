@@ -53,7 +53,7 @@ function onSortChange(next: unknown) {
 <template>
   <div class="grid min-w-0 gap-3 pt-1">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <p class="text-sm text-muted-foreground">
+      <p class="text-sm text-muted">
         Passende offene Aufträge sortiert nach Themen-Treffern und deinen Favoriten.
       </p>
       <div class="flex flex-wrap items-center gap-2">
@@ -152,7 +152,7 @@ function onSortChange(next: unknown) {
               <h3 class="font-display text-base font-semibold tracking-tight wrap-anywhere">
                 {{ job.title }}
               </h3>
-              <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
                 <span v-if="job.customer" class="inline-flex items-center gap-1.5 wrap-anywhere">
                   <UIcon name="i-lucide-building-2" class="size-3.5 shrink-0" aria-hidden="true" />
                   {{ job.customer }}

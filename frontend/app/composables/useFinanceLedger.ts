@@ -68,9 +68,12 @@ export function useFinanceLedger(props: {
   const router = useRouter()
   const panel = shallowRef<SettlementInvoice | 'new'>()
   const initial = shallowRef<CustomerSettlement>()
-  const linked = props.scope === 'staff' && !props.exportsOnly && route.query.customerInvoice !== undefined
+  const linked = computed(
+    () => props.scope === 'staff' && !props.exportsOnly && route.query.customerInvoice !== undefined,
+  )
   const saved = ref(false)
   let attempt: Attempt | undefined
+  let reloadingAfterLinked = false
 
   const filteredRows = computed(() =>
     rows.value.filter((row) => {
@@ -113,17 +116,39 @@ export function useFinanceLedger(props: {
     }))
   })
 
-  function closePanel() {
+  async function closePanel(shouldReload = false) {
+    const wasLinked = linked.value
     panel.value = undefined
-    if (linked)
-      void router.replace({ query: { ...route.query, customerInvoice: undefined }, hash: route.hash })
+    initial.value = undefined
+    if (wasLinked) {
+      reloadingAfterLinked = true
+      try {
+        await router.replace({ query: { ...route.query, customerInvoice: undefined }, hash: route.hash })
+      } finally {
+        reloadingAfterLinked = false
+      }
+      if (!controller.signal.aborted) void load()
+    } else if (shouldReload && !controller.signal.aborted) {
+      void load()
+    }
   }
   function savedCustomer() {
-    closePanel()
-    if (linked) return
     saved.value = true
-    void load()
+    void closePanel(true)
   }
+  watch(
+    () => [route.query.customerInvoice, props.scope, props.exportsOnly] as const,
+    (next, prev) => {
+      if (
+        controller.signal.aborted ||
+        reloadingAfterLinked ||
+        (next[0] === prev[0] && next[1] === prev[1] && next[2] === prev[2])
+      ) {
+        return
+      }
+      void load()
+    },
+  )
   function denied() {
     panel.value = undefined
     manager.value = false
@@ -150,14 +175,23 @@ export function useFinanceLedger(props: {
           props.scope === 'staff' && (rights.can_manage_customer_invoices || rights.can_export_all_lecturers)
         manager.value = props.scope === 'staff' && rights.can_manage_customer_invoices
         sources.value = ledgerSources(props.scope, rights)
-        source.value = source.value ?? sources.value[0]
+        if (
+          linked.value &&
+          props.scope === 'staff' &&
+          rights.can_manage_customer_invoices &&
+          sources.value.includes('customer')
+        ) {
+          source.value = 'customer'
+        } else if (!source.value || !sources.value.includes(source.value)) {
+          source.value = sources.value[0]
+        }
       }
       const current = source.value
       if (!current || !sources.value.includes(current)) {
         failure.value = 'denied'
         return
       }
-      if (linked) {
+      if (linked.value) {
         if (!manager.value || current !== 'customer') {
           denied()
           return
@@ -311,19 +345,23 @@ export function useFinanceLedger(props: {
   }
 
   function exportDatev() {
+    if (props.exportsOnly) return
     const targets = selectedRows.value.length ? selectedRows.value : filteredRows.value
     if (!targets.length) return
     downloadDatevCsv(
       'luminovia-rechnungsbuch-datev.csv',
       targets.map((row) => ({
         amount: row.recorded_total,
-        debitCredit: row.kind === 'customer_invoice' ? 'S' : 'H',
+        // Customer invoice: Soll 10000 (Debitor) / Haben 8400 (Erlöse 19% USt).
+        // Lecturer invoice: Soll 3100 (Fremdleistungen) / Haben 70000 (Kreditor).
+        // Cancelled invoices flip S -> H as reversal entries.
+        debitCredit: row.status === 'cancelled' ? 'H' : 'S',
         currency: row.currency,
         documentDate: row.issued_on,
         reference: row.number,
         bookingText: `${row.number} ${row.organisation_name ?? ''}`.trim(),
-        account: row.kind === 'customer_invoice' ? '8400' : '4900',
-        contraAccount: row.kind === 'customer_invoice' ? '10000' : '70000',
+        account: row.kind === 'customer_invoice' ? '10000' : '3100',
+        contraAccount: row.kind === 'customer_invoice' ? '8400' : '70000',
       })),
       { description: 'Rechnungsbuch' },
     )

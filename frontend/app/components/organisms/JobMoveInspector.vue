@@ -17,6 +17,7 @@ const emit = defineEmits<{
   <UModal
     :open="!!draft"
     title="Statusänderung prüfen"
+    description="Geplante Statusänderung dieses Auftrags vor der Übernahme prüfen."
     :dismissible="!busy"
     :ui="{ content: 'max-h-[92dvh] w-[min(36rem,calc(100%-2rem))] sm:max-w-none' }"
     @update:open="
@@ -32,7 +33,7 @@ const emit = defineEmits<{
           Version {{ draft.offer.version }} · {{ jobStatus[draft.offer.status] }} →
           {{ jobStatus[draft.target] }}
         </p>
-        <p v-if="draft.target === 'published'" class="text-sm text-muted-foreground">
+        <p v-if="draft.target === 'published'" class="text-sm text-muted">
           Nach der Veröffentlichung können berechtigte Lehrkräfte diesen Auftrag sehen und annehmen.
         </p>
         <p v-if="failed" role="alert" class="text-sm text-danger">{{ failed }}</p>

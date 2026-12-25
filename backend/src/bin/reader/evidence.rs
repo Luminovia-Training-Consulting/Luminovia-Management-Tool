@@ -477,7 +477,7 @@ fn reviewer_scope_requires_own_teacher_session_and_the_submit_route() {
     let sql = reviewers().to_string(sea_query::PostgresQueryBuilder);
     for marker in [
         "DISTINCT",
-        r#""p"."id" <> auth.uid()"#,
+        r#""p"."id" <> (SELECT auth.uid())"#,
         "/rpc/submit_delivery",
         "luminovia.evidence_id",
         r#""r"."own""#,

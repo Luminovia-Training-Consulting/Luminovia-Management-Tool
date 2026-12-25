@@ -108,7 +108,7 @@ watch(
       <h2 v-if="company" class="font-display text-lg font-semibold tracking-tight">
         Kundendaten bei Aufträgen
       </h2>
-      <p class="text-sm text-muted-foreground">
+      <p class="text-sm text-muted">
         {{
           company
             ? 'Diese Regel gilt für das ausgewählte Unternehmen.'

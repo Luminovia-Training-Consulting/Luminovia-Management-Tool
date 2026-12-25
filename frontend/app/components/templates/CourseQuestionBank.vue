@@ -255,7 +255,10 @@ function updateDifficulty(raw: unknown) {
             <li
               v-for="question in state.list.value.items"
               :key="question.id"
-              class="grid gap-2 rounded-xl border border-default p-3"
+              :class="[
+                'grid gap-2 rounded-xl border p-3',
+                selected.has(question.id) ? 'border-success/40 bg-success/5' : 'border-default',
+              ]"
             >
               <strong class="break-words text-default">{{ question.content.prompt }}</strong>
               <H5pAttributionCard v-if="question.h5p_attribution" :credits="question.h5p_attribution" />
@@ -263,9 +266,21 @@ function updateDifficulty(raw: unknown) {
                 {{ question.topic }} · {{ difficultyLabels[question.difficulty] }} · Rev.
                 {{ question.revision }}
               </p>
-              <UBadge v-if="question.archived" color="neutral" variant="outline" size="sm" class="w-fit">
-                Archiviert
-              </UBadge>
+              <div v-if="selected.has(question.id) || question.archived" class="flex flex-wrap gap-1.5">
+                <UBadge
+                  v-if="selected.has(question.id)"
+                  color="success"
+                  variant="subtle"
+                  size="sm"
+                  class="w-fit"
+                >
+                  <UIcon name="i-lucide-check" class="me-1 size-3" aria-hidden="true" />
+                  Im Wissenscheck
+                </UBadge>
+                <UBadge v-if="question.archived" color="neutral" variant="outline" size="sm" class="w-fit">
+                  Archiviert
+                </UBadge>
+              </div>
               <div class="flex flex-wrap gap-2">
                 <UButton
                   v-if="!question.archived"
@@ -276,7 +291,7 @@ function updateDifficulty(raw: unknown) {
                   :disabled="!canSelect || selected.has(question.id)"
                   @click="emit('select', question)"
                 >
-                  In Wissenscheck übernehmen
+                  {{ selected.has(question.id) ? 'Bereits übernommen' : 'In Wissenscheck übernehmen' }}
                 </UButton>
                 <UButton
                   v-if="question.can_edit && !question.archived"

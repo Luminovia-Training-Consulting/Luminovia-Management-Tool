@@ -316,7 +316,7 @@ mod general {
         fn invite_notice_is_bound_to_the_recipient_and_not_withdrawn() {
             let sql = notice_invites().to_string(sea_query::PostgresQueryBuilder);
             assert!(sql.contains(r#""r"."event_id" = "e"."id""#));
-            assert!(sql.contains(r#""r"."recipient_id" = auth.uid()"#));
+            assert!(sql.contains(r#""r"."recipient_id" = (SELECT auth.uid())"#));
             assert!(sql.contains(r#"NOT "r"."withdrawn""#));
         }
     }
@@ -838,6 +838,6 @@ fn notice_writes_expose_only_read_state() {
             "grant select,update(read_at) on private.notice_write_items to authenticated;"
         )
     );
-    assert!(sql.contains(r#""user_id" = auth.uid()"#));
+    assert!(sql.contains(r#""user_id" = (SELECT auth.uid())"#));
     assert!(!sql.contains("resource_id"));
 }

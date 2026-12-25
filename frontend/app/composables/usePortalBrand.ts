@@ -37,13 +37,13 @@ export function usePortalBrand() {
       if (!controller.signal.aborted) {
         pin.value ??= next.appearance?.installation_id ?? next.asset?.installation_id
         state.value = next
+        last = Date.now()
       }
     } catch {
-      // Preserve existing valid branding on transient failures.
+      // Preserve existing valid branding without locking out retries on transient failures.
     } finally {
       if (request === controller) {
         request = undefined
-        last = Date.now()
       }
     }
   }
@@ -53,8 +53,12 @@ export function usePortalBrand() {
   onMounted(() => {
     resume()
     window.addEventListener('focus', resume)
+    window.addEventListener('online', resume)
   })
-  onUnmounted(() => window.removeEventListener('focus', resume))
+  onUnmounted(() => {
+    window.removeEventListener('focus', resume)
+    window.removeEventListener('online', resume)
+  })
   useHead(() => ({
     meta: state.value.appearance?.theme_color
       ? [{ name: 'theme-color', content: state.value.appearance.theme_color }]

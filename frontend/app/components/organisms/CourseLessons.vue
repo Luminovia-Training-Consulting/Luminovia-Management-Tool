@@ -63,7 +63,7 @@ watch(
     <PortalDisclosure v-for="lesson in lessons" :key="lesson.id" class="min-w-0" trigger-class="font-medium">
       <template #summary>{{ lesson.title }} · {{ lesson.duration_minutes }} Min.</template>
       <div class="mt-3 grid gap-2">
-        <p class="whitespace-pre-wrap text-muted-foreground">{{ lesson.objectives }}</p>
+        <p class="whitespace-pre-wrap text-muted">{{ lesson.objectives }}</p>
         <p class="whitespace-pre-wrap">{{ lessonText(lesson.body) }}</p>
         <div
           v-for="block in lesson.blocks"

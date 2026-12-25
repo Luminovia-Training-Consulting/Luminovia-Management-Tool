@@ -1,7 +1,7 @@
 //! Fixed writes to scoped private views. Preserve optimistic checks in the
 //! mutation itself. Callers own the transaction and inspect affected rows.
 use super::builder::{statement, uuid, uuid_set};
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::{
     Error, PgConnection,
     postgres::{PgQueryResult, PgRow},
@@ -57,13 +57,13 @@ changes! {
     update_decision_write_items(decision: &str, decided_at: String) -> PgQueryResult, execute,
         Query::update().table(("private", "decision_write_items"))
             .value("decision", Expr::val(decision.to_owned()))
-            .value("decided_by", Expr::from(Func::cust("auth.uid")))
+            .value("decided_by", crate::invoice_repository::builder::auth_uid())
             .value("decided_at", Expr::val(decided_at).cast_as("text").cast_as("timestamptz"));
 
     update_decision_write_rejections(rejection_released_at: String) -> PgQueryResult, execute,
         Query::update().table(("private", "decision_write_rejections"))
             .value("rejection_released_at", Expr::val(rejection_released_at).cast_as("text").cast_as("timestamptz"))
-            .value("rejection_released_by", Expr::from(Func::cust("auth.uid")))
+            .value("rejection_released_by", crate::invoice_repository::builder::auth_uid())
             .and_where(Expr::col("rejection_released_at").is_null());
 
     update_chat_write_edit_row(body: String, edited_at: String, content_version: i32, expected_content_version: i32) -> PgQueryResult, execute,
@@ -84,7 +84,7 @@ changes! {
             .value("status", Expr::val(status))
             .value("version", Expr::val(version))
             .value("updated_at", Expr::val(updated_at).cast_as("text").cast_as("timestamptz"))
-            .and_where(Expr::col("user_id").eq(Expr::from(Func::cust("auth.uid"))))
+            .and_where(Expr::col("user_id").eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col("version").eq(Expr::val(expected_version)));
 
     update_deselect_proof(id: &str, withdrawn_at: &str) -> PgRow, fetch_one,
@@ -99,7 +99,7 @@ changes! {
             .value("topics_visible", Expr::val(topics_visible))
             .value("topics_version", Expr::val(topics_version))
             .value("updated_at", Expr::val(updated_at.to_owned()).cast_as("text").cast_as("timestamptz"))
-            .and_where(Expr::col("user_id").eq(Expr::from(Func::cust("auth.uid"))))
+            .and_where(Expr::col("user_id").eq(crate::invoice_repository::builder::auth_uid()))
             .and_where(Expr::col("topics_version").eq(Expr::val(expected_topics_version)))
             .returning_col("topics_version");
 
@@ -107,7 +107,7 @@ changes! {
         Query::update().table(("private", "account_write_avatar"))
             .value("document_version_id", uuid(document_version_id))
             .value("updated_at", Expr::val(updated_at.to_owned()).cast_as("text").cast_as("timestamptz"))
-            .and_where(Expr::col("user_id").eq(Expr::from(Func::cust("auth.uid"))))
+            .and_where(Expr::col("user_id").eq(crate::invoice_repository::builder::auth_uid()))
             .returning_col("user_id");
 
     update_api_access_write_scopes(scopes: &[String], user_id: &str) -> PgQueryResult, execute,
@@ -157,7 +157,7 @@ changes! {
             .and_where(Expr::col("kind").eq(Expr::val(kind.to_owned())))
             .and_where(Expr::col("target_id").eq(uuid(target_id)))
             .and_where(Expr::col("id").eq(uuid(id)))
-            .and_where(Expr::col("actor_id").eq(Expr::from(Func::cust("auth.uid"))));
+            .and_where(Expr::col("actor_id").eq(crate::invoice_repository::builder::auth_uid()));
 
     delete_target_plans(kind: &str, target_id: &str) -> PgQueryResult, execute,
         Query::delete().from_table(("private", "removal_plans"))
@@ -215,7 +215,7 @@ changes! {
     delete_forum_self_subscription(thread_id: String) -> PgQueryResult, execute,
         Query::delete().from_table(("private", "forum_self_subscription"))
             .and_where(Expr::col("thread_id").eq(Expr::val(thread_id).cast_as("text").cast_as("uuid")))
-            .and_where(Expr::col("user_id").eq(Expr::from(Func::cust("auth.uid"))));
+            .and_where(Expr::col("user_id").eq(crate::invoice_repository::builder::auth_uid()));
 
     update_integration_revoke_key(version: i32, expected_version: i32, revoked_at: String) -> PgQueryResult, execute,
         Query::update().table(("private", "integration_revoke_key"))
@@ -250,7 +250,7 @@ changes! {
     update_forum_moderate_report(status: &str, id: &str) -> PgQueryResult, execute,
         Query::update().table(("private", "forum_moderate_report"))
             .value("status", Expr::val(status.to_owned()))
-            .value("handled_by", Expr::from(Func::cust("auth.uid")))
+            .value("handled_by", crate::invoice_repository::builder::auth_uid())
             .and_where(Expr::col("id").eq(uuid(id)));
 
     update_comment_teaching_write_preparation(exam_version: i32, prepared_at: String) -> PgQueryResult, execute,
@@ -433,7 +433,7 @@ changes! {
     update_assess_text_review(exam_revision: i32, learner_id: &str, revision: i32, released_at: String) -> Option<PgRow>, fetch_optional,
         Query::update().table(("private", "assess_text_review"))
             .value("released_at", Expr::val(released_at).cast_as("text").cast_as("timestamptz"))
-            .value("released_by", Expr::from(Func::cust("auth.uid")))
+            .value("released_by", crate::invoice_repository::builder::auth_uid())
             .and_where(Expr::col("exam_revision").eq(Expr::val(exam_revision)))
             .and_where(Expr::col("learner_id").eq(uuid(learner_id)))
             .and_where(Expr::col("revision").eq(Expr::val(revision)))

@@ -1,10 +1,8 @@
 <script lang="ts">
-import type { Component } from 'vue'
-
 export interface MenuActionItem {
   key: string
   label: string
-  icon?: string | Component
+  icon?: string
   disabled?: boolean
   destructive?: boolean
   separatorBefore?: boolean
@@ -14,10 +12,6 @@ export interface MenuActionItem {
 <script setup lang="ts">
 import type { DropdownMenuItem } from '#ui/types'
 import { computed } from 'vue'
-
-interface MappedDropdownItem extends DropdownMenuItem {
-  legacyIcon?: Component
-}
 
 const props = withDefaults(
   defineProps<{
@@ -51,19 +45,19 @@ const summaryLabel = computed(() => {
 })
 const showSelectAll = computed(() => props.total === undefined || props.count < props.total)
 
-const dropdownItems = computed<MappedDropdownItem[][]>(() => {
-  const groups: MappedDropdownItem[][] = []
-  let current: MappedDropdownItem[] = []
+const dropdownItems = computed<DropdownMenuItem[][]>(() => {
+  const groups: DropdownMenuItem[][] = []
+  let current: DropdownMenuItem[] = []
   for (const item of props.items) {
     if (item.separatorBefore && current.length) {
       groups.push(current)
       current = []
     }
-    const entry: MappedDropdownItem = {
+    const entry: DropdownMenuItem = {
       label: item.label,
       disabled: item.disabled,
       ...(item.destructive ? { color: 'error' as const } : {}),
-      ...(typeof item.icon === 'string' ? { icon: item.icon } : item.icon ? { legacyIcon: item.icon } : {}),
+      ...(item.icon ? { icon: item.icon } : {}),
       onSelect: () => emit('action', item.key),
     }
     current.push(entry)
@@ -134,14 +128,7 @@ const dropdownItems = computed<MappedDropdownItem[][]>(() => {
               v-if="item.icon"
               :name="item.icon"
               class="size-4 shrink-0"
-              :class="item.color === 'error' ? 'text-danger' : 'text-muted-foreground'"
-              aria-hidden="true"
-            />
-            <component
-              :is="item.legacyIcon"
-              v-else-if="item.legacyIcon"
-              class="size-4 shrink-0"
-              :class="item.color === 'error' ? 'text-danger' : 'text-muted-foreground'"
+              :class="item.color === 'error' ? 'text-danger' : 'text-muted'"
               aria-hidden="true"
             />
           </template>

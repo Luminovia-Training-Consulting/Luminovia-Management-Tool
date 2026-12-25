@@ -552,12 +552,12 @@ function onMetricChange(value: unknown) {
 }
 
 const tableUi = {
-  root: 'w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-card shadow-2xs',
+  root: 'w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-default shadow-2xs',
   base: 'w-full border-collapse text-left text-sm tabular-nums',
   thead: 'bg-surface-muted/60',
   tbody: 'divide-y divide-hairline [&>tr]:transition-colors [&>tr:hover]:bg-surface-muted/40',
-  th: 'px-3 py-2 font-display text-xs font-semibold tracking-wider text-muted-foreground uppercase',
-  td: 'px-3 py-2 text-sm text-foreground',
+  th: 'px-3 py-2 font-display text-xs font-semibold tracking-wider text-muted uppercase',
+  td: 'px-3 py-2 text-sm text-default',
 }
 
 function seriesColumns(entries: ChartSeries[]): TableColumn<AnalyticsTableRow>[] {
@@ -565,13 +565,13 @@ function seriesColumns(entries: ChartSeries[]): TableColumn<AnalyticsTableRow>[]
     {
       accessorKey: 'month',
       header: 'Monat',
-      meta: { class: { th: 'px-3 py-2 text-left', td: 'px-3 py-2 font-medium text-foreground' } },
+      meta: { class: { th: 'px-3 py-2 text-left', td: 'px-3 py-2 font-medium text-default' } },
     },
     ...entries.map((entry): TableColumn<AnalyticsTableRow> => ({
       id: entry.key,
       header: entry.label,
       cell: ({ row }) => row.original.values[entry.key] ?? '–',
-      meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-foreground' } },
+      meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-default' } },
     })),
   ]
 }
@@ -637,7 +637,7 @@ const paymentsRows = computed(() => seriesRows(payments.value, fmt))
           Schließen
         </UButton>
       </div>
-      <div class="flex flex-wrap gap-x-5 gap-y-1 tabular-nums text-muted-foreground">
+      <div class="flex flex-wrap gap-x-5 gap-y-1 tabular-nums text-muted">
         <span>Aufträge: {{ selectedMonth.past_assignments + selectedMonth.future_assignments }}</span>
         <span>
           Stunden: {{ fmtHours(toHours(selectedMonth.past_minutes + selectedMonth.future_minutes)) }}
@@ -683,7 +683,7 @@ const paymentsRows = computed(() => seriesRows(payments.value, fmt))
             @update:model-value="onPhaseChange"
           />
         </div>
-        <p v-if="activityMode === 'hours' && phase === 'open'" class="text-sm text-muted-foreground">
+        <p v-if="activityMode === 'hours' && phase === 'open'" class="text-sm text-muted">
           Für offene Stellen sind keine Unterrichtsstunden hinterlegt.
         </p>
         <UTable
@@ -714,8 +714,8 @@ const paymentsRows = computed(() => seriesRows(payments.value, fmt))
           :format="activityMode === 'hours' ? fmtHours : undefined"
           @select-slice="onSelectPhaseSlice"
         />
-        <p v-else class="text-sm text-muted-foreground">Keine Unterrichtszeit für diese Phase.</p>
-        <p class="text-xs text-muted-foreground">
+        <p v-else class="text-sm text-muted">Keine Unterrichtszeit für diese Phase.</p>
+        <p class="text-xs text-muted">
           {{ activityMode === 'hours' ? 'Stunden im Berichtszeitraum' : 'Minuten im Berichtszeitraum' }}
         </p>
       </UCard>
@@ -768,15 +768,15 @@ const paymentsRows = computed(() => seriesRows(payments.value, fmt))
           :format="fmtCount"
           @select-slice="onSelectPhaseSlice"
         />
-        <p v-else class="text-sm text-muted-foreground">Keine Zahlungs- oder Pipeline-Werte im Zeitraum.</p>
+        <p v-else class="text-sm text-muted">Keine Zahlungs- oder Pipeline-Werte im Zeitraum.</p>
         <div
           v-if="pipelineEntries.length && statusPipelineDonut.entries.length"
           class="border-t border-hairline/70 pt-2"
         >
-          <p class="mb-1 text-xs font-medium text-muted-foreground">Auftrags-Pipeline</p>
+          <p class="mb-1 text-xs font-medium text-muted">Auftrags-Pipeline</p>
           <ul class="flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums">
             <li v-for="entry in pipelineEntries" :key="entry.label">
-              <span class="text-muted-foreground">{{ entry.label }}:</span>
+              <span class="text-muted">{{ entry.label }}:</span>
               <strong class="ms-1 font-semibold">{{ fmtCount(entry.value) }}</strong>
             </li>
           </ul>
@@ -831,7 +831,7 @@ const paymentsRows = computed(() => seriesRows(payments.value, fmt))
         :format="fmt"
         @select-index="onSelectMonthIndex"
       />
-      <p v-else class="text-sm text-muted-foreground">Keine Beträge in {{ currency }} für diese Kennzahl.</p>
+      <p v-else class="text-sm text-muted">Keine Beträge in {{ currency }} für diese Kennzahl.</p>
     </UCard>
     <UCard v-if="hasPayments" :class="portalCardClass({ accent: 'peach' })" :ui="{ body: 'space-y-3' }">
       <div class="flex flex-wrap items-center justify-between gap-2">

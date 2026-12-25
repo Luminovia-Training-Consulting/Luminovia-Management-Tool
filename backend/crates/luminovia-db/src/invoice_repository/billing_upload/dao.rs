@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, Order, Query};
+use sea_query::{Expr, ExprTrait, LockType, OnConflict, Order, Query};
 use sqlx::{Error, PgConnection};
 
 pub(super) async fn lecturer(db: &mut PgConnection) -> Result<bool, Error> {
@@ -27,7 +27,7 @@ pub(super) async fn receipt(
             .columns(["version_id", "owner_id", "expected_sha256"])
             .values_panic([
                 uuid(version),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(sha.to_owned()),
             ])
             .on_conflict(OnConflict::column("version_id").do_nothing().to_owned())

@@ -75,9 +75,7 @@ function verificationColor(row: Qualification): 'warning' | 'error' | 'success' 
     </div>
     <AsyncState v-if="failed" state="unavailable" @retry="$emit('retry')" />
     <AsyncState v-else-if="!qualifications" state="loading" />
-    <p v-else-if="!qualifications.length" class="text-sm text-muted-foreground">
-      Keine Qualifikationen hinterlegt.
-    </p>
+    <p v-else-if="!qualifications.length" class="text-sm text-muted">Keine Qualifikationen hinterlegt.</p>
     <ul v-else class="divide-y divide-hairline/80">
       <li v-for="row in qualifications" :key="row.id" class="grid gap-3 py-3 text-sm">
         <div class="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(11.5rem,auto)_auto] sm:gap-3">

@@ -50,8 +50,7 @@ function onBusy(active: boolean) {
     @saved="emit('saved')"
   />
   <UModal
-    v-if="editing === 'profile-' + person.id"
-    :open="true"
+    :open="editing === 'profile-' + person.id"
     :dismissible="!dialogBusy"
     :close="!dialogBusy"
     title="Kontoprofil bearbeiten"
@@ -61,6 +60,7 @@ function onBusy(active: boolean) {
   >
     <template #body>
       <PeopleManaged
+        v-if="editing === 'profile-' + person.id"
         :ctx="ctx"
         :person="person"
         in-dialog
@@ -71,8 +71,7 @@ function onBusy(active: boolean) {
     </template>
   </UModal>
   <UModal
-    v-if="editing === 'api-' + person.id"
-    :open="true"
+    :open="editing === 'api-' + person.id"
     :dismissible="!dialogBusy"
     :close="!dialogBusy"
     title="Planungs-API"
@@ -81,12 +80,11 @@ function onBusy(active: boolean) {
     @update:open="!$event && !dialogBusy && emit('close')"
   >
     <template #body>
-      <PeopleApi :ctx="ctx" :person="person" in-dialog @busy="onBusy" />
+      <PeopleApi v-if="editing === 'api-' + person.id" :ctx="ctx" :person="person" in-dialog @busy="onBusy" />
     </template>
   </UModal>
   <UModal
-    v-if="editing === person.id"
-    :open="true"
+    :open="editing === person.id"
     :dismissible="!dialogBusy"
     :close="!dialogBusy"
     title="Rollen bearbeiten"
@@ -96,6 +94,7 @@ function onBusy(active: boolean) {
   >
     <template #body>
       <PeopleRoles
+        v-if="editing === person.id"
         :ctx="ctx"
         :person="person"
         in-dialog

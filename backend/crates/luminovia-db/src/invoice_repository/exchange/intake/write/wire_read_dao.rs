@@ -94,7 +94,7 @@ fn exam_statement(run: &str) -> sea_query::WithQuery {
         .values_panic([
             uuid(run),
             Expr::Constant(true.into()),
-            sea_query::Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
         ])
         .returning(Query::returning().exprs([Expr::Constant(1.into())]))
         .take();
@@ -226,7 +226,7 @@ fn assignment(a: Assignment<'_>) -> sea_query::WithQuery {
             Expr::Constant(0.into()),
             Expr::val(a.terms),
             Expr::Constant(false.into()),
-            sea_query::Func::cust("auth.uid").into(),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::Constant(true.into()),
             Expr::val(a.deadline.map(str::to_owned))
                 .cast_as("text")

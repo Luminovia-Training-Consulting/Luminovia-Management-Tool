@@ -115,7 +115,7 @@ pub(super) async fn submit_attempt(
             .values_panic([
                 uuid(attempt.key),
                 Expr::val(attempt.version),
-                sea_query::Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(attempt.attempt),
                 uuid(attempt.file),
                 Expr::val(attempt.name),

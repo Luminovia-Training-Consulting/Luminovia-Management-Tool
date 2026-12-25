@@ -1,7 +1,7 @@
 use super::{PgConnection, Result};
 use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, Query, SelectStatement};
 
 fn locked(column: &'static str, table: &'static str, id: &str, version: i32) -> SelectStatement {
     Query::select()
@@ -96,7 +96,7 @@ pub(super) async fn insert_feedback(
             .columns(["run_id", "user_id", "kind", "rating", "comment"])
             .values_panic([
                 uuid(run),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(kind.to_owned()),
                 Expr::val(rating),
                 Expr::val(comment.to_owned()),
@@ -133,7 +133,7 @@ pub(super) async fn insert_note(db: &mut PgConnection, run: &str, note: &str) ->
             .columns(["run_id", "user_id", "body"])
             .values_panic([
                 uuid(run),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(note.to_owned()),
             ]),
     );
@@ -152,7 +152,7 @@ pub(super) async fn insert_question(
             .columns(["run_id", "author_id", "body"])
             .values_panic([
                 uuid(run),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::val(body.to_owned()),
             ])
             .returning(Query::returning().expr(Expr::col("id").cast_as("text"))),
@@ -236,7 +236,7 @@ fn update_settings_query(contact: Option<&str>, expected: i32, next: i32) -> sea
     let result = Query::select().column("version").take();
     let mut query = business_write(write, events, Some(result));
     let mut source: SelectStatement = Query::select()
-        .expr(Func::cust("auth.uid"))
+        .expr(crate::invoice_repository::builder::auth_uid())
         .expr(Expr::Constant("course.contact_changed".into()))
         .expr(Expr::col(("c", "run_id")))
         .from_as("changed", "c")

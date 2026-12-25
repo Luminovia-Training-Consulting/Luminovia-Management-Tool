@@ -5,8 +5,10 @@ mod wire_read_dao;
 pub use wire_read_dao::settings_activity_hooks;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveCourseExamScheduleInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_run_id: String,
     p_title: String,
     p_visible_from: String,
@@ -16,8 +18,10 @@ pub(super) struct Save {
     p_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetCourseExamExtraTimeInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Extra {
+pub(crate) struct Extra {
     p_run_id: String,
     p_participant_id: String,
     p_extra_minutes: i32,

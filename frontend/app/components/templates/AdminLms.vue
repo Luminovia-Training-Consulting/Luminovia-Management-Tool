@@ -82,7 +82,7 @@ async function save() {
           <UBadge :color="state.enabled ? 'success' : 'neutral'" variant="subtle">{{
             state.enabled ? 'LMS aktiv' : 'LMS deaktiviert'
           }}</UBadge>
-          <span class="text-sm text-muted-foreground tabular-nums">Version {{ state.version }}</span>
+          <span class="text-sm text-muted tabular-nums">Version {{ state.version }}</span>
         </div>
         <UAlert
           v-if="review"

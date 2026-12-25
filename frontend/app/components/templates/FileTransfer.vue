@@ -360,7 +360,7 @@ function setScope(value: unknown) {
     <strong>{{ item ? 'Neue Version hochladen' : 'Datei strukturiert hochladen' }}</strong>
     <template v-if="!item">
       <div class="grid gap-1.5">
-        <span class="text-xs font-medium text-muted-foreground">Upload-Ziel</span>
+        <span class="text-xs font-medium text-muted">Upload-Ziel</span>
         <div
           class="inline-flex max-w-full flex-wrap gap-1 rounded-lg border border-hairline bg-surface-muted p-1"
         >
@@ -402,7 +402,7 @@ function setScope(value: unknown) {
 
       <template v-if="uploadMode === 'course'">
         <div class="grid gap-3 rounded-lg border border-hairline bg-surface-muted/40 p-3">
-          <span class="text-xs font-medium text-muted-foreground">1. Kurs auswählen</span>
+          <span class="text-xs font-medium text-muted">1. Kurs auswählen</span>
           <SearchField
             v-model="courseSearch"
             label="Kurs suchen"
@@ -436,7 +436,7 @@ function setScope(value: unknown) {
         </div>
 
         <div class="grid gap-3 rounded-lg border border-hairline bg-surface-muted/40 p-3">
-          <span class="text-xs font-medium text-muted-foreground">2. Sichtbarkeit &amp; Kategorie</span>
+          <span class="text-xs font-medium text-muted">2. Sichtbarkeit &amp; Kategorie</span>
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="grid min-w-0 gap-1">
               Sichtbar für
@@ -478,7 +478,7 @@ function setScope(value: unknown) {
               class="w-full"
               @update:model-value="kind = String($event ?? 'material')"
           /></label>
-          <p class="text-xs text-muted-foreground">
+          <p class="text-xs text-muted">
             {{
               pdf
                 ? 'Für Verträge und Rechnungen sind ausschließlich PDF-Dateien zulässig.'
@@ -544,14 +544,14 @@ function setScope(value: unknown) {
       @drop="onDrop"
     >
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-medium text-muted-foreground">
+        <span class="text-xs font-medium text-muted">
           {{
             !item && uploadMode === 'course'
               ? '3. Dateien auswählen oder ablegen'
               : 'Dateien auswählen oder ablegen'
           }}
         </span>
-        <UIcon name="i-lucide-upload" class="size-4 text-muted-foreground" aria-hidden="true" />
+        <UIcon name="i-lucide-upload" class="size-4 text-muted" aria-hidden="true" />
       </div>
       <PortalFilePicker
         label="Datei auswählen"
@@ -561,23 +561,19 @@ function setScope(value: unknown) {
         @select="enqueue([$event])"
         @files="enqueue"
       />
-      <p v-if="!item" class="text-xs text-muted-foreground">
+      <p v-if="!item" class="text-xs text-muted">
         Ziehe eine oder mehrere Dateien hierher, um sie in die Upload-Warteschlange aufzunehmen.
       </p>
       <ul v-if="queue.length" class="grid gap-2">
         <li
           v-for="entry in queue"
           :key="entry.id"
-          class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-hairline bg-card px-3 py-2 text-xs"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-hairline bg-default px-3 py-2 text-xs"
         >
           <span class="flex min-w-0 flex-1 items-center gap-2 wrap-anywhere">
-            <UIcon
-              name="i-lucide-paperclip"
-              class="size-3.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
+            <UIcon name="i-lucide-paperclip" class="size-3.5 shrink-0 text-muted" aria-hidden="true" />
             <span class="font-medium">{{ entry.file.name }}</span>
-            <span class="text-muted-foreground tabular-nums">{{ formatSize(entry.file.size) }}</span>
+            <span class="text-muted tabular-nums">{{ formatSize(entry.file.size) }}</span>
           </span>
           <div class="flex shrink-0 items-center gap-1.5">
             <UBadge
@@ -602,7 +598,7 @@ function setScope(value: unknown) {
               color="neutral"
               variant="ghost"
               icon="i-lucide-x"
-              class="size-9 min-h-9 justify-center rounded-full"
+              class="size-11 lg:size-9 min-h-11 lg:min-h-9 justify-center rounded-full"
               :aria-label="`${entry.file.name} entfernen`"
               @click="removeFromQueue(entry.id)"
             />

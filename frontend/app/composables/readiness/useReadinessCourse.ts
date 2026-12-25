@@ -171,8 +171,8 @@ export function useReadinessCourse(id: () => string) {
   function invalidateReadinessCaches() {
     invalidateDomainQueries(
       'course-readiness-batch:',
-      'readiness-detail:',
-      'readiness-overview:',
+      'readiness-detail',
+      'readiness-overview',
       'course-',
       'dashboard',
     )

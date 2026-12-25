@@ -348,9 +348,7 @@ async function save() {
                   @update:model-value="end = String($event ?? '')"
               /></label>
             </div>
-            <p class="text-sm text-muted-foreground">
-              Für eine Zustellung ohne Ruhezeit beide Zeitfelder leeren.
-            </p>
+            <p class="text-sm text-muted">Für eine Zustellung ohne Ruhezeit beide Zeitfelder leeren.</p>
           </template>
           <template v-else-if="quiet">
             <UCheckbox

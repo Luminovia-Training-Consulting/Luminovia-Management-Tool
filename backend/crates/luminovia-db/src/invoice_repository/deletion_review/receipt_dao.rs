@@ -4,7 +4,7 @@ use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::extension::postgres::PgExpr;
 use sea_query::{
-    CommonTableExpression, Expr, ExprTrait, Func, InsertStatement, OnConflict, Query, WithQuery,
+    CommonTableExpression, Expr, ExprTrait, InsertStatement, OnConflict, Query, WithQuery,
 };
 use sqlx::PgConnection;
 use std::sync::LazyLock;
@@ -19,7 +19,7 @@ fn audit(action: &'static str, target: &str, details: String) -> InsertStatement
         .into_table(("public", "audit_events"))
         .columns(["actor_id", "action", "resource_id", "details"])
         .values_panic([
-            Expr::from(Func::cust("auth.uid")),
+            crate::invoice_repository::builder::auth_uid(),
             Expr::Constant(action.into()),
             uuid(target),
             Expr::val(details).cast_as("text").cast_as("jsonb"),

@@ -278,10 +278,16 @@ mod deletion_service {
         }
         let templates_only = luminovia_db::invoice_repository::removal::configured_templates_only()
             .map_err(|_| CONFIG)?;
+        let accounts = luminovia_db::invoice_repository::removal::configured_accounts_enabled()
+            .map_err(|_| CONFIG)?;
+        if templates_only && accounts {
+            return Err(CONFIG);
+        }
         let service = Arc::new(Service {
             root,
             key,
             templates_only,
+            accounts,
         });
         let listener = Bound::bind(dir.join("http.sock"))?;
         let mut tasks = JoinSet::new();
@@ -314,6 +320,7 @@ mod deletion_service {
             {
                 luminovia_db::invoice_repository::removal::account_operation(
                     self.templates_only,
+                    self.accounts,
                     &self.key,
                     token,
                     name,
@@ -740,9 +747,17 @@ mod transport {
                 Err(code) => Err(code),
                 Ok(req) => {
                     let mut shutdown = self.shutdown.clone();
+                    let mut eof_buf = [0u8; 1];
                     tokio::select! {
                         biased;
                         _ = wait_shutdown(&mut shutdown) => Err(dispatch::STORAGE),
+                        read = io.read(&mut eof_buf) => {
+                            return match read {
+                                Ok(0) => Ok(()),
+                                Ok(_) => Err(ErrorKind::InvalidData.into()),
+                                Err(err) => Err(err),
+                            };
+                        }
                         res = self.wakeups.wait(
                             self.worker.family(),
                             &req.channel,
@@ -1098,6 +1113,7 @@ pub async fn run() -> Result<(), &'static str> {
         .then(login_auth::Auth::load)
         .transpose()?
         .map(Arc::new);
+    let login_limiter = login.then(|| Arc::new(login_http::LoginRateLimiter::from_env()));
     let branding_service = branding
         .then(|| branding_http::Service::load(worker.clone()))
         .transpose()?
@@ -1133,6 +1149,7 @@ pub async fn run() -> Result<(), &'static str> {
                 let Ok(permit)=limit.clone().try_acquire_owned() else {continue};
                 let shared = worker.clone();
                 let auth = auth.clone();
+                let login_limiter = login_limiter.clone();
                 let base=lti_base.clone();
                 let documents=documents_service.clone();
                 let branding=branding_service.clone();
@@ -1147,10 +1164,12 @@ pub async fn run() -> Result<(), &'static str> {
                         return;
                     }
                     let _=timeout(Duration::from_secs(if base.is_some(){22}else{12}), async move {
-                        match (auth,base) {
-                            (Some(auth),_)=>login_http::serve(stream,shared,auth).await,
-                            (None,Some(base))=>lti_http::serve(stream,shared,base).await,
-                            (None,None)=>company_http::serve(stream,shared).await,
+                        match (auth, login_limiter, base) {
+                            (Some(auth), Some(limiter), _) => {
+                                login_http::serve(stream, shared, auth, limiter).await
+                            }
+                            (None, _, Some(base)) => lti_http::serve(stream, shared, base).await,
+                            _ => company_http::serve(stream, shared).await,
                         }
                     }).await;
                 });

@@ -96,7 +96,7 @@ pub(super) async fn worker(
 impl Marker {
     pub(super) fn actor(key: &'static str, user: Option<&str>) -> Self {
         let user = user.map_or_else(
-            || Expr::from(Func::cust("auth.uid")).cast_as("text"),
+            || crate::invoice_repository::builder::auth_uid().cast_as("text"),
             |v| Expr::val(v.to_owned()),
         );
         Self(Expr::val(key), user)
@@ -158,7 +158,7 @@ impl Lock {
     }
     pub(super) fn actor(prefix: impl AsRef<str>, suffix: impl AsRef<str>) -> Self {
         use sea_query::extension::postgres::PgExpr;
-        let actor = Expr::from(Func::cust("auth.uid")).cast_as("text");
+        let actor = crate::invoice_repository::builder::auth_uid().cast_as("text");
         Self::hashed(
             Expr::val(prefix.as_ref().to_owned())
                 .concatenate(actor)
@@ -241,7 +241,7 @@ pub(super) async fn anonymous(db: &mut PgConnection, marker: Marker) -> Result<b
                 .cast_as("text")
                 .eq("authenticated"),
         )
-        .and_where(Expr::from(Func::cust("auth.uid")).is_null()),
+        .and_where(crate::invoice_repository::builder::auth_uid().is_null()),
     );
     Ok(sqlx::query_with(sql, args)
         .fetch_optional(db)
@@ -295,7 +295,10 @@ pub(super) async fn enter(
 ) -> Result<(String, String), sqlx::Error> {
     use sea_query::{CommonTableExpression, WithQuery};
     let prior = Query::select()
-        .expr_as(Expr::from(Func::cust("auth.uid")).cast_as("text"), "actor")
+        .expr_as(
+            crate::invoice_repository::builder::auth_uid().cast_as("text"),
+            "actor",
+        )
         .expr_as(Func::cust("current_setting").arg("request.path"), "path")
         .take();
     let mut caller = CommonTableExpression::new();

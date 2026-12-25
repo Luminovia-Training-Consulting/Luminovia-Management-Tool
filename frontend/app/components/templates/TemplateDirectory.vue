@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
-import { defineAsyncComponent, watch } from 'vue'
+import { defineAsyncComponent, ref, watch } from 'vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import TemplateRemovalNotices from '~/components/molecules/TemplateRemovalNotices.vue'
 import TemplateDirectoryArchiveModal from '~/components/organisms/TemplateDirectoryArchiveModal.vue'
@@ -104,20 +104,52 @@ const {
   handleBulkMenu,
 } = useTemplateDirectory(() => (typeof route.query.search === 'string' ? route.query.search : ''))
 
-// --- Deep-link ?template=<uuid> ---
+// --- Deep-link ?template=<uuid> (loads subsequent pages when template sits on page 2+) ---
+const templateLinkNotice = ref('')
 let appliedTemplateLink = ''
+let deepLinkTarget = ''
+let deepLinkPages = 0
+let lastDeepLinkRowCount = -1
+const maxDeepLinkPages = 20
+
 watch(
-  [() => jobId(route.query.template), rows],
-  ([targetId, loadedRows]) => {
+  [() => jobId(route.query.template), rows, more, loading, refreshing, listFailure],
+  ([targetId, loadedRows, hasMore, isLoading, isRefreshing, failure]) => {
     if (!targetId) {
       appliedTemplateLink = ''
+      deepLinkTarget = ''
+      deepLinkPages = 0
+      lastDeepLinkRowCount = -1
+      templateLinkNotice.value = ''
       return
+    }
+    if (deepLinkTarget !== targetId) {
+      deepLinkTarget = targetId
+      deepLinkPages = 0
+      lastDeepLinkRowCount = -1
+      templateLinkNotice.value = ''
     }
     if (appliedTemplateLink === targetId) return
     const match = loadedRows.find((row) => row.id === targetId)
     if (match) {
       appliedTemplateLink = targetId
+      templateLinkNotice.value = ''
       select(match)
+      return
+    }
+    if (isLoading || isRefreshing || failure) return
+    if (hasMore && loadedRows.length > 0 && deepLinkPages < maxDeepLinkPages) {
+      if (loadedRows.length !== lastDeepLinkRowCount) {
+        lastDeepLinkRowCount = loadedRows.length
+        deepLinkPages++
+        void load()
+      }
+      return
+    }
+    if (!hasMore || deepLinkPages >= maxDeepLinkPages) {
+      appliedTemplateLink = targetId
+      templateLinkNotice.value =
+        'Die angeforderte Kursvorlage wurde nicht gefunden oder ist nicht freigegeben.'
     }
   },
   { immediate: true },
@@ -135,7 +167,7 @@ watch(
       >
         <template #actions>
           <span
-            class="rounded-full bg-card/80 px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground ring-1 ring-hairline/80"
+            class="rounded-full bg-default/80 px-3 py-1.5 text-xs font-semibold tabular-nums text-muted ring-1 ring-hairline/80"
             aria-live="polite"
           >
             {{ filteredListItems.length }} von {{ rows.length }} geladenen Vorlagen
@@ -150,7 +182,7 @@ watch(
             :class="[
               'shrink-0 rounded-full',
               bulkMode
-                ? 'bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
+                ? 'btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
                 : '',
             ]"
             :disabled="saving || reviewing"
@@ -194,6 +226,13 @@ watch(
         @save-preset="saveCurrentPreset"
         @apply-preset="applyPreset"
         @remove-preset="removePreset"
+      />
+      <UAlert
+        v-if="templateLinkNotice"
+        color="warning"
+        variant="subtle"
+        role="status"
+        :description="templateLinkNotice"
       />
       <TemplateRemovalNotices
         :access-error="accessError"

@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::PgConnection;
 
 pub(super) async fn answer(
@@ -13,7 +13,10 @@ pub(super) async fn answer(
         Query::update()
             .table(("private", "ws_edit_questions"))
             .value("answer", answer)
-            .value("answered_by", Func::cust("auth.uid"))
+            .value(
+                "answered_by",
+                crate::invoice_repository::builder::auth_uid(),
+            )
             .value("version", next)
             .and_where(Expr::col("id").eq(uuid(id)))
             .and_where(Expr::col("version").eq(expected))

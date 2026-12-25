@@ -121,7 +121,7 @@ pub(super) async fn rows(
     visit_limited(db, sqlx::query_with(sql, args), visit).await
 }
 
-type Access = (String, bool, bool, bool, bool, Option<String>);
+type Access = (Option<String>, bool, bool, bool, bool, Option<String>);
 pub(super) async fn actor(
     db: &mut PgConnection,
     org: Option<&str>,

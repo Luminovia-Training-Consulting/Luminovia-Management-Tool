@@ -8,7 +8,6 @@ import {
 import { zonedInstantForScheduleEdit } from '../../../shared/courses/dates'
 import { localDatetimeInput, type Task, type Change } from '~/lib/course-assignments'
 import type { CourseWorkspace } from '~/lib/course-workspace'
-import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import AssignmentRubric from '~/components/molecules/AssignmentRubric.vue'
 
 type SaveTeamPayload = Extract<Change, { action: 'save_team' }>['payload']
@@ -101,22 +100,28 @@ function submit() {
 </script>
 
 <template>
-  <form class="grid min-w-0 gap-3 rounded-lg border p-3" @submit.prevent="submit">
-    <FieldLabel label="Gruppenname"
-      ><UInput v-model="title" maxlength="100" required class="w-full"
-    /></FieldLabel>
-    <FieldLabel :label="`Abgabefrist in ${zone} (optional)`"
-      ><UInput v-model="due" type="datetime-local" class="w-full"
-    /></FieldLabel>
-    <FieldLabel label="Versuche (optional)"
-      ><UInput
+  <UForm
+    :state="{ title, due, attempts }"
+    :loading-auto="false"
+    class="grid min-w-0 gap-3 rounded-lg border p-3"
+    @submit="submit"
+  >
+    <UFormField label="Gruppenname" required>
+      <UInput v-model="title" maxlength="100" required class="w-full" />
+    </UFormField>
+    <UFormField :label="`Abgabefrist in ${zone} (optional)`">
+      <UInput v-model="due" type="datetime-local" class="w-full" />
+    </UFormField>
+    <UFormField label="Versuche (optional)">
+      <UInput
         :model-value="attempts"
         type="number"
         min="1"
         max="10"
         class="w-full"
         @update:model-value="attempts = String($event ?? '')"
-    /></FieldLabel>
+      />
+    </UFormField>
     <div class="grid gap-2">
       <UCheckbox
         :model-value="customRubric"
@@ -128,10 +133,10 @@ function submit() {
     </div>
     <fieldset class="grid gap-1" :disabled="disabled || !!current?.locked">
       <legend class="text-sm font-medium">Mitglieder</legend>
-      <p v-if="current?.locked" class="text-xs text-muted-foreground">
+      <p v-if="current?.locked" class="text-xs text-muted">
         Die Mitglieder stehen seit der ersten Teamabgabe fest.
       </p>
-      <p v-if="!memberChoices.length" class="text-xs text-muted-foreground">
+      <p v-if="!memberChoices.length" class="text-xs text-muted">
         Keine eingeschriebenen Teilnehmenden verfügbar.
       </p>
       <UCheckbox
@@ -158,5 +163,5 @@ function submit() {
         >Abbrechen</UButton
       >
     </div>
-  </form>
+  </UForm>
 </template>

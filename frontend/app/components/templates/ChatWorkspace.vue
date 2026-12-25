@@ -214,7 +214,7 @@ const {
       />
     </div>
   </UCard>
-  <p v-if="notice" role="alert" class="mt-2 text-sm text-destructive">{{ notice }}</p>
+  <p v-if="notice" role="alert" class="mt-2 text-sm text-error">{{ notice }}</p>
   <ChatWorkspaceArchiveModal
     v-if="archiveDialogOpen && selected && actor"
     :open="archiveDialogOpen"

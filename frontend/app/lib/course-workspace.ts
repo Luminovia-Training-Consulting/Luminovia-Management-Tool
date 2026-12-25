@@ -51,8 +51,18 @@ const schema = z.object({
   exams: z
     .object({
       required: z.boolean(),
+      version: z.int().nonnegative().nullable().optional(),
+      can_edit: z.boolean().optional(),
       documents: z.array(
-        z.object({ id: uuid, name: z.string(), version_id: uuid, version: z.int().positive() }),
+        z.object({
+          id: uuid,
+          name: z.string(),
+          version_id: uuid,
+          version: z.int().positive(),
+          audience: z.enum(['students', 'exam_staff']).optional(),
+          can_remove: z.boolean().optional(),
+          created_at: z.iso.datetime({ offset: true }).optional(),
+        }),
       ),
     })
     .nullish(),
@@ -128,6 +138,7 @@ export function parseWorkspace(data: unknown, run: string, installation?: Instal
     writable: installation?.writable !== false,
     roster: result.lms_enabled && (result.access.staff || result.access.client) ? result.roster : undefined,
     title: result.title,
+    ended: result.ended === true,
     description: result.description,
     syllabus: result.syllabus,
     notebook: result.lms_enabled ? result.notebook : null,

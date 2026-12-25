@@ -452,7 +452,7 @@ function onAccountDeleted() {
           variant="outline"
           size="sm"
           :icon="copiedId ? 'i-lucide-check' : 'i-lucide-copy'"
-          class="min-h-9 rounded-full"
+          class="min-h-11 lg:min-h-9 rounded-full"
           @click="copyId"
         >
           {{ copiedId ? 'ID kopiert' : 'ID kopieren' }}
@@ -464,7 +464,7 @@ function onAccountDeleted() {
           variant="outline"
           size="sm"
           icon="i-lucide-arrow-left"
-          class="min-h-9 rounded-full"
+          class="min-h-11 lg:min-h-9 rounded-full"
         >
           Zurück zu Personen
         </UButton>
@@ -475,7 +475,7 @@ function onAccountDeleted() {
           variant="solid"
           size="sm"
           icon="i-lucide-message-square"
-          class="min-h-9 rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+          class="min-h-11 lg:min-h-9 rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
         >
           Nachricht senden
         </UButton>
@@ -486,7 +486,7 @@ function onAccountDeleted() {
           variant="outline"
           size="sm"
           icon="i-lucide-pencil"
-          class="min-h-9 rounded-full"
+          class="min-h-11 lg:min-h-9 rounded-full"
           @click="profileDialogOpen = true"
         >
           Profil bearbeiten
@@ -498,7 +498,7 @@ function onAccountDeleted() {
           variant="solid"
           size="sm"
           icon="i-lucide-trash-2"
-          class="min-h-9 rounded-full"
+          class="min-h-11 lg:min-h-9 rounded-full"
           @click="deleteDialogOpen = true"
         >
           Account löschen
@@ -514,7 +514,7 @@ function onAccountDeleted() {
             variant="outline"
             size="sm"
             icon="i-lucide-more-horizontal"
-            class="min-h-9 rounded-full"
+            class="min-h-11 lg:min-h-9 rounded-full"
             aria-label="Verwalten"
           >
             Verwalten
@@ -547,11 +547,7 @@ function onAccountDeleted() {
         <h3 class="font-display font-semibold">Lebenslauf</h3>
         <div v-if="loadedDetails.cv" class="flex min-w-0 flex-wrap items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-2">
-            <UIcon
-              name="i-lucide-file-text"
-              class="size-4 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
+            <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted" aria-hidden="true" />
             <span class="min-w-0 wrap-anywhere text-sm">{{ loadedDetails.cv.name }}</span>
           </div>
           <UButton
@@ -559,14 +555,14 @@ function onAccountDeleted() {
             variant="outline"
             size="sm"
             icon="i-lucide-download"
-            class="min-h-9 rounded-full"
+            class="min-h-11 lg:min-h-9 rounded-full"
             :disabled="!!downloading"
             @click="downloadProfileFile(loadedDetails.cv)"
           >
             Lebenslauf herunterladen
           </UButton>
         </div>
-        <p v-else class="text-sm text-muted-foreground">Kein Lebenslauf hinterlegt.</p>
+        <p v-else class="text-sm text-muted">Kein Lebenslauf hinterlegt.</p>
       </UCard>
       <UCard
         :class="portalCardClass({ accent: 'mint' })"
@@ -580,11 +576,7 @@ function onAccountDeleted() {
             class="flex min-w-0 flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
           >
             <div class="flex min-w-0 items-center gap-2">
-              <UIcon
-                name="i-lucide-file-text"
-                class="size-4 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
+              <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted" aria-hidden="true" />
               <span class="min-w-0 wrap-anywhere text-sm">{{ cert.name }}</span>
             </div>
             <UButton
@@ -592,7 +584,7 @@ function onAccountDeleted() {
               variant="outline"
               size="sm"
               icon="i-lucide-download"
-              class="min-h-9 rounded-full"
+              class="min-h-11 lg:min-h-9 rounded-full"
               :aria-label="cert.name + ' herunterladen'"
               :disabled="!!downloading"
               @click="downloadProfileFile(cert)"
@@ -601,7 +593,7 @@ function onAccountDeleted() {
             </UButton>
           </li>
         </ul>
-        <p v-else class="text-sm text-muted-foreground">Keine Zertifikate hinterlegt.</p>
+        <p v-else class="text-sm text-muted">Keine Zertifikate hinterlegt.</p>
       </UCard>
       <UAlert
         v-if="downloadError"
@@ -630,13 +622,13 @@ function onAccountDeleted() {
       @update:open="onRatingToggle"
     >
       <template #icon>
-        <UIcon name="i-lucide-star" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <UIcon name="i-lucide-star" class="size-4 shrink-0 text-muted" aria-hidden="true" />
       </template>
       <div class="grid min-w-0 gap-4">
         <AsyncState v-if="ratingLoading" state="loading" />
         <AsyncState v-else-if="ratingError" :state="ratingError" @retry="loadPersonRating" />
         <template v-else-if="isSelf">
-          <p v-if="!ratingData?.received?.length" class="text-sm text-muted-foreground">
+          <p v-if="!ratingData?.received?.length" class="text-sm text-muted">
             Noch keine Bewertungen erhalten.
           </p>
           <ul v-else class="divide-y divide-hairline">
@@ -653,17 +645,17 @@ function onAccountDeleted() {
                     :key="n"
                     name="i-lucide-star"
                     class="size-3.5"
-                    :class="n <= item.stars ? 'fill-current text-warning' : 'text-muted-foreground/40'"
+                    :class="n <= item.stars ? 'fill-current text-warning' : 'text-muted/40'"
                     aria-hidden="true"
                   />
                 </div>
               </div>
               <p v-if="item.comment" class="text-sm wrap-anywhere">{{ item.comment }}</p>
-              <p v-else class="text-xs text-muted-foreground">Keine Notiz hinterlegt.</p>
+              <p v-else class="text-xs text-muted">Keine Notiz hinterlegt.</p>
             </li>
           </ul>
         </template>
-        <p v-else-if="ratingData === null" class="text-sm text-muted-foreground">
+        <p v-else-if="ratingData === null" class="text-sm text-muted">
           Du bist für eine interne Bewertung dieses Profils nicht freigegeben.
         </p>
         <form v-else-if="ratingData" class="grid min-w-0 gap-4" @submit.prevent="savePersonRating">
@@ -678,7 +670,7 @@ function onAccountDeleted() {
                 square
                 :color="ratingDraftStars === n ? 'primary' : 'neutral'"
                 :variant="ratingDraftStars === n ? 'solid' : 'outline'"
-                class="min-h-9 size-9 rounded-full"
+                class="min-h-11 lg:min-h-9 size-11 lg:size-9 rounded-full"
                 :aria-label="`${n} von 5 Sternen`"
                 :aria-pressed="ratingDraftStars === n"
                 :disabled="ratingSaving"
@@ -691,7 +683,7 @@ function onAccountDeleted() {
                   aria-hidden="true"
                 />
               </UButton>
-              <span v-if="ratingDraftStars" class="ms-2 text-sm text-muted-foreground tabular-nums">
+              <span v-if="ratingDraftStars" class="ms-2 text-sm text-muted tabular-nums">
                 {{ ratingDraftStars }} / 5
               </span>
             </div>
@@ -701,9 +693,7 @@ function onAccountDeleted() {
               <label for="person-internal-rating-note" class="block text-sm font-medium leading-none">
                 Interne Notiz
               </label>
-              <span class="text-xs text-muted-foreground tabular-nums">
-                {{ ratingDraftComment.length }} / 2000
-              </span>
+              <span class="text-xs text-muted tabular-nums"> {{ ratingDraftComment.length }} / 2000 </span>
             </div>
             <UTextarea
               id="person-internal-rating-note"
@@ -742,8 +732,7 @@ function onAccountDeleted() {
       </div>
     </PortalDisclosure>
     <UModal
-      v-if="accountPerson && profileDialogOpen"
-      :open="profileDialogOpen"
+      :open="Boolean(accountPerson && profileDialogOpen)"
       title="Kontoprofil bearbeiten"
       description="Profilangaben, Kontaktdaten, Kurzprofil, Sprachen und Zeitzone dieses Kontos anpassen."
       :dismissible="!profileBusy"
@@ -752,6 +741,7 @@ function onAccountDeleted() {
     >
       <template #body>
         <PeopleManaged
+          v-if="accountPerson && profileDialogOpen"
           :ctx="ctx"
           :person="accountPerson"
           in-dialog

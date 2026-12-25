@@ -7,6 +7,9 @@ import { money } from '~/lib/finance'
 import { invalidateDomainQueries } from '~/lib/query-client'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 const JobSplitCorrection = defineAsyncComponent(() => import('~/components/templates/JobSplitCorrection.vue'))
+const TrainingCommercialPanel = defineAsyncComponent(
+  () => import('~/components/templates/TrainingCommercialPanel.vue'),
+)
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import { selectItem, type PortalSelectItem } from '~/lib/select-items'
 import { portalCardClass } from '~/lib/tones'
@@ -72,7 +75,7 @@ function onModeChange(value: unknown) {
       />
       <AsyncState v-if="!data" :state="state" @retry="retry++" />
       <template v-else>
-        <p v-if="job.capacity > 1" class="text-xs text-muted-foreground tabular-nums">
+        <p v-if="job.capacity > 1" class="text-xs text-muted tabular-nums">
           Preise je Platz · {{ job.capacity }} Plätze
         </p>
         <div
@@ -131,7 +134,7 @@ function onModeChange(value: unknown) {
             Plattformanteil gesamt {{ format(data.policy.platform_total_amount) }}
           </p>
         </div>
-        <p v-if="!data.unlocked" class="text-muted-foreground">Der Kundenpreis ist gesperrt.</p>
+        <p v-if="!data.unlocked" class="text-muted">Der Kundenpreis ist gesperrt.</p>
         <UButton
           v-else-if="!draft"
           color="neutral"
@@ -183,11 +186,9 @@ function onModeChange(value: unknown) {
               Senior-Honorar {{ format(quote.senior.lecturer) }} · Plattform
               {{ format(quote.senior.platform) }}
             </p>
-            <p class="text-xs text-muted-foreground">
-              Die Vorschau berücksichtigt keine individuellen Vereinbarungen.
-            </p>
+            <p class="text-xs text-muted">Die Vorschau berücksichtigt keine individuellen Vereinbarungen.</p>
           </div>
-          <p v-else class="text-muted-foreground">Preis, Einheit und Plattformanteil prüfen.</p>
+          <p v-else class="text-muted">Preis, Einheit und Plattformanteil prüfen.</p>
           <UAlert v-if="error" color="error" variant="subtle" role="alert" :title="error" />
           <div class="flex flex-wrap gap-2">
             <UButton v-if="!confirm" class="rounded-full" :disabled="!quote" @click="confirm = true"
@@ -197,7 +198,7 @@ function onModeChange(value: unknown) {
               v-else
               color="primary"
               variant="solid"
-              class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+              class="rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
               :disabled="!quote"
               @click="submit"
               >Preisänderung bestätigen</UButton
@@ -207,6 +208,12 @@ function onModeChange(value: unknown) {
             >
           </div>
         </fieldset>
+        <TrainingCommercialPanel
+          v-if="internal && data.access.can_manage_gross"
+          :job-id="job.id"
+          :zone="job.time_zone"
+          @saved="done"
+        />
       </template>
     </template>
   </UCard>

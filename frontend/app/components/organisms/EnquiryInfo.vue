@@ -43,7 +43,7 @@ function eventLabel(action: string) {
       ? 'Anfrage eingegangen'
       : 'Änderung'
 }
-const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase'
+const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted uppercase'
 </script>
 <template>
   <div class="grid min-w-0 gap-4 wrap-anywhere">
@@ -52,12 +52,12 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
         <UBadge :color="statusColor(item.status)" :variant="item.status === 'closed' ? 'soft' : 'subtle'">
           {{ statuses[item.status] }}
         </UBadge>
-        <span class="text-sm text-muted-foreground tabular-nums">{{ shortInstant(item.received_at) }}</span>
+        <span class="text-sm text-muted tabular-nums">{{ shortInstant(item.received_at) }}</span>
       </div>
       <div>
         <h2 class="font-display text-xl font-bold tracking-tight">{{ payload.topic }}</h2>
         <div class="flex flex-wrap items-center gap-1.5">
-          <p class="text-muted-foreground">{{ payload.company_name }}</p>
+          <p class="text-muted">{{ payload.company_name }}</p>
           <UButton
             type="button"
             color="neutral"
@@ -178,12 +178,12 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
         <li v-for="event in item.history" :key="event.id" class="grid gap-1 py-3">
           <strong class="text-sm">{{ eventLabel(event.action) }}</strong>
           <p v-if="event.reason" class="whitespace-pre-wrap">{{ event.reason }}</p>
-          <p class="text-sm text-muted-foreground tabular-nums">
+          <p class="text-sm text-muted tabular-nums">
             {{ event.actor_name || 'System' }} · {{ shortInstant(event.created_at) }}
           </p>
         </li>
       </ol>
-      <p v-if="!item.history.length" class="mt-2 text-sm text-muted-foreground">Keine Änderungen.</p>
+      <p v-if="!item.history.length" class="mt-2 text-sm text-muted">Keine Änderungen.</p>
     </UCard>
   </div>
 </template>

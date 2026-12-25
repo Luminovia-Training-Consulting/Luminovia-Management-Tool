@@ -85,7 +85,7 @@ pub(super) async fn member(db: &mut PgConnection) -> Result<bool> {
     let select = Query::select()
         .column("user_id")
         .from(("private", "academy_chat_open_members"))
-        .and_where(Expr::col("user_id").eq(Func::cust("auth.uid")))
+        .and_where(Expr::col("user_id").eq(crate::invoice_repository::builder::auth_uid()))
         .and_where(Expr::col("removed_at").is_null())
         .to_owned();
     let (sql, args) = statement(Query::select().expr(Expr::exists(select)));
@@ -104,7 +104,7 @@ pub(super) async fn create_room(
             .values_panic([
                 Expr::Constant("participant_course".into()),
                 Expr::val(title),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(course),
             ])
             .returning(Query::returning().expr(text("id"))),

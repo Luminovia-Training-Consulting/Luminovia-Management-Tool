@@ -128,7 +128,7 @@ pub(super) async fn receipt(db: &mut PgConnection, item: Receipt<'_>) -> Result<
                 "published",
             ])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(item.request),
                 Expr::val(item.digest.to_vec()),
                 optional(item.template),
@@ -165,7 +165,7 @@ pub(super) async fn uploads(
                 "document_key",
             )
             .expr_as(
-                Expr::col(("d", "uploaded_by")).eq(Func::cust("auth.uid")),
+                Expr::col(("d", "uploaded_by")).eq(crate::invoice_repository::builder::auth_uid()),
                 "own",
             )
             .expr_as(Expr::col(("v", "client_id")).cast_as("text"), "client_id")

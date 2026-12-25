@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
-import { useRuntimeConfig } from '#app'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
+import { useRuntimeConfig } from '#imports'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ScormPackageReviewForm from '~/components/organisms/ScormPackageReviewForm.vue'
 import ScormStaticPlayer from '~/components/organisms/ScormStaticPlayer.vue'
@@ -42,6 +42,34 @@ const packageItems = computed<PortalSelectItem[]>(() => [
   selectItem('SCORM-Paket wählen', ''),
   ...(state.catalogue.value?.packages ?? []).map((pkg) => selectItem(pkg.title, pkg.id)),
 ])
+
+const expanded = ref(false)
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && expanded.value) {
+    event.stopPropagation()
+    expanded.value = false
+  }
+}
+watch(
+  () => state.activePackage.value,
+  (next) => {
+    if (!next) expanded.value = false
+  },
+)
+watch(expanded, (isExpanded, _, onCleanup) => {
+  if (!isExpanded || typeof window === 'undefined') return
+  window.addEventListener('keydown', onKeydown)
+  onCleanup(() => window.removeEventListener('keydown', onKeydown))
+})
+function closeActivePackage() {
+  if (state.runtimeSaving.value) return
+  expanded.value = false
+  state.selectPackage('')
+}
+onBeforeUnmount(() => {
+  expanded.value = false
+  state.openedId.value = ''
+})
 </script>
 
 <template>
@@ -124,6 +152,18 @@ const packageItems = computed<PortalSelectItem[]>(() => [
             Paket öffnen
           </UButton>
           <UButton
+            v-else
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-x"
+            class="rounded-full"
+            :disabled="state.runtimeSaving.value"
+            @click="closeActivePackage"
+          >
+            Schließen
+          </UButton>
+          <UButton
             v-if="state.catalogue.value.can_publish"
             color="neutral"
             variant="ghost"
@@ -143,7 +183,43 @@ const packageItems = computed<PortalSelectItem[]>(() => [
         </div>
       </div>
 
-      <template v-if="state.activePackage.value">
+      <div
+        v-if="state.activePackage.value"
+        :class="
+          expanded
+            ? 'fixed inset-3 z-50 flex flex-col gap-3 overflow-y-auto rounded-2xl border border-default bg-default p-4 shadow-2xl [&_iframe]:h-[calc(100dvh-13rem)]'
+            : 'grid min-w-0 gap-3'
+        "
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="truncate font-medium text-default">{{ state.activePackage.value.title }}</p>
+          <div class="flex flex-wrap gap-2">
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              :icon="expanded ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+              class="rounded-full"
+              :aria-pressed="expanded"
+              @click="expanded = !expanded"
+            >
+              {{ expanded ? 'Normale Ansicht' : 'Große Lektionsansicht' }}
+            </UButton>
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              icon="i-lucide-x"
+              class="rounded-full"
+              :disabled="state.runtimeSaving.value"
+              @click="closeActivePackage"
+            >
+              Schließen
+            </UButton>
+          </div>
+        </div>
         <ScormActiveFrame
           v-if="state.activePackage.value.playback === 'runtime'"
           :key="state.activePackage.value.id"
@@ -178,7 +254,7 @@ const packageItems = computed<PortalSelectItem[]>(() => [
           @update:lesson-id="state.staticLessonId.value = $event"
           @complete="state.completeStaticLesson"
         />
-      </template>
+      </div>
     </template>
 
     <UModal

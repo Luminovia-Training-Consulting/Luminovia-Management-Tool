@@ -65,7 +65,7 @@ function respond(kind: 'save' | 'submit') {
           </UBadge>
         </div>
       </div>
-      <p class="text-xs text-muted-foreground">Bestehensgrenze {{ quiz.pass_percent }} %</p>
+      <p class="text-xs text-muted">Bestehensgrenze {{ quiz.pass_percent }} %</p>
       <div v-if="quiz.last_score !== null" class="flex flex-wrap items-center gap-2">
         <span class="tabular-nums">Letztes Ergebnis {{ quiz.last_score }} %</span>
         <UBadge :color="quiz.passed ? 'success' : 'error'" variant="subtle">
@@ -112,12 +112,7 @@ function respond(kind: 'save' | 'submit') {
                   class="size-4 shrink-0 text-primary"
                   aria-hidden="true"
                 />
-                <UIcon
-                  v-else
-                  name="i-lucide-circle"
-                  class="size-4 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
+                <UIcon v-else name="i-lucide-circle" class="size-4 shrink-0 text-muted" aria-hidden="true" />
                 <span>{{ index + 1 }}. {{ answer }}</span>
               </UButton>
             </div>
@@ -148,17 +143,17 @@ function respond(kind: 'save' | 'submit') {
                       class="underline wrap-anywhere"
                       >{{ source.source_url }}</a
                     >
-                    <span v-else-if="source.source_url" class="text-muted-foreground wrap-anywhere">{{
+                    <span v-else-if="source.source_url" class="text-muted wrap-anywhere">{{
                       source.source_url
                     }}</span>
                   </div>
                   <p>{{ source.license_notice }}</p>
-                  <p v-for="(change, n) in source.changes" :key="n" class="text-xs text-muted-foreground">
+                  <p v-for="(change, n) in source.changes" :key="n" class="text-xs text-muted">
                     {{ formatChangeDate(change.date) }} · {{ change.author }} · {{ change.log }}
                   </p>
                 </div>
               </template>
-              <p class="mt-1 text-xs text-muted-foreground">Aus H5P ins Kursformat übertragen.</p>
+              <p class="mt-1 text-xs text-muted">Aus H5P ins Kursformat übertragen.</p>
             </PortalDisclosure>
           </div>
           <template v-if="review">

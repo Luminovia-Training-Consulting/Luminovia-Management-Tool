@@ -281,5 +281,27 @@ fn file_response(bytes: Vec<u8>, mime: &str, filename: &str) -> Response {
     if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\"")) {
         headers.insert(header::CONTENT_DISPOSITION, value);
     }
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; sandbox"),
+    );
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn document_download_response_sets_sandbox_csp() {
+        let resp = file_response(b"%PDF-1.7".to_vec(), "application/pdf", "test.pdf");
+        assert_eq!(
+            resp.headers().get(header::CONTENT_SECURITY_POLICY),
+            Some(&HeaderValue::from_static("default-src 'none'; sandbox"))
+        );
+        assert_eq!(
+            resp.headers().get(header::CONTENT_TYPE),
+            Some(&HeaderValue::from_static("application/pdf"))
+        );
+    }
 }

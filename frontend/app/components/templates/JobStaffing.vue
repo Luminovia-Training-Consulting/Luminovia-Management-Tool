@@ -23,6 +23,7 @@ import {
 } from '~/lib/job-staffing'
 import type { JobDetail } from '~/lib/jobs'
 import { invalidateDomainQueries } from '~/lib/query-client'
+import { zonedInstant } from '../../../shared/courses/dates'
 
 const props = defineProps<{ job: JobDetail }>()
 const emit = defineEmits<{ changed: [job: string] }>()
@@ -43,6 +44,7 @@ const contact = computed(() => result.value?.dispatch_contact ?? data.value?.opt
 const meeting = computed(() => meetingHref(result.value?.meeting_url ?? ''))
 const classId = ref('')
 const reason = ref('')
+const reopenDeadline = ref('')
 const search = ref('')
 const chosen = ref('')
 const exception = ref(false)
@@ -75,7 +77,7 @@ const canSubmit = computed(() =>
 
 function reset() {
   operation.value = pending.value = replacement.value = pendingBlock.value = people.value = undefined
-  refusal.value = reason.value = search.value = chosen.value = error.value = ''
+  refusal.value = reason.value = reopenDeadline.value = search.value = chosen.value = error.value = ''
   exception.value = false
   blockCompany.value = false
   loadingCandidates.value = false
@@ -148,6 +150,34 @@ function submit() {
 function confirm() {
   const action = operation.value
   if (!action) return
+  let reopenClaimDeadline: string | undefined
+  if (action.action === 'cancel' || action.action === 'reopen') {
+    const length = reason.value.trim().length
+    if (length < 5 || length > 1000) {
+      error.value = 'Bitte eine Begründung mit 5 bis 1000 Zeichen eingeben.'
+      return
+    }
+  }
+  if (action.action === 'reopen' && reopenDeadline.value.trim()) {
+    const iso = zonedInstant(reopenDeadline.value.trim(), props.job.time_zone)
+    if (!iso) {
+      error.value = `Bitte eine gültige, eindeutige Annahmefrist in der Zeitzone ${props.job.time_zone} eingeben.`
+      return
+    }
+    const deadlineMs = Date.parse(iso)
+    if (deadlineMs <= Date.now()) {
+      error.value = 'Die neue Annahmefrist muss in der Zukunft liegen.'
+      return
+    }
+    if (props.job.job_sessions.length) {
+      const firstStart = Math.min(...props.job.job_sessions.map((slot) => Date.parse(slot.starts_at)))
+      if (Number.isFinite(firstStart) && deadlineMs > firstStart) {
+        error.value = 'Die neue Annahmefrist darf nicht nach dem ersten Termin liegen.'
+        return
+      }
+    }
+    reopenClaimDeadline = iso
+  }
   const shouldBlock = action.action === 'cancel' && blockCompany.value
   const orgId = result.value?.organisation_id ?? ''
   const targetClaim =
@@ -159,7 +189,15 @@ function confirm() {
       const id = await changeStaffing(
         rpc,
         current,
-        action.action === 'cancel' ? { ...action, why: reason.value } : action,
+        action.action === 'cancel'
+          ? { ...action, why: reason.value }
+          : action.action === 'reopen'
+            ? {
+                ...action,
+                why: reason.value,
+                ...(reopenClaimDeadline !== undefined ? { claimDeadline: reopenClaimDeadline } : {}),
+              }
+            : action,
         key,
       )
       let warning = ''
@@ -267,7 +305,7 @@ const operations = {
       />
       <form v-else-if="pendingBlock" class="grid gap-3" @submit.prevent="confirmBlock">
         <p>Lehrkraft für dieses Unternehmen sperren · {{ pendingBlock.lecturer_name }}</p>
-        <p class="text-xs text-muted-foreground">
+        <p class="text-xs text-muted">
           Die bestehende Zuweisung bleibt erhalten, sofern du sie nicht separat stornierst. Es wird kein
           separater Sperrgrund gespeichert.
         </p>
@@ -280,22 +318,27 @@ const operations = {
       </form>
       <form v-else-if="operation" class="grid gap-3" @submit.prevent="confirm">
         <p>{{ operations[operation.action] }} · {{ job.title }}</p>
-        <template v-if="operation.action === 'cancel'">
-          <p class="text-xs text-muted-foreground">
+        <template v-if="operation.action === 'cancel' || operation.action === 'reopen'">
+          <p v-if="operation.action === 'cancel'" class="text-xs text-muted">
             Das Entfernen der Lehrkraft gibt zukünftige Termine und Kurschats frei. Dies funktioniert für
             kommende sowie laufende, noch nicht abgerechnete Kurse. Bereits abgerechnete Kurse erfordern zuvor
             eine Finanzprüfung.
           </p>
+          <p v-else class="text-xs text-muted">Bitte gib an, warum der Auftrag erneut ausgeschrieben wird.</p>
           <label class="grid gap-1 text-sm">
-            Stornierung begründen
+            {{ operation.action === 'cancel' ? 'Stornierung begründen' : 'Erneute Ausschreibung begründen' }}
             <UTextarea v-model="reason" minlength="5" maxlength="1000" required class="w-full" />
           </label>
-          <div v-if="canOfferBlock" class="grid gap-1">
+          <label v-if="operation.action === 'reopen'" class="grid gap-1 text-sm">
+            Neue Annahmefrist (optional, {{ job.time_zone }})
+            <UInput v-model="reopenDeadline" type="datetime-local" class="w-full" />
+          </label>
+          <div v-if="operation.action === 'cancel' && canOfferBlock" class="grid gap-1">
             <UCheckbox
               v-model="blockCompany"
               label="Lehrkraft zusätzlich für weitere Kurse dieses Unternehmens sperren"
             />
-            <p class="text-xs text-muted-foreground">Es wird kein separater Sperrgrund gespeichert.</p>
+            <p class="text-xs text-muted">Es wird kein separater Sperrgrund gespeichert.</p>
           </div>
         </template>
         <p v-if="operation.action === 'dispatch'">
@@ -303,7 +346,11 @@ const operations = {
         </p>
         <UButton
           type="submit"
-          :disabled="busy || (operation.action === 'cancel' && reason.trim().length < 5)"
+          :disabled="
+            busy ||
+            ((operation.action === 'cancel' || operation.action === 'reopen') &&
+              (reason.trim().length < 5 || reason.trim().length > 1000))
+          "
           :color="operation.action === 'cancel' ? 'error' : 'primary'"
           variant="solid"
           >{{ operations[operation.action] }}</UButton
@@ -323,7 +370,14 @@ const operations = {
         :blocking="busy"
         :blocking-reasons="blockingReasons"
         @start="start"
-        @operate="operation = $event"
+        @operate="
+          (next) => {
+            reason = ''
+            reopenDeadline = ''
+            error = ''
+            operation = next
+          }
+        "
         @block="requestBlock"
         @retry="retry++"
       />

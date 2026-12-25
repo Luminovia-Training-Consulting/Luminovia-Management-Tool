@@ -46,7 +46,12 @@ function onExportSelect(format: FinanceExportOption) {
 }
 </script>
 <template>
-  <form class="flex flex-wrap gap-2" @submit.prevent="emit('searchSubmit')">
+  <UForm
+    :state="{ search }"
+    :loading-auto="false"
+    class="flex flex-wrap gap-2"
+    @submit="emit('searchSubmit')"
+  >
     <USelect
       v-if="sources.length > 1"
       :model-value="toSelectValue(source)"
@@ -69,7 +74,7 @@ function onExportSelect(format: FinanceExportOption) {
     <UButton type="submit" color="primary" variant="soft" class="rounded-full" :disabled="busy"
       >Suchen</UButton
     >
-  </form>
+  </UForm>
   <div class="flex flex-wrap gap-1.5" role="group" aria-label="Statusfilter">
     <UButton
       v-for="pill in statusPills"
@@ -91,12 +96,12 @@ function onExportSelect(format: FinanceExportOption) {
     :ui="{ body: 'space-y-3 p-4' }"
   >
     <p class="font-medium tabular-nums">{{ selectedCount }} von maximal 100 Rechnungen ausgewählt</p>
-    <p class="text-sm text-muted-foreground">
+    <p class="text-sm text-muted">
       Der Export speichert eine Momentaufnahme im System. Die Beträge verwenden die Originalwährung.
       Steueranteile sind nicht erfasst.
     </p>
     <div v-if="selectedTotals?.length" class="flex flex-wrap items-center gap-2 text-xs tabular-nums">
-      <strong class="font-medium text-muted-foreground">Auswahl-Summe:</strong>
+      <strong class="font-medium text-muted">Auswahl-Summe:</strong>
       <UBadge v-for="sum in selectedTotals" :key="sum.currency" color="neutral" variant="outline">
         {{ sum.currency }} · Gesamt {{ money(sum.total, sum.currency) }} · Bezahlt
         {{ money(sum.paid, sum.currency) }} · Offen {{ money(sum.outstanding, sum.currency) }}

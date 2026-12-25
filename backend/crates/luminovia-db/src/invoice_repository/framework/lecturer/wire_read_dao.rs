@@ -1,6 +1,6 @@
 use super::super::Result;
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::PgConnection;
 
 pub(super) async fn candidate(
@@ -86,7 +86,9 @@ pub(super) async fn prior(
             .column("kind")
             .expr_as(text("parent_contract_id"), "parent_contract_id")
             .from(("private", "contract_versions"))
-            .and_where(Expr::col("registered_by").eq(Func::cust("auth.uid")))
+            .and_where(
+                Expr::col("registered_by").eq(crate::invoice_repository::builder::auth_uid()),
+            )
             .and_where(Expr::col("client_id").eq(uuid(client))),
     );
     Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)

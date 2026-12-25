@@ -472,7 +472,7 @@ async function download(item: SupportTicket['attachments'][number]) {
         </div>
       </div>
       <h3 class="font-display text-lg font-semibold">{{ current.title }}</h3>
-      <p class="text-sm text-muted-foreground tabular-nums">
+      <p class="text-sm text-muted tabular-nums">
         {{ current.requester_name }} · {{ formatDateTimeDe(current.created_at) }} ·
         {{ current.assigned_name || 'Nicht zugewiesen' }} · Version {{ current.version }}
       </p>

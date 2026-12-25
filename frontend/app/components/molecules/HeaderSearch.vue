@@ -43,19 +43,21 @@ function submit() {
 </script>
 
 <template>
-  <form
+  <UForm
+    :state="{ term }"
+    :loading-auto="false"
     role="search"
     :aria-label="props.label"
     :class="
       cn(
-        'flex h-10 min-w-0 items-center rounded-full border border-hairline bg-surface-muted/55 transition-colors duration-150 focus-within:border-primary/50 focus-within:bg-surface focus-within:ring-2 focus-within:ring-ring/30 hover:border-input',
+        'flex h-11 min-w-0 items-center rounded-full border border-hairline bg-surface-muted/55 transition-colors duration-150 focus-within:border-primary/50 focus-within:bg-surface focus-within:ring-2 focus-within:ring-ring/30 hover:border-input lg:h-10',
         props.compactMobile
-          ? 'w-10 justify-center p-0 sm:w-auto sm:justify-start sm:gap-1 sm:ps-1 sm:pe-1.5'
+          ? 'w-11 justify-center p-0 sm:w-auto sm:justify-start sm:gap-1 sm:ps-1 sm:pe-1.5'
           : 'gap-1 ps-1 pe-1.5',
         props.class,
       )
     "
-    @submit.prevent="submit"
+    @submit="submit"
   >
     <UButton
       v-if="hasTerm"
@@ -64,7 +66,7 @@ function submit() {
       variant="ghost"
       size="sm"
       square
-      class="size-8 min-h-0 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground"
+      class="size-11 min-h-11 shrink-0 rounded-full p-0 text-muted hover:text-foreground lg:size-8 lg:min-h-0"
       :aria-label="props.label"
       :title="props.label"
     >
@@ -77,7 +79,7 @@ function submit() {
       variant="ghost"
       size="sm"
       square
-      class="size-8 min-h-0 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground"
+      class="size-11 min-h-11 shrink-0 rounded-full p-0 text-muted hover:text-foreground lg:size-8 lg:min-h-0"
       :aria-label="props.linkLabel"
       :title="props.linkLabel"
     >
@@ -99,7 +101,7 @@ function submit() {
         :aria-label="props.label"
         class="min-w-0 flex-1"
         :ui="{
-          base: 'h-8 min-h-0 rounded-none border-0 bg-transparent px-1 shadow-none ring-0 placeholder:text-muted-foreground/80 hover:border-0 focus-visible:ring-0 md:text-sm',
+          base: 'h-11 min-h-11 rounded-none border-0 bg-transparent px-1 shadow-none ring-0 placeholder:text-muted/80 hover:border-0 focus-visible:ring-0 md:text-sm lg:h-8 lg:min-h-0',
         }"
       />
     </div>
@@ -112,7 +114,7 @@ function submit() {
       square
       :class="
         cn(
-          'size-7 min-h-0 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground',
+          'size-11 min-h-11 shrink-0 rounded-full p-0 text-muted hover:text-foreground lg:size-7 lg:min-h-0',
           props.compactMobile && 'hidden sm:inline-flex',
         )
       "
@@ -130,7 +132,7 @@ function submit() {
       size="sm"
       :class="
         cn(
-          'h-7 min-h-0 shrink-0 rounded-full border border-hairline/80 bg-surface px-2 font-sans text-[0.6875rem] font-medium text-muted-foreground shadow-2xs hover:border-input hover:bg-surface-muted hover:text-foreground',
+          'h-11 min-h-11 shrink-0 rounded-full border border-hairline/80 bg-surface px-2 font-sans text-[0.6875rem] font-medium text-muted shadow-2xs hover:border-input hover:bg-surface-muted hover:text-foreground lg:h-7 lg:min-h-0',
           props.compactMobile ? 'hidden sm:inline-flex' : 'inline-flex',
         )
       "
@@ -141,5 +143,5 @@ function submit() {
     >
       <kbd class="font-sans">⌘K</kbd>
     </UButton>
-  </form>
+  </UForm>
 </template>

@@ -14,16 +14,16 @@ defineEmits<{
 </script>
 
 <template>
-  <form class="grid min-w-0 gap-3 border-t pt-3" @submit.prevent="$emit('submit')">
+  <UForm :state="{}" :loading-auto="false" class="grid min-w-0 gap-3 border-t pt-3" @submit="$emit('submit')">
     <h4 class="font-semibold">Datei einreichen</h4>
-    <p class="text-xs text-muted-foreground">Maximal 10 MiB. Erlaubte Formate: PDF, Bilder, TXT, Office.</p>
+    <p class="text-xs text-muted">Maximal 10 MiB. Erlaubte Formate: PDF, Bilder, TXT, Office.</p>
     <PortalFilePicker
       label="Abgabedatei auswählen"
       :accept="acceptedFiles"
       :disabled="disabled"
       @select="$emit('select', $event)"
     />
-    <p v-if="upload" class="wrap-anywhere text-xs text-muted-foreground">{{ upload.file.name }}</p>
+    <p v-if="upload" class="wrap-anywhere text-xs text-muted">{{ upload.file.name }}</p>
     <UButton
       type="submit"
       color="primary"
@@ -32,5 +32,5 @@ defineEmits<{
       :disabled="disabled || !upload"
       >Abgabe hochladen</UButton
     >
-  </form>
+  </UForm>
 </template>

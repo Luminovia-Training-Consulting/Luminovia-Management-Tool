@@ -286,7 +286,6 @@ it('renders 0 Konten in PeopleDirectoryHeader, uses nav in PeoplePagination, and
       blockedCount: 0,
       canManage: true,
       canInvite: true,
-      inviteOpen: false,
       showMailCheck: false,
       showCompanyLink: false,
       inspect: false,

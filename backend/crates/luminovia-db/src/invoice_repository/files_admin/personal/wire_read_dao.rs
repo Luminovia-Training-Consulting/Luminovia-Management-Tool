@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
+use sea_query::{Expr, ExprTrait, OnConflict, Query};
 use sqlx::PgConnection;
 
 pub(super) async fn update_labels(
@@ -39,7 +39,7 @@ pub(super) async fn insert_labels(
             .into_table(("private", "filing_labels"))
             .columns(["user_id", "document_id", "tags", "folder"])
             .values_panic([
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 uuid(key),
                 Expr::val(tags.to_vec()),
                 Expr::val(folder),

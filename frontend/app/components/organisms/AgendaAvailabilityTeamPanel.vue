@@ -222,7 +222,7 @@ const kindModel = computed<string>({
                 {{ formatDateTimeDe(entry.ends_at, zone) }}
               </span>
             </div>
-            <span class="text-xs text-muted-foreground">{{ entry.time_zone }}</span>
+            <span class="text-xs text-muted">{{ entry.time_zone }}</span>
           </div>
         </div>
       </UCard>

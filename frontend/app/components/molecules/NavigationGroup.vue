@@ -69,9 +69,9 @@ function onToggle(next: boolean) {
           :title="item.label"
           :class="
             cn(
-              'relative min-h-10 w-full justify-center rounded-xl px-0 text-sm font-medium text-foreground/80 hover:bg-tone/12 hover:text-foreground',
+              'relative min-h-11 w-full justify-center rounded-xl px-0 text-sm font-medium text-foreground/80 hover:bg-tone/12 hover:text-foreground lg:min-h-10',
               item.active &&
-                'bg-linear-110 from-brand to-brand-deep font-semibold text-white shadow-md shadow-brand/25 hover:bg-transparent hover:text-white hover:brightness-110',
+                'btn-brand-gradient font-semibold text-white shadow-md shadow-brand/25 hover:bg-transparent hover:text-white hover:brightness-110',
             )
           "
           @click="follow($event, item.to)"
@@ -118,7 +118,7 @@ function onToggle(next: boolean) {
                 'relative min-h-11 w-full justify-start gap-2.5 rounded-xl px-2.5 text-sm font-medium text-foreground/85 hover:bg-tone/12 hover:text-foreground lg:min-h-10',
                 props.grid && 'gap-2 px-2 py-2 text-xs sm:text-sm',
                 item.active &&
-                  'bg-linear-110 from-brand to-brand-deep font-semibold text-white shadow-md shadow-brand/25 hover:bg-transparent hover:text-white hover:brightness-110',
+                  'btn-brand-gradient font-semibold text-white shadow-md shadow-brand/25 hover:bg-transparent hover:text-white hover:brightness-110',
               )
             "
             @click="follow($event, item.to)"
@@ -165,7 +165,7 @@ function onToggle(next: boolean) {
         'rounded-2xl border border-hairline/65 bg-surface/45 shadow-none hover:border-tone/40',
       )
     "
-    trigger-class="min-h-10 gap-2 rounded-2xl px-3 py-2 text-start hover:bg-tone/10"
+    trigger-class="min-h-11 gap-2 rounded-2xl px-3 py-2 text-start hover:bg-tone/10 lg:min-h-10"
     content-class="border-t border-hairline/45 p-1.5"
     @update:open="onToggle"
   >
@@ -177,12 +177,15 @@ function onToggle(next: boolean) {
         >
           {{ group.label }}
         </span>
-        <span
+        <UBadge
           v-if="!props.open"
-          class="ms-auto rounded-full bg-tone/15 px-1.5 py-0.5 text-[0.625rem] leading-none font-semibold text-tone tabular-nums"
+          color="neutral"
+          variant="soft"
+          size="xs"
+          class="ms-auto bg-tone/15 px-1.5 py-0.5 text-[0.625rem] leading-none font-semibold text-tone tabular-nums"
         >
           {{ group.items.length }}
-        </span>
+        </UBadge>
       </span>
     </template>
     <ul :class="props.grid ? 'grid grid-cols-1 gap-1 sm:grid-cols-2' : 'space-y-0.5'">

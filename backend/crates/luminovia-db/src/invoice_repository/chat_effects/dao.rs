@@ -1,7 +1,7 @@
 //! Archive invalidation is limited to the rows inserted by this command.
 use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{CommonTableExpression, Expr, ExprTrait, Func, OnConflict, Query, WithQuery};
+use sea_query::{CommonTableExpression, Expr, ExprTrait, OnConflict, Query, WithQuery};
 use sqlx::{Error, PgConnection};
 pub(super) enum Purge {
     Entries,
@@ -56,7 +56,7 @@ pub(super) async fn activity(db: &mut PgConnection) -> Result<(), Error> {
 }
 fn hide_query(room: bool, target: &str) -> WithQuery {
     let keys = Query::select()
-        .expr(Func::cust("auth.uid"))
+        .expr(crate::invoice_repository::builder::auth_uid())
         .column("id")
         .from(("private", "messaging_message_keys"))
         .and_where(Expr::col(if room { "room_id" } else { "id" }).eq(uuid(target)))

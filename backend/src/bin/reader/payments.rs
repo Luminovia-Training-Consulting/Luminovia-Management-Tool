@@ -195,6 +195,6 @@ mod tests {
         assert!(
             sql.contains("NULLIF(pg_catalog.current_setting('luminovia.void_payment', TRUE), '')")
         );
-        assert!(sql.contains(r#""voided_by" IS NULL OR "voided_by" = auth.uid()"#));
+        assert!(sql.contains(r#""voided_by" IS NULL OR "voided_by" = (SELECT auth.uid())"#));
     }
 }

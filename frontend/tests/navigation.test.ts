@@ -3,6 +3,7 @@ import {
   navigation,
   footerNavigation,
   editionAllows,
+  roleAllowsRoute,
   routeTitle,
   hubRoutes,
   parentRoute,
@@ -303,16 +304,71 @@ describe('Role-aware navigation and finance route resolution', () => {
     expect(routeTitle('/')).toBeUndefined()
   })
 
-  it('exposes personal account routes in portal hubRoutes while respecting participant boundaries', () => {
+  it('exposes personal account routes in portal hubRoutes while respecting participant and guest boundaries', () => {
     const lecturerHubs = hubRoutes(internalLms, [], fullPortal, false, ['lecturer']).map((h) => h.to)
     for (const target of ['/profile', '/profile/contracts', '/files', '/settings', '/assistance']) {
       expect(lecturerHubs).toContain(target)
     }
     const participantHubs = hubRoutes(internalLms, [], fullPortal, false, ['participant']).map((h) => h.to)
-    expect(participantHubs).toContain('/profile')
-    expect(participantHubs).toContain('/files')
-    expect(participantHubs).toContain('/settings')
-    expect(participantHubs).not.toContain('/profile/contracts')
+    expect(participantHubs).toEqual(['/profile', '/settings'])
+
+    const guestHubs = hubRoutes(internalLms, [], fullPortal, false, ['guest']).map((h) => h.to)
+    expect(guestHubs).toEqual(['/profile', '/settings'])
+
+    const guestNav = navigation(internalLms, [], fullPortal, '/', false, ['guest']).flatMap((g) =>
+      g.items.map((i) => i.to),
+    )
+    expect(guestNav).toEqual(['/'])
+
+    for (const allowed of ['/', '/profile', '/settings']) {
+      expect(roleAllowsRoute(internalLms, [], ['guest'], true, allowed)).toBe(true)
+    }
+    for (const denied of [
+      '/calendar',
+      '/communication',
+      '/chat',
+      '/chats/forum',
+      '/announcements',
+      '/lms',
+      '/files',
+      '/profile/contracts',
+      '/assistance',
+      '/support',
+      '/courses',
+      '/admin',
+    ]) {
+      expect(roleAllowsRoute(internalLms, [], ['guest'], true, denied)).toBe(false)
+    }
+
+    for (const allowed of [
+      '/',
+      '/calendar',
+      '/communication',
+      '/chat',
+      '/chat/room-1',
+      '/notifications',
+      '/lms',
+      '/my-reviews',
+      '/profile',
+      '/settings',
+      '/search',
+    ]) {
+      expect(roleAllowsRoute(internalLms, [], ['participant'], true, allowed)).toBe(true)
+    }
+    for (const denied of [
+      '/files',
+      '/profile/contracts',
+      '/chats/forum',
+      '/announcements',
+      '/assistance',
+      '/support',
+      '/courses',
+      '/jobs',
+    ]) {
+      expect(roleAllowsRoute(internalLms, [], ['participant'], true, denied)).toBe(false)
+    }
+    expect(roleAllowsRoute(internalLms, [], ['participant'], false, '/files')).toBe(true)
+    expect(roleAllowsRoute(internalLms, ['users.manage'], ['guest'], true, '/admin')).toBe(true)
   })
 
   it('provides route titles for hub-only and finance routes', () => {
@@ -622,5 +678,41 @@ describe('Role-aware navigation and finance route resolution', () => {
       'lecturer',
     ]).flatMap((g) => g.items.map((i) => i.to))
     expect(grantedLecturer).toContain('/wiki')
+    expect(grantedLecturer).not.toContain('/admin')
+    expect(routeTitle('/wiki')).toBe('Wiki')
+    const hubsWithoutWiki = hubRoutes(internalLms, [], withWiki, false, ['lecturer']).map((h) => h.to)
+    expect(hubsWithoutWiki).not.toContain('/wiki')
+    const hubsWithWiki = hubRoutes(internalLms, ['wiki.manage'], withWiki, false, ['lecturer']).map(
+      (h) => h.to,
+    )
+    expect(hubsWithWiki).toContain('/wiki')
+    const guestWithWiki = navigation(internalLms, ['wiki.manage'], withWiki, '/wiki', false, [
+      'guest',
+    ]).flatMap((g) => g.items.map((i) => i.to))
+    expect(guestWithWiki).toEqual(['/'])
+  })
+
+  it('highlights Academy learning analytics across redirected variants and hides non-settled hub entries', () => {
+    const academyPages = new Set([
+      '/learning',
+      '/timetable',
+      '/analytics/learning',
+      '/settings',
+      '/assistance',
+    ])
+    for (const variant of [
+      '/analytics/learning',
+      '/finance/analytics/learning',
+      '/admin/finance/analytics/learning',
+      '/client/finance/analytics/learning',
+    ]) {
+      const items = navigation(academy, ['courses.manage'], academyPages, variant, true, ['admin']).flatMap(
+        (g) => g.items,
+      )
+      expect(items.filter((i) => i.active).map((i) => i.to)).toEqual(['/analytics/learning'])
+      expect(routeTitle(variant)).toBe('Lernfortschritt')
+    }
+    const loadingHubs = hubRoutes(internalLms, [], fullPortal, false, [], false).map((h) => h.to)
+    expect(loadingHubs).toEqual(['/profile', '/settings'])
   })
 })

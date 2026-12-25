@@ -1,6 +1,6 @@
 //! Bound statements for webhook administration. The caller owns the transaction.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::{
     PgConnection, Row,
     postgres::{PgQueryResult, PgRow},
@@ -34,7 +34,7 @@ pub(super) async fn grant(
                 uuid(company),
                 Expr::val(alias.to_owned()),
                 Expr::val(digest),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 timestamp(until),
                 Expr::Constant("academy-webhook".into()),
             ])

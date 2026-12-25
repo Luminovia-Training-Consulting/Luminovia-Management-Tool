@@ -1,6 +1,6 @@
 use super::{BTreeMap, GROUPS, Palette};
 use crate::invoice_repository::builder::{statement, text};
-use sea_query::{Expr, ExprTrait, Func, Order, Query, UnionType};
+use sea_query::{Expr, ExprTrait, Order, Query, UnionType};
 use sqlx::{
     Error, PgConnection,
     postgres::{PgQueryResult, PgRow},
@@ -59,7 +59,7 @@ pub(super) async fn colors(
             .columns(["user_id", fields[0], fields[1], fields[2], "version"]);
         statement(
             q.values_panic(
-                std::iter::once(Expr::from(Func::cust("auth.uid")))
+                std::iter::once(crate::invoice_repository::builder::auth_uid())
                     .chain(values.into_iter().map(Expr::val))
                     .chain([Expr::val(next)]),
             ),

@@ -4,7 +4,7 @@ use crate::invoice_repository::{
     period::write_time,
     scoped_activity_dao::enrolment_events,
 };
-use sea_query::{Expr, ExprTrait, Func, Query, WithQuery};
+use sea_query::{Expr, ExprTrait, Query, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 const VIEW: &str = "enrol_write_registration";
@@ -32,7 +32,7 @@ impl Registration<'_> {
                         uuid(run),
                         uuid(user),
                         Expr::val(status),
-                        Func::cust("auth.uid").into(),
+                        crate::invoice_repository::builder::auth_uid(),
                         Expr::val(content),
                         Expr::val(policy),
                     ])

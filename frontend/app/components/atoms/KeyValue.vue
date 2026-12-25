@@ -12,7 +12,7 @@ const props = defineProps<{
 
 <template>
   <div :class="cn('min-w-0 space-y-0.5', props.class)">
-    <dt class="text-xs font-medium text-muted-foreground wrap-anywhere">{{ label }}</dt>
+    <dt class="text-xs font-medium text-muted wrap-anywhere">{{ label }}</dt>
     <dd :class="cn('text-sm break-words', mono && 'font-mono text-xs tabular-nums')">
       <slot>{{ value ?? '—' }}</slot>
     </dd>

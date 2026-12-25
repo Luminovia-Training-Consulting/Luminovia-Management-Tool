@@ -393,7 +393,7 @@ const accountModeItems: Array<{ label: string; value: 'invite' | 'create' }> = [
               </UButton>
             </div>
           </label>
-          <p class="text-xs text-muted-foreground">
+          <p class="text-xs text-muted">
             Mind. 8 Zeichen mit Groß-/Kleinbuchstaben, Ziffer und Sonderzeichen. Der Link zur Passwortvergabe
             wird automatisch per E-Mail gesendet.
           </p>

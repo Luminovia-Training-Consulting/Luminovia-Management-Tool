@@ -8,7 +8,7 @@ pub(crate) mod branding;
 pub(crate) mod customer;
 pub use customer::academy_customer_settings_hooks;
 mod dao;
-mod exams;
+pub(crate) mod exams;
 use dao::{Gate, lock};
 pub(crate) mod personal;
 pub(crate) mod support;

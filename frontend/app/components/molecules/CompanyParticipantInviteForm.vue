@@ -14,9 +14,16 @@ function submit() {
 </script>
 
 <template>
-  <form class="grid gap-2 rounded-lg border border-hairline bg-surface-muted/30 p-3" @submit.prevent="submit">
-    <label class="grid gap-1 text-sm">
-      <span class="font-medium">Person per Luminovia-ID einladen</span>
+  <UForm
+    :state="{ code }"
+    :loading-auto="false"
+    class="grid gap-2 rounded-lg border border-hairline bg-surface-muted/30 p-3"
+    @submit="submit"
+  >
+    <UFormField
+      label="Person per Luminovia-ID einladen"
+      help="Die Person erhält eine Einladung und muss die Verknüpfung im eigenen Konto bestätigen."
+    >
       <UInput
         v-model="code"
         maxlength="32"
@@ -25,10 +32,7 @@ function submit() {
         :disabled="busy"
         class="w-full"
       />
-    </label>
-    <p class="text-xs text-muted-foreground">
-      Die Person erhält eine Einladung und muss die Verknüpfung im eigenen Konto bestätigen.
-    </p>
+    </UFormField>
     <UButton
       type="submit"
       color="primary"
@@ -40,5 +44,5 @@ function submit() {
     >
       Einladung senden
     </UButton>
-  </form>
+  </UForm>
 </template>

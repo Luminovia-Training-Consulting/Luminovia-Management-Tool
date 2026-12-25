@@ -1,6 +1,6 @@
 //! Recheck mail authority after acquiring role locks and stream retry history.
 use crate::invoice_repository::builder::{statement, text};
-use sea_query::{Expr, ExprTrait, Func, JoinType, Query};
+use sea_query::{Expr, ExprTrait, JoinType, Query};
 use sqlx::{Error, PgConnection, postgres::PgRow};
 pub(super) async fn edition(db: &mut PgConnection) -> Result<Option<String>, Error> {
     let (s, a) = statement(
@@ -23,7 +23,7 @@ pub(super) fn history(
             .expr(Expr::col(("h", "request_id")).cast_as("text"))
             .expr(Expr::col(("h", "failed_at")).cast_as("text"))
             .expr_as(
-                Expr::col(("h", "actor_id")).eq(Func::cust("auth.uid")),
+                Expr::col(("h", "actor_id")).eq(crate::invoice_repository::builder::auth_uid()),
                 "own",
             )
             .from_as(("private", "mail_retry_notice"), "n")

@@ -24,13 +24,13 @@ defineEmits<{
     >
   </div>
 
-  <p v-if="!writable" class="text-xs text-muted-foreground">Aufgaben sind derzeit schreibgeschützt.</p>
-  <p v-if="isPlanningOnly" class="text-xs text-muted-foreground">
+  <p v-if="!writable" class="text-xs text-muted">Aufgaben sind derzeit schreibgeschützt.</p>
+  <p v-if="isPlanningOnly" class="text-xs text-muted">
     Plane Kursaufgaben und Fristen. Das Lehrteam bearbeitet die Abgaben und Bewertungen.
   </p>
   <p v-if="notice" role="status" class="text-success">{{ notice }}</p>
   <p v-if="actionError" role="alert" class="text-danger">{{ actionError }}</p>
-  <p v-if="loading" role="status" class="text-muted-foreground">Aufgaben werden geladen …</p>
+  <p v-if="loading" role="status" class="text-muted">Aufgaben werden geladen …</p>
   <div v-if="loadError" role="alert" class="grid gap-2">
     <p class="text-danger">{{ loadError }}</p>
     <div class="flex flex-wrap gap-2">

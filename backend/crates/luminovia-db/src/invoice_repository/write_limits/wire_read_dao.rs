@@ -2,7 +2,7 @@
 //! original scoped view, ordering and eligibility predicate.
 use super::{Capacity, Rate, period};
 use crate::invoice_repository::builder::statement;
-use sea_query::{Expr, ExprTrait, Func, Order, Query};
+use sea_query::{Expr, ExprTrait, Order, Query};
 use sqlx::PgConnection;
 
 /// Read the timestamp at the rate boundary in descending order.
@@ -62,7 +62,9 @@ pub(super) async fn full(
             query
                 .column("id")
                 .from(("private", "work_edit_tasks"))
-                .and_where(Expr::col("creator_id").eq(Func::cust("auth.uid")));
+                .and_where(
+                    Expr::col("creator_id").eq(crate::invoice_repository::builder::auth_uid()),
+                );
             5000
         }
         Capacity::Thread(id) => {

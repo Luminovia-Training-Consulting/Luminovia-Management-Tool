@@ -158,7 +158,7 @@ function statusColor(value: string | null | undefined): 'success' | 'error' | 'w
         class="justify-self-start rounded-full"
         >Online-Kurs öffnen</UButton
       >
-      <p v-else class="text-muted-foreground">Kein verwendbarer Kurslink hinterlegt.</p>
+      <p v-else class="text-muted">Kein verwendbarer Kurslink hinterlegt.</p>
       <template
         v-if="!room.academy && room.link.can_edit && room.link.version !== undefined && mayShare(room)"
       >
@@ -175,7 +175,7 @@ function statusColor(value: string | null | undefined): 'success' | 'error' | 'w
           class="grid min-w-0 gap-3"
           @submit.prevent="$emit('change', { kind: 'meeting', url, company })"
         >
-          <p class="text-xs text-muted-foreground">
+          <p class="text-xs text-muted">
             Dieser Link gilt für den LMS-Kursraum. Die Firmenplattform ersetzt auch hinterlegte Zugänge
             einzelner Termine.
           </p>
@@ -228,8 +228,8 @@ function statusColor(value: string | null | undefined): 'success' | 'error' | 'w
       </h3>
       <div v-if="room.contact" class="space-y-0.5 wrap-anywhere">
         <p class="font-medium">{{ room.contact.name }}</p>
-        <p v-if="room.contact.email" class="text-muted-foreground">{{ room.contact.email }}</p>
-        <p v-if="room.contact.phone" class="text-muted-foreground">{{ room.contact.phone }}</p>
+        <p v-if="room.contact.email" class="text-muted">{{ room.contact.email }}</p>
+        <p v-if="room.contact.phone" class="text-muted">{{ room.contact.phone }}</p>
       </div>
       <template v-if="room.access.manager && room.settingsVersion !== undefined && room.contacts.length">
         <USelect
@@ -285,7 +285,7 @@ function statusColor(value: string | null | undefined): 'success' | 'error' | 'w
             }}</UBadge>
             <span>{{ row.label }}</span>
           </span>
-          <p v-if="row.client_visible && room.access.staff" class="text-xs text-muted-foreground">
+          <p v-if="row.client_visible && room.access.staff" class="text-xs text-muted">
             Für die Firma sichtbar
           </p>
         </li>

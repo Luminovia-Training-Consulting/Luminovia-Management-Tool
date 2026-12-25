@@ -331,6 +331,15 @@ struct Facts {
     anchors: super::revenue::Anchors,
     jobs: Vec<vacancies::Offer>,
 }
+const DEFAULT_TIME_ZONE: &str = "Europe/Berlin";
+
+fn resolve_time_zone(zone: Option<&str>) -> String {
+    zone.map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(DEFAULT_TIME_ZONE)
+        .to_owned()
+}
+
 impl InvoiceRepository {
     pub async fn analytics(
         &self,
@@ -351,7 +360,7 @@ impl InvoiceRepository {
         let limit = MAX_PAYMENTS as i64 + 1;
         let requested_org = request.0.as_ref().and_then(|period| period.org.as_deref());
         let actor = wire_read_dao::actor(&mut tx, requested_org).await?;
-        let Some((mut name, personal, jobs, finance, gross, organisation_zone)) = actor else {
+        let Some((raw_name, personal, jobs, finance, gross, organisation_zone)) = actor else {
             if request.0.is_some() {
                 return Err(ReadError::Denied);
             }
@@ -359,6 +368,7 @@ impl InvoiceRepository {
                 br#"{"personal":false,"staff":false,"time_zone":null,"organisations":[]}"#.to_vec(),
             );
         };
+        let mut name = resolve_time_zone(raw_name.as_deref());
         let Some(period) = request.0 else {
             let rows: Vec<(String, String, String, Option<String>)> =
                 bounded(wire_read_dao::organisations(&mut tx, limit).await?)?;
@@ -378,7 +388,8 @@ impl InvoiceRepository {
             Scope::Personal if !personal => return Err(ReadError::Denied),
             Scope::Staff if !jobs && !finance => return Err(ReadError::Denied),
             Scope::Company => {
-                name = organisation_zone.ok_or(ReadError::Denied)?;
+                let org_zone = organisation_zone.ok_or(ReadError::Denied)?;
+                name = resolve_time_zone(Some(&org_zone));
             }
             _ => {}
         }
@@ -516,5 +527,25 @@ impl InvoiceRepository {
         tokio::task::spawn_blocking(move || project::render(ctx, facts, calendar))
             .await
             .map_err(|_| ReadError::Unavailable)?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DEFAULT_TIME_ZONE, resolve_time_zone};
+
+    #[test]
+    fn resolve_time_zone_falls_back_for_missing_or_blank_values() {
+        assert_eq!(resolve_time_zone(None), DEFAULT_TIME_ZONE);
+        assert_eq!(resolve_time_zone(Some("")), DEFAULT_TIME_ZONE);
+        assert_eq!(resolve_time_zone(Some("   ")), DEFAULT_TIME_ZONE);
+        assert_eq!(
+            resolve_time_zone(Some("America/New_York")),
+            "America/New_York"
+        );
+        assert_eq!(
+            resolve_time_zone(Some("  America/New_York  ")),
+            "America/New_York"
+        );
     }
 }

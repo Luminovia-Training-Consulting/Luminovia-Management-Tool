@@ -1,6 +1,6 @@
 //! Allocation writes use the caller's transaction.
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, Keyword, Query};
+use sea_query::{Expr, ExprTrait, Keyword, Query};
 use sqlx::PgConnection;
 
 pub(super) async fn confirmed_event(db: &mut PgConnection, claim: &str) -> Result<(), sqlx::Error> {
@@ -10,7 +10,7 @@ pub(super) async fn confirmed_event(db: &mut PgConnection, claim: &str) -> Resul
             .columns(["claim_id", "actor_id", "event_type"])
             .values_panic([
                 uuid(claim),
-                Func::cust("auth.uid").into(),
+                crate::invoice_repository::builder::auth_uid(),
                 Expr::Constant("confirmed".into()),
             ]),
     );

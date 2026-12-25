@@ -1,7 +1,11 @@
 import { useRoute, useRouter } from '#app'
 import { computed, onMounted, onScopeDispose, provide, ref, shallowRef, watch } from 'vue'
-import { z } from 'zod'
 import { formatChatBodyPreview } from '~/components/molecules/ChatMessageRow.vue'
+import {
+  useChatArchives,
+  type ChatArchiveFeedback,
+  type ChatArchiveSummary,
+} from '~/composables/chat/useChatArchives'
 import { useChatFilters } from '~/composables/chat/useChatFilters'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -32,26 +36,7 @@ const CHAT_DIRECTORY_CACHE_PREFIX = 'chat:directory'
 const CHAT_DIRECTORY_TTL_MS = 30_000
 type CachedChatDirectory = { rooms: ChatRoom[]; pinsAvailable: boolean }
 
-const chatArchiveSummarySchema = z.object({
-  id: z.uuid(),
-  source: z.string(),
-  source_exported_at: z.iso.datetime({ offset: true }),
-  imported_at: z.iso.datetime({ offset: true }),
-  message_count: z.number().int().nonnegative(),
-})
-export type ChatArchiveSummary = z.infer<typeof chatArchiveSummarySchema>
-export type ChatArchiveFeedback = { tone: 'success' | 'destructive'; text: string }
-
-const chatArchiveListSchema = z.object({ items: z.array(chatArchiveSummarySchema) })
-const chatArchiveExportSchema = z.object({
-  format: z.literal('luminovia.chat.archive'),
-  version: z.literal(1),
-  exported_at: z.string(),
-  room: z.object({ id: z.uuid(), kind: z.string(), title: z.string() }),
-  messages: z.array(z.unknown()),
-  proof: z.string().min(1),
-})
-const chatArchiveDeleteSchema = z.object({ deleted: z.boolean() })
+export type { ChatArchiveFeedback, ChatArchiveSummary }
 
 /** Manages chat directory, room actions, in-thread search, archives, and room deletion. */
 export function useChatWorkspace() {
@@ -110,17 +95,31 @@ export function useChatWorkspace() {
   const notice = ref('')
   const directoryToolOpen = ref(false)
   const contactsOpen = ref(false)
-  const archiveDialogOpen = ref(false)
-  const archiveItems = shallowRef<ChatArchiveSummary[]>([])
-  const archiveLoading = ref(false)
-  const archiveError = ref<ChatError>()
-  const archiveBusy = ref('')
-  const archiveFeedback = ref<ChatArchiveFeedback>()
-  const confirmDeleteArchiveId = ref('')
   const canDeleteRooms = ref(false)
   const deleteRoomTarget = shallowRef<ChatRoom>()
   let deleteAccessCheckedFor = ''
   let deleteAbort = new AbortController()
+  const {
+    archiveDialogOpen,
+    archiveItems,
+    archiveLoading,
+    archiveError,
+    archiveBusy,
+    archiveFeedback,
+    confirmDeleteArchiveId,
+    resetArchiveState,
+    loadChatArchives,
+    openArchiveDialog,
+    onArchiveDialogToggle,
+    exportChatArchive,
+    deleteChatArchive,
+  } = useChatArchives({
+    client,
+    session,
+    selected,
+    actor,
+    getDeleteSignal: () => deleteAbort.signal,
+  })
   const deleteCtx = computed<DeletionContext | undefined>(() =>
     client && session.value ? { client, session: session.value, signal: deleteAbort.signal } : undefined,
   )
@@ -169,144 +168,8 @@ export function useChatWorkspace() {
   let directory: AbortController | undefined
   let searchController: AbortController | undefined
   let autoReadController: AbortController | undefined
-  let archiveController: AbortController | undefined
   let lastAutoRead = ''
   let checkedAt = 0
-
-  function archiveFilename(room: ChatRoom): string {
-    const safe = room.title
-      .toLowerCase()
-      .replace(/[^a-z0-9äöüß-]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 60)
-    return `chat-archiv-${safe || room.id.slice(0, 8)}-${new Date().toISOString().slice(0, 10)}.json`
-  }
-
-  function resetArchiveState() {
-    archiveController?.abort()
-    archiveController = undefined
-    archiveDialogOpen.value = false
-    archiveItems.value = []
-    archiveLoading.value = false
-    archiveError.value = undefined
-    archiveBusy.value = ''
-    archiveFeedback.value = undefined
-    confirmDeleteArchiveId.value = ''
-  }
-
-  async function loadChatArchives() {
-    const owner = session.value
-    const room = selected.value
-    if (!client || !owner || !room) return
-    archiveController?.abort()
-    const controller = new AbortController()
-    archiveController = controller
-    archiveLoading.value = true
-    archiveError.value = undefined
-    confirmDeleteArchiveId.value = ''
-    try {
-      const raw = await sessionRequest(
-        client,
-        owner,
-        'list_chat_archives',
-        { p_room_id: room.id },
-        controller.signal,
-      )
-      if (controller.signal.aborted || selected.value?.id !== room.id) return
-      archiveItems.value = chatArchiveListSchema.parse(raw).items
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        archiveItems.value = []
-        archiveError.value = chatError(error)
-      }
-    } finally {
-      if (!controller.signal.aborted) archiveLoading.value = false
-    }
-  }
-
-  function openArchiveDialog() {
-    if (!selected.value || !actor.value) return
-    archiveFeedback.value = undefined
-    archiveDialogOpen.value = true
-    void loadChatArchives()
-  }
-
-  function onArchiveDialogToggle(open: boolean) {
-    if (!open && !archiveBusy.value) resetArchiveState()
-  }
-
-  async function exportChatArchive() {
-    const owner = session.value
-    const room = selected.value
-    if (!client || !owner || !room || archiveBusy.value) return
-    archiveBusy.value = 'export'
-    archiveFeedback.value = undefined
-    const signal = deleteAbort.signal
-    try {
-      const raw = await sessionRequest(client, owner, 'export_chat_archive', { p_room_id: room.id }, signal)
-      if (signal.aborted || selected.value?.id !== room.id) return
-      chatArchiveExportSchema.parse(raw)
-      saveBlob(new Blob([JSON.stringify(raw, null, 2)], { type: 'application/json' }), archiveFilename(room))
-      archiveFeedback.value = {
-        tone: 'success',
-        text: 'Signiertes Chat-Archiv wurde als JSON heruntergeladen.',
-      }
-    } catch (error) {
-      if (signal.aborted) return
-      const status =
-        typeof error === 'object' && error !== null && 'status' in error ? Number(error.status) : undefined
-      archiveFeedback.value = {
-        tone: 'destructive',
-        text:
-          chatError(error) === 'denied'
-            ? 'Keine Berechtigung für das Archiv dieses Gesprächs.'
-            : status === 413
-              ? 'Das Archiv ist zu groß (max. 2.000 Nachrichten / 8 MiB).'
-              : 'Chat-Archiv konnte nicht erstellt werden.',
-      }
-    } finally {
-      if (!signal.aborted && selected.value?.id === room.id && archiveBusy.value === 'export')
-        archiveBusy.value = ''
-    }
-  }
-
-  async function deleteChatArchive(archiveId: string) {
-    const owner = session.value
-    const room = selected.value
-    if (!client || !owner || !room || archiveBusy.value) return
-    archiveBusy.value = archiveId
-    archiveFeedback.value = undefined
-    confirmDeleteArchiveId.value = ''
-    const signal = deleteAbort.signal
-    try {
-      const raw = await sessionRequest(
-        client,
-        owner,
-        'delete_chat_archive',
-        { p_room_id: room.id, p_archive_id: archiveId },
-        signal,
-      )
-      if (signal.aborted || selected.value?.id !== room.id) return
-      const { deleted } = chatArchiveDeleteSchema.parse(raw)
-      archiveItems.value = archiveItems.value.filter((item) => item.id !== archiveId)
-      archiveFeedback.value = {
-        tone: 'success',
-        text: deleted ? 'Archiv gelöscht.' : 'Archiv war bereits entfernt.',
-      }
-    } catch (error) {
-      if (signal.aborted || selected.value?.id !== room.id) return
-      archiveFeedback.value = {
-        tone: 'destructive',
-        text:
-          chatError(error) === 'denied'
-            ? 'Keine Berechtigung zum Löschen dieses Archivs.'
-            : 'Archiv konnte nicht gelöscht werden.',
-      }
-    } finally {
-      if (!signal.aborted && selected.value?.id === room.id && archiveBusy.value === archiveId)
-        archiveBusy.value = ''
-    }
-  }
 
   function onRoomDeleted() {
     const deletedId = deleteRoomTarget.value?.id
@@ -982,6 +845,7 @@ export function useChatWorkspace() {
     directory?.abort()
     searchController?.abort()
     autoReadController?.abort()
+    resetArchiveState()
     deleteAbort.abort()
   })
 

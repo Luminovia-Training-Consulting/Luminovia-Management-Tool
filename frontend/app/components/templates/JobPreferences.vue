@@ -56,7 +56,7 @@ function toggle(value: boolean) {
       <AsyncState v-if="!draft" :state="state" @retry="retry++" />
       <form v-else @submit.prevent="submit">
         <fieldset :disabled="busy" class="grid min-w-0 gap-4">
-          <p class="text-sm text-muted-foreground">Diese Angaben verbessern deine Auftragsvorschläge.</p>
+          <p class="text-sm text-muted">Diese Angaben verbessern deine Auftragsvorschläge.</p>
           <div class="flex flex-wrap gap-2">
             <UButton
               v-for="format in teachingFormats"

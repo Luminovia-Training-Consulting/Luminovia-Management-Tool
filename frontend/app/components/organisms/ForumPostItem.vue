@@ -66,11 +66,11 @@ function submit() {
     ]"
     :ui="{ body: 'space-y-4 p-5' }"
   >
-    <p v-if="post.deleted_at" class="text-sm text-muted-foreground">Beitrag gelöscht</p>
+    <p v-if="post.deleted_at" class="text-sm text-muted">Beitrag gelöscht</p>
     <template v-else>
       <header class="flex flex-wrap items-center gap-2 text-sm">
         <strong class="font-display">{{ post.author_name || 'Mitglied' }}</strong>
-        <span class="text-muted-foreground tabular-nums"
+        <span class="text-muted tabular-nums"
           >{{ formatDateTimeDe(post.created_at) }} {{ post.edited_at ? '· bearbeitet' : '' }}</span
         >
         <UBadge v-if="accepted" color="success" variant="soft">Lösung</UBadge>
@@ -87,7 +87,7 @@ function submit() {
               placeholder="## Überschrift oder > Zitat"
               :disabled="busy"
           /></label>
-          <p v-if="editError" role="alert" class="text-xs text-destructive">{{ editError }}</p>
+          <p v-if="editError" role="alert" class="text-xs text-error">{{ editError }}</p>
         </template>
         <label v-else-if="mode === 'report'" class="grid gap-1 text-sm font-medium"
           >Grund der Meldung<UTextarea

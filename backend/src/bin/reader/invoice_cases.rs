@@ -146,7 +146,7 @@ mod requests {
         #[test]
         fn case_requests_keep_caller_scope_and_outstanding_exception_gate() {
             let sql = case_requests().to_string(PostgresQueryBuilder);
-            assert!(sql.contains(r#""r"."requested_by" = auth.uid() AS "mine""#));
+            assert!(sql.contains(r#""r"."requested_by" = (SELECT auth.uid()) AS "mine""#));
             for marker in [
                 r#""a"."finance""#,
                 r#""a"."lecturer""#,
@@ -288,7 +288,7 @@ mod write {
         assert!(sql.contains("case_claims"));
         assert!(sql.contains("invoice.review_requested"));
         assert!(sql.contains("invoice.review_resolved"));
-        assert!(sql.contains(r#""r"."resolved_by" = auth.uid()"#));
+        assert!(sql.contains(r#""r"."resolved_by" = (SELECT auth.uid())"#));
         assert!(sql.contains(r#""c"."id" = "invoice_review_requests"."claim_id""#));
         assert!(sql.contains(r#""r"."id" = "audit_events"."resource_id""#));
     }

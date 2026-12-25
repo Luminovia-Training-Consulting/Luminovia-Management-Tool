@@ -83,7 +83,7 @@ function topic(id: string) {
           ><span class="truncate">{{ row.label_de }}</span></UButton
         >
       </div>
-      <p class="text-muted-foreground">Anschließend oben auf „Suchen“ klicken.</p>
+      <p class="text-muted">Anschließend oben auf „Suchen“ klicken.</p>
     </PortalDisclosure>
     <PortalDisclosure
       :open="open"

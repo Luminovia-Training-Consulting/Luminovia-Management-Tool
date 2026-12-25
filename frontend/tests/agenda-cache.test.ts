@@ -603,10 +603,32 @@ describe('AgendaResults partial-failure resilience', () => {
       },
       global: { stubs },
     })
-    expect(fullFailure.find('[role="alert"]').exists()).toBe(false)
-    expect(fullFailure.text()).toContain('Kurstermine konnten nicht geladen werden.')
+    expect(fullFailure.get('[role="alert"]').text()).toContain('Kurstermine konnten nicht geladen werden.')
     await fullFailure.get('button').trigger('click')
     expect(fullFailure.emitted('retry')).toHaveLength(1)
     fullFailure.unmount()
+
+    const upcoming = makeEvent('c-next', '2026-07-11T09:00:00Z', '2026-07-11T10:00:00Z', {
+      title: 'Folgetermin',
+      run: actorB,
+    })
+    const emptyDayWithNext = mount(AgendaResults, {
+      props: {
+        ...baseProps,
+        monthRows: new Map<string, Appointment[]>([['2026-07-11', [upcoming]]]),
+        items: [upcoming],
+        display: [],
+      },
+      global: { stubs },
+    })
+    expect(emptyDayWithNext.text()).toContain('Keine passenden Termine an diesem Tag.')
+    expect(emptyDayWithNext.text()).toContain('Nächster Termin in 3 Tagen.')
+    const jumpButton = emptyDayWithNext
+      .findAll('button')
+      .find((btn) => btn.text().includes('Zum nächsten Termin'))
+    expect(jumpButton).toBeDefined()
+    await jumpButton!.trigger('click')
+    expect(emptyDayWithNext.emitted('navigate')).toEqual([['2026-07-11']])
+    emptyDayWithNext.unmount()
   })
 })

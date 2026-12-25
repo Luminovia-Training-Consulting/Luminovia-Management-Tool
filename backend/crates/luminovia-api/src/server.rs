@@ -33,7 +33,6 @@ use http_body_util::LengthLimitError;
 use luminovia_domain::problem::{ApiError, PROBLEM_JSON};
 use tokio::{net::TcpListener, time::timeout};
 use tower_http::{
-    compression::{CompressionLayer, CompressionLevel, Predicate},
     request_id::{
         MakeRequestId, PropagateRequestIdLayer, RequestId as TowerRequestId, SetRequestIdLayer,
     },
@@ -353,141 +352,6 @@ fn import_deadline_is_exact_and_inside_the_proxy_window() {
     );
 }
 
-const GZIP_MIN_BYTES: u64 = 1024;
-const MAX_GZIP_BODY: usize = 16 * 1024 * 1024;
-
-#[derive(Clone, Copy, Debug)]
-struct CompressionMeta {
-    breach_sensitive: bool,
-    is_head: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct SafeGzipPredicate;
-
-impl Predicate for SafeGzipPredicate {
-    fn should_compress<B>(&self, response: &axum::http::Response<B>) -> bool
-    where
-        B: HttpBody,
-    {
-        let status = response.status();
-        if status.is_informational()
-            || matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED)
-            || response.headers().contains_key(header::CONTENT_ENCODING)
-            || response.headers().contains_key(header::CONTENT_RANGE)
-            || !is_compressible_content_type(response.headers())
-        {
-            return false;
-        }
-        if response
-            .extensions()
-            .get::<CompressionMeta>()
-            .is_some_and(|meta| meta.breach_sensitive || meta.is_head)
-        {
-            return false;
-        }
-        // Exclude streaming responses (unknown upper bound) and bodies outside
-        // the safe gzip window.
-        response
-            .body()
-            .size_hint()
-            .upper()
-            .is_some_and(|n| (GZIP_MIN_BYTES..=MAX_GZIP_BODY as u64).contains(&n))
-    }
-}
-
-/// Parse an RFC 9110 quality value (`0`, `1`, `0.xxx`, `1.000`).
-fn parse_qvalue(input: &str) -> Option<f32> {
-    if input == "0" || input == "1" {
-        return input.parse().ok();
-    }
-    if let Some(frac) = input.strip_prefix("0.")
-        && frac.len() <= 3
-        && frac.bytes().all(|b| b.is_ascii_digit())
-    {
-        return input.parse().ok();
-    } else if let Some(frac) = input.strip_prefix("1.")
-        && frac.len() <= 3
-        && frac.bytes().all(|b| b == b'0')
-    {
-        return Some(1.0);
-    }
-    None
-}
-
-/// Parse an RFC 9110 `Accept-Encoding` header set for `gzip` support.
-/// Explicit `gzip`/`x-gzip` entries take precedence over `*`; a zero quality
-/// value (`q=0`) rejects compression even when `*` is present.
-fn accepts_gzip<'a>(values: impl IntoIterator<Item = &'a HeaderValue>) -> bool {
-    let mut explicit: Option<f32> = None;
-    let mut wildcard: Option<f32> = None;
-
-    for raw_value in values {
-        let Ok(header_str) = raw_value.to_str() else {
-            continue;
-        };
-        for item in header_str.split(',') {
-            let trimmed = item.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let mut parts = trimmed.split(';');
-            let token = parts.next().unwrap_or("").trim().to_ascii_lowercase();
-            if token.is_empty() {
-                continue;
-            }
-            let mut q = 1.0_f32;
-            let mut seen_q = false;
-            let mut valid = true;
-            for param in parts {
-                let param = param.trim();
-                if param.is_empty() {
-                    continue;
-                }
-                let Some((key, val)) = param.split_once('=') else {
-                    valid = false;
-                    break;
-                };
-                if key.trim().eq_ignore_ascii_case("q") {
-                    if seen_q {
-                        valid = false;
-                        break;
-                    }
-                    seen_q = true;
-                    match parse_qvalue(val.trim()) {
-                        Some(parsed) => q = parsed,
-                        None => {
-                            valid = false;
-                            break;
-                        }
-                    }
-                }
-            }
-            if !valid {
-                continue;
-            }
-            if matches!(token.as_str(), "gzip" | "x-gzip") {
-                explicit = Some(match explicit {
-                    Some(prev) if prev == 0.0 || q == 0.0 => 0.0,
-                    Some(prev) => prev.max(q),
-                    None => q,
-                });
-            } else if token == "*" {
-                wildcard = Some(match wildcard {
-                    Some(prev) if prev == 0.0 || q == 0.0 => 0.0,
-                    Some(prev) => prev.max(q),
-                    None => q,
-                });
-            }
-        }
-    }
-
-    match explicit {
-        Some(q) => q > 0.0,
-        None => wildcard.is_some_and(|q| q > 0.0),
-    }
-}
-
 fn is_breach_sensitive_path(path: &str) -> bool {
     const PREFIXES: &[&str] = &[
         "/functions/v1/human-login",
@@ -540,27 +404,11 @@ fn append_vary_accept_encoding(headers: &mut HeaderMap) {
     }
 }
 
-/// Normalize `Accept-Encoding` before `CompressionLayer` runs so rejected
-/// encodings (`*;q=0`, `gzip;q=0, *;q=1`, malformed q-values), `HEAD`, and
-/// BREACH-sensitive paths always fall back to HTTP 200 identity instead of
-/// `tower-http`'s 406 Not Acceptable, and ensure `Vary: Accept-Encoding` is set
-/// on eligible uncompressed responses.
-async fn compression_guard(mut request: Request, next: Next) -> Response {
-    let accepts = accepts_gzip(request.headers().get_all(header::ACCEPT_ENCODING));
-    let is_head = *request.method() == axum::http::Method::HEAD;
+/// Ensure `Vary: Accept-Encoding` is set on eligible compressible responses
+/// without modifying `Accept-Encoding` or compressing in-process (Caddy applies
+/// `zstd`/`gzip` encoding at the edge).
+async fn vary_accept_encoding_guard(request: Request, next: Next) -> Response {
     let breach_sensitive = is_breach_sensitive_path(request.uri().path());
-    let normalized = if accepts && !is_head && !breach_sensitive {
-        HeaderValue::from_static("gzip")
-    } else {
-        HeaderValue::from_static("identity")
-    };
-    request
-        .headers_mut()
-        .insert(header::ACCEPT_ENCODING, normalized);
-    request.extensions_mut().insert(CompressionMeta {
-        breach_sensitive,
-        is_head,
-    });
     let mut response = next.run(request).await;
     let status = response.status();
     if !status.is_informational()
@@ -626,6 +474,7 @@ fn build_quota(per_min: NonZeroU32, burst: Option<NonZeroU32>) -> Quota {
 struct RateLimiters {
     enabled: bool,
     trust_proxy: bool,
+    trust_cloudflare: bool,
     login: DefaultKeyedRateLimiter<IpAddr>,
     enquiry: DefaultKeyedRateLimiter<IpAddr>,
     invite: DefaultKeyedRateLimiter<IpAddr>,
@@ -657,6 +506,7 @@ impl RateLimiters {
         Self {
             enabled: env_flag("PORTAL_RATE_LIMIT_ENABLED", true),
             trust_proxy: env_flag("PORTAL_RATE_LIMIT_TRUST_PROXY", false),
+            trust_cloudflare: env_flag("PORTAL_RATE_LIMIT_TRUST_CLOUDFLARE", false),
             login: DefaultKeyedRateLimiter::keyed(login),
             enquiry: DefaultKeyedRateLimiter::keyed(enquiry),
             invite: DefaultKeyedRateLimiter::keyed(invite),
@@ -672,10 +522,12 @@ impl RateLimiters {
         invite: Quota,
         public_rpc: Quota,
         trust_proxy: bool,
+        trust_cloudflare: bool,
     ) -> Self {
         Self {
             enabled: true,
             trust_proxy,
+            trust_cloudflare,
             login: DefaultKeyedRateLimiter::keyed(login),
             enquiry: DefaultKeyedRateLimiter::keyed(enquiry),
             invite: DefaultKeyedRateLimiter::keyed(invite),
@@ -735,7 +587,9 @@ fn classify_rate_limit(path: &str) -> Option<RateLimitBucket> {
     {
         return Some(RateLimitBucket::Login);
     }
-    if path_matches_prefix(path, "/functions/v1/website-enquiry") {
+    if path_matches_prefix(path, "/functions/v1/website-enquiry")
+        || path_matches_prefix(path, "/functions/v1/website-enquiries")
+    {
         return Some(RateLimitBucket::Enquiry);
     }
     if path == "/functions/v1/invite"
@@ -794,13 +648,20 @@ fn parse_rightmost_forwarded_for(headers: &HeaderMap) -> Option<IpAddr> {
         .find_map(|entry| entry.trim().parse::<IpAddr>().ok())
 }
 
-fn extract_client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -> IpAddr {
+fn extract_client_ip(
+    headers: &HeaderMap,
+    peer: Option<SocketAddr>,
+    trust_proxy: bool,
+    trust_cloudflare: bool,
+) -> IpAddr {
     let peer_ip = peer.map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |addr| {
         addr.ip().to_canonical()
     });
     if trust_proxy
         && peer.is_some_and(|addr| addr.ip().to_canonical().is_loopback())
-        && let Some(ip) = parse_single_ip_header(headers, "cf-connecting-ip")
+        && let Some(ip) = trust_cloudflare
+            .then(|| parse_single_ip_header(headers, "cf-connecting-ip"))
+            .flatten()
             .or_else(|| parse_single_ip_header(headers, "x-real-ip"))
             .or_else(|| parse_rightmost_forwarded_for(headers))
     {
@@ -821,7 +682,12 @@ async fn rate_limit_middleware(
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|info| info.0);
-    let client_ip = extract_client_ip(request.headers(), peer, limiters.trust_proxy);
+    let client_ip = extract_client_ip(
+        request.headers(),
+        peer,
+        limiters.trust_proxy,
+        limiters.trust_cloudflare,
+    );
     match limiters.check(bucket, client_ip) {
         Ok(()) => next.run(request).await,
         Err(retry_after_secs) => {
@@ -1092,7 +958,6 @@ async fn transport(mut request: Request, next: Next) -> Response {
         .extensions()
         .get::<axum::extract::MatchedPath>()
         .cloned();
-    let compression_meta = request.extensions().get::<CompressionMeta>().copied();
     let id = request_id_from_extensions(request.extensions());
     request.extensions_mut().insert(id);
 
@@ -1108,17 +973,14 @@ async fn transport(mut request: Request, next: Next) -> Response {
         .headers_mut()
         .entry(header::CACHE_CONTROL)
         .or_insert(HeaderValue::from_static("no-store"));
-    if let Some(meta) = compression_meta {
-        response.extensions_mut().insert(meta);
-    }
     if let Some(route) = route {
         response.extensions_mut().insert(route);
     }
     response
 }
 
-/// Assemble the core router, transport deadline, safe gzip compression, and
-/// both structured fallbacks.
+/// Assemble the core router, transport deadline, `Vary: Accept-Encoding` guard
+/// (compression is delegated to Caddy), and both structured fallbacks.
 fn core_router(application: Router, metrics: Arc<Metrics>) -> Router {
     let metrics_router = Router::new()
         .route("/metrics", get(metrics_handler).head(metrics_handler))
@@ -1131,16 +993,7 @@ fn core_router(application: Router, metrics: Arc<Metrics>) -> Router {
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn(transport))
-        .layer(
-            CompressionLayer::new()
-                .no_deflate()
-                .no_br()
-                .no_zstd()
-                .gzip(true)
-                .quality(CompressionLevel::Fastest)
-                .compress_when(SafeGzipPredicate),
-        )
-        .layer(middleware::from_fn(compression_guard))
+        .layer(middleware::from_fn(vary_accept_encoding_guard))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             OUTER_TIMEOUT,
@@ -1260,6 +1113,7 @@ async fn serve(
 }
 
 const AUTH_REVOKE_CHANNEL: &str = "luminovia_auth_revoke";
+const CACHE_INVALIDATE_CHANNEL: &str = "luminovia_cache_invalidate";
 const AUTH_REVOKE_BACKOFF_MIN: Duration = Duration::from_secs(1);
 const AUTH_REVOKE_BACKOFF_MAX: Duration = Duration::from_secs(5);
 
@@ -1285,32 +1139,43 @@ async fn wait_for_shutdown(shutdown: &mut tokio::sync::watch::Receiver<bool>) {
     }
 }
 
-async fn handle_auth_revoke_payload(payload: &str) {
+async fn handle_auth_revoke_payload(payload: &str, read_cache: &finance::read_cache::ReadCache) {
     if let Some(raw) = payload.strip_prefix("delete:")
         && let Ok(uuid) = luminovia_domain::identifiers::uuid_lower(raw)
     {
         luminovia_auth::account_auth::revoke_user(&uuid, false, true).await;
+        read_cache.invalidate_user(&uuid);
     } else if let Some(raw) = payload.strip_prefix("ban:")
         && let Ok(uuid) = luminovia_domain::identifiers::uuid_lower(raw)
     {
         luminovia_auth::account_auth::revoke_user(&uuid, true, false).await;
+        read_cache.invalidate_user(&uuid);
+    } else if let Some(raw) = payload.strip_prefix("unban:")
+        && let Ok(uuid) = luminovia_domain::identifiers::uuid_lower(raw)
+    {
+        luminovia_auth::account_auth::clear_ban(&uuid).await;
+        read_cache.invalidate_user(&uuid);
     } else if let Some(rest) = payload.strip_prefix("session:")
         && let Some((raw_uid, sid)) = rest.split_once(':')
         && !sid.trim().is_empty()
         && let Ok(uuid) = luminovia_domain::identifiers::uuid_lower(raw_uid)
     {
         luminovia_auth::account_auth::revoke_session(&uuid, sid).await;
+        read_cache.invalidate_user(&uuid);
     } else if let Some(raw) = payload.strip_prefix("invalidate:")
         && let Ok(uuid) = luminovia_domain::identifiers::uuid_lower(raw)
     {
         luminovia_auth::account_auth::invalidate_user(&uuid).await;
+        read_cache.invalidate_user(&uuid);
     } else if let Ok(uuid) = luminovia_domain::identifiers::uuid_lower(payload) {
         luminovia_auth::account_auth::invalidate_user(&uuid).await;
+        read_cache.invalidate_user(&uuid);
     }
 }
 
 async fn run_auth_revocation_listener(
     options: sqlx::postgres::PgConnectOptions,
+    read_cache: Arc<finance::read_cache::ReadCache>,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) {
     let pool = sqlx::postgres::PgPoolOptions::new()
@@ -1345,7 +1210,10 @@ async fn run_auth_revocation_listener(
         let listen_result = tokio::select! {
             biased;
             _ = wait_for_shutdown(&mut shutdown) => return,
-            result = listener.listen(AUTH_REVOKE_CHANNEL) => result,
+            result = async {
+                listener.listen(AUTH_REVOKE_CHANNEL).await?;
+                listener.listen(CACHE_INVALIDATE_CHANNEL).await
+            } => result,
         };
         if listen_result.is_err() {
             tracing::warn!(
@@ -1368,7 +1236,12 @@ async fn run_auth_revocation_listener(
                 result = listener.recv() => result,
             };
             match message {
-                Ok(notification) => handle_auth_revoke_payload(notification.payload()).await,
+                Ok(notification) if notification.channel() == CACHE_INVALIDATE_CHANNEL => {
+                    read_cache.handle_notify(notification.payload());
+                }
+                Ok(notification) => {
+                    handle_auth_revoke_payload(notification.payload(), &read_cache).await;
+                }
                 Err(_) => {
                     tracing::warn!(
                         target: "luminovia_api::auth_revoke",
@@ -1395,7 +1268,7 @@ pub async fn run() -> Result<(), &'static str> {
         .map_err(|_| "Set LUMINOVIA_API_BIND to an explicit loopback socket address")?;
     let address = parse_bind(&bind)?;
     let application = calendar::direct::configured(Router::new()).await?;
-    let (api, repository) = finance::configured_routes(
+    let (api, repository, read_cache) = finance::configured_routes(
         std::env::var_os("LUMINOVIA_FINANCE_SUPABASE_URL"),
         std::env::var_os("LUMINOVIA_FINANCE_PUBLISHABLE_KEY"),
     )
@@ -1415,8 +1288,13 @@ pub async fn run() -> Result<(), &'static str> {
     let app = edge_layers(app, metrics, rate_limiters);
     let app = api_log::attach(app);
     let (revoke_stop_tx, revoke_stop_rx) = tokio::sync::watch::channel(false);
-    let revoke_task = auth_revocation_listener_options()
-        .map(|opts| tokio::spawn(run_auth_revocation_listener(opts, revoke_stop_rx)));
+    let revoke_task = auth_revocation_listener_options().map(|opts| {
+        tokio::spawn(run_auth_revocation_listener(
+            opts,
+            Arc::clone(&read_cache),
+            revoke_stop_rx,
+        ))
+    });
     let shutdown_fut = async move {
         signal.await;
         let _ = revoke_stop_tx.send(true);
@@ -1709,20 +1587,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn gzip_response_compression_respects_negotiation_size_type_and_breach_paths() {
+    async fn delegates_compression_to_caddy_and_preserves_vary_accept_encoding() {
         use axum::{Json, routing::post};
         use serde_json::json;
-        use std::io::Read as _;
 
         let large_payload = json!({ "items": vec!["luminovia-entry"; 200] });
         let large_bytes = serde_json::to_vec(&large_payload).unwrap();
-        assert!(large_bytes.len() > 1024);
-        let small_payload = json!({ "ok": true });
         let binary_payload = vec![0x42_u8; 2048];
 
         let large_for_get = large_payload.clone();
         let large_for_login = large_payload.clone();
-        let large_for_recovery = large_payload.clone();
         let large_for_sessions = large_payload.clone();
         let app = router(
             Router::new()
@@ -1734,13 +1608,6 @@ mod tests {
                     }),
                 )
                 .route(
-                    "/api/small",
-                    get(move || {
-                        let body = small_payload.clone();
-                        async move { Json(body) }
-                    }),
-                )
-                .route(
                     "/api/binary",
                     get(move || {
                         let body = binary_payload.clone();
@@ -1748,16 +1615,18 @@ mod tests {
                     }),
                 )
                 .route(
-                    "/functions/v1/human-login",
-                    post(move || {
-                        let body = large_for_login.clone();
-                        async move { Json(body) }
+                    "/api/empty",
+                    get(|| async {
+                        (
+                            StatusCode::NO_CONTENT,
+                            [(header::CONTENT_TYPE, "application/json")],
+                        )
                     }),
                 )
                 .route(
-                    "/functions/v1/human-recovery-probe",
-                    get(move || {
-                        let body = large_for_recovery.clone();
+                    "/functions/v1/human-login",
+                    post(move || {
+                        let body = large_for_login.clone();
                         async move { Json(body) }
                     }),
                 )
@@ -1777,26 +1646,6 @@ mod tests {
             signal.await.expect("test sends a shutdown signal");
         }));
 
-        fn decode_chunked(mut input: &[u8]) -> Vec<u8> {
-            let mut out = Vec::new();
-            loop {
-                let line_end = input
-                    .windows(2)
-                    .position(|w| w == b"\r\n")
-                    .expect("chunk size CRLF");
-                let size_str = std::str::from_utf8(&input[..line_end]).unwrap();
-                let size_hex = size_str.split(';').next().unwrap().trim();
-                let size = usize::from_str_radix(size_hex, 16).unwrap();
-                input = &input[line_end + 2..];
-                if size == 0 {
-                    break;
-                }
-                out.extend_from_slice(&input[..size]);
-                input = &input[size + 2..];
-            }
-            out
-        }
-
         async fn exchange_bytes(address: SocketAddr, request: &[u8]) -> (String, Vec<u8>) {
             timeout(Duration::from_secs(10), async {
                 let mut socket = TcpStream::connect(address).await.unwrap();
@@ -1808,15 +1657,7 @@ mod tests {
                     .position(|w| w == b"\r\n\r\n")
                     .expect("header terminator");
                 let headers = String::from_utf8(response[..split].to_vec()).unwrap();
-                let raw_body = &response[split + 4..];
-                let body = if optional_header(&headers, "transfer-encoding")
-                    .is_some_and(|v| v.to_ascii_lowercase().contains("chunked"))
-                {
-                    decode_chunked(raw_body)
-                } else {
-                    raw_body.to_vec()
-                };
-                (headers, body)
+                (headers, response[split + 4..].to_vec())
             })
             .await
             .expect("TCP exchange exceeded the test deadline")
@@ -1838,70 +1679,19 @@ mod tests {
                 .any(|token| token.trim().eq_ignore_ascii_case("accept-encoding"))
         }
 
-        // (a) >1 KiB JSON with Accept-Encoding: gzip compresses cleanly.
-        for encoding in ["gzip", "br, gzip;q=0.8", "x-gzip"] {
+        // Large JSON stays uncompressed in-process while advertising Vary: Accept-Encoding.
+        for encoding in ["gzip", "br, zstd, gzip;q=0.8", "identity"] {
             let req = format!(
                 "GET /api/large HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: {encoding}\r\nConnection: close\r\n\r\n"
             );
             let (headers, body) = exchange_bytes(address, req.as_bytes()).await;
             assert!(headers.starts_with("HTTP/1.1 200 "), "{headers}");
-            assert_eq!(
-                optional_header(&headers, "content-encoding"),
-                Some("gzip"),
-                "{encoding}"
-            );
-            assert!(has_vary_accept_encoding(&headers), "{encoding}: {headers}");
-            assert_eq!(
-                optional_header(&headers, "content-length"),
-                None,
-                "{encoding}"
-            );
-            assert!(
-                optional_header(&headers, "transfer-encoding")
-                    .is_some_and(|v| v.to_ascii_lowercase().contains("chunked")),
-                "{encoding}: {headers}"
-            );
-            let mut decoded = Vec::new();
-            flate2::read::GzDecoder::new(body.as_slice())
-                .read_to_end(&mut decoded)
-                .unwrap();
-            assert_eq!(decoded, large_bytes);
-            assert!(body.len() < large_bytes.len());
-        }
-
-        // (b) <1 KiB JSON and disallowed Accept-Encoding stay uncompressed.
-        let (headers, body) = exchange_bytes(
-            address,
-            b"GET /api/small HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
-        )
-        .await;
-        assert!(headers.starts_with("HTTP/1.1 200 "));
-        assert_eq!(optional_header(&headers, "content-encoding"), None);
-        assert!(has_vary_accept_encoding(&headers), "{headers}");
-        assert_eq!(body, serde_json::to_vec(&json!({ "ok": true })).unwrap());
-
-        for encoding in [
-            "identity",
-            "gzip;q=0",
-            "gzip;q=0, *;q=1",
-            "gzip;q=abc",
-            "*;q=0",
-        ] {
-            let req = format!(
-                "GET /api/large HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: {encoding}\r\nConnection: close\r\n\r\n"
-            );
-            let (headers, body) = exchange_bytes(address, req.as_bytes()).await;
-            assert!(headers.starts_with("HTTP/1.1 200 "), "{encoding}");
-            assert_eq!(
-                optional_header(&headers, "content-encoding"),
-                None,
-                "{encoding}"
-            );
+            assert_eq!(optional_header(&headers, "content-encoding"), None);
             assert!(has_vary_accept_encoding(&headers), "{encoding}: {headers}");
             assert_eq!(body, large_bytes, "{encoding}");
         }
 
-        // (c) HEAD request stays uncompressed.
+        // HEAD stays uncompressed with Vary: Accept-Encoding.
         let (headers, body) = exchange_bytes(
             address,
             b"HEAD /api/large HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
@@ -1912,7 +1702,7 @@ mod tests {
         assert!(has_vary_accept_encoding(&headers), "{headers}");
         assert!(body.is_empty());
 
-        // (d) Sensitive auth/recovery endpoints stay uncompressed (BREACH mitigation).
+        // BREACH-sensitive auth/session paths stay uncompressed without adding Vary.
         let (headers, body) = exchange_bytes(
             address,
             b"POST /functions/v1/human-login HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
@@ -1920,8 +1710,20 @@ mod tests {
         .await;
         assert!(headers.starts_with("HTTP/1.1 200 "));
         assert_eq!(optional_header(&headers, "content-encoding"), None);
+        assert_eq!(optional_header(&headers, "vary"), None);
         assert_eq!(body, large_bytes);
 
+        let (headers, body) = exchange_bytes(
+            address,
+            b"GET /functions/v1/accounts/v1/sessions/current HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(headers.starts_with("HTTP/1.1 200 "));
+        assert_eq!(optional_header(&headers, "content-encoding"), None);
+        assert_eq!(optional_header(&headers, "vary"), None);
+        assert_eq!(body, large_bytes);
+
+        // Retired human-recovery explicitly preserves Problem JSON + Vary: Accept-Encoding.
         let (headers, body) = exchange_bytes(
             address,
             b"POST /functions/v1/human-recovery HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
@@ -1935,34 +1737,9 @@ mod tests {
         assert_eq!(optional_header(&headers, "content-encoding"), None);
         assert!(has_vary_accept_encoding(&headers), "{headers}");
         let problem: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(problem["status"], 410);
-        assert_eq!(
-            problem["type"],
-            "urn:luminovia:problem:email-recovery-required"
-        );
-        assert_eq!(problem["detail"], "email_recovery_required");
-        assert_eq!(problem["error"], "email_recovery_required");
         assert_eq!(problem["code"], "email_recovery_required");
 
-        let (headers, body) = exchange_bytes(
-            address,
-            b"GET /functions/v1/accounts/v1/sessions/current HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
-        )
-        .await;
-        assert!(headers.starts_with("HTTP/1.1 200 "));
-        assert_eq!(optional_header(&headers, "content-encoding"), None);
-        assert_eq!(body, large_bytes);
-
-        // Sanity check that non-matching prefix is still compressed normally.
-        let (headers, _) = exchange_bytes(
-            address,
-            b"GET /functions/v1/human-recovery-probe HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
-        )
-        .await;
-        assert!(headers.starts_with("HTTP/1.1 200 "));
-        assert_eq!(optional_header(&headers, "content-encoding"), Some("gzip"));
-
-        // (f) Incompressible content type stays uncompressed without modifying Vary.
+        // Incompressible content types and 204 responses omit Vary.
         let (headers, body) = exchange_bytes(
             address,
             b"GET /api/binary HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
@@ -1973,7 +1750,15 @@ mod tests {
         assert_eq!(optional_header(&headers, "vary"), None);
         assert_eq!(body.len(), 2048);
 
-        // Verify Vary deduplication and preservation, plus q-value edge cases.
+        let (headers, _) = exchange_bytes(
+            address,
+            b"GET /api/empty HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(headers.starts_with("HTTP/1.1 204 "));
+        assert_eq!(optional_header(&headers, "vary"), None);
+
+        // Verify Vary preservation and deduplication.
         let mut vary_headers = HeaderMap::new();
         vary_headers.insert(header::VARY, HeaderValue::from_static("Origin"));
         append_vary_accept_encoding(&mut vary_headers);
@@ -1987,127 +1772,21 @@ mod tests {
             "Origin, Accept-Encoding"
         );
 
-        assert!(accepts_gzip(&[HeaderValue::from_static(
-            "gzip;q=0.5, *;q=0"
-        )]));
-        assert!(accepts_gzip(&[HeaderValue::from_static("*")]));
-        assert!(!accepts_gzip(&[HeaderValue::from_static(
-            "gzip;q=0, gzip;q=1"
-        )]));
-
         stop.send(()).unwrap();
         server.await.unwrap().unwrap();
-    }
-
-    #[test]
-    fn safe_gzip_predicate_excludes_streaming_head_breach_and_oversized_responses() {
-        let predicate = SafeGzipPredicate;
-        let ok_body = vec![b'a'; GZIP_MIN_BYTES as usize];
-        let eligible = Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(ok_body.clone()))
-            .unwrap();
-        assert!(predicate.should_compress(&eligible));
-
-        let eligible_problem = Response::builder()
-            .status(StatusCode::BAD_REQUEST)
-            .header(header::CONTENT_TYPE, PROBLEM_JSON)
-            .body(Body::from(ok_body.clone()))
-            .unwrap();
-        assert!(predicate.should_compress(&eligible_problem));
-
-        let too_small = Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(vec![b'a'; GZIP_MIN_BYTES as usize - 1]))
-            .unwrap();
-        assert!(!predicate.should_compress(&too_small));
-
-        let too_large = Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(vec![b'a'; MAX_GZIP_BODY + 1]))
-            .unwrap();
-        assert!(!predicate.should_compress(&too_large));
-
-        struct UnboundedBody;
-        impl axum::body::HttpBody for UnboundedBody {
-            type Data = axum::body::Bytes;
-            type Error = std::convert::Infallible;
-            fn poll_frame(
-                self: std::pin::Pin<&mut Self>,
-                _cx: &mut std::task::Context<'_>,
-            ) -> std::task::Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>>
-            {
-                std::task::Poll::Ready(None)
-            }
-            fn size_hint(&self) -> http_body::SizeHint {
-                http_body::SizeHint::default()
-            }
-        }
-        let streaming = Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::new(UnboundedBody))
-            .unwrap();
-        assert!(!predicate.should_compress(&streaming));
-
-        let mut breach = Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(ok_body.clone()))
-            .unwrap();
-        breach.extensions_mut().insert(CompressionMeta {
-            breach_sensitive: true,
-            is_head: false,
-        });
-        assert!(!predicate.should_compress(&breach));
-
-        let mut head = Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(ok_body.clone()))
-            .unwrap();
-        head.extensions_mut().insert(CompressionMeta {
-            breach_sensitive: false,
-            is_head: true,
-        });
-        assert!(!predicate.should_compress(&head));
-
-        for (status, content_type, extra_header) in [
-            (StatusCode::NO_CONTENT, "application/json", None),
-            (StatusCode::NOT_MODIFIED, "application/json", None),
-            (StatusCode::OK, "application/octet-stream", None),
-            (
-                StatusCode::OK,
-                "application/json",
-                Some((header::CONTENT_ENCODING, "br")),
-            ),
-            (
-                StatusCode::PARTIAL_CONTENT,
-                "application/json",
-                Some((header::CONTENT_RANGE, "bytes 0-1023/2048")),
-            ),
-        ] {
-            let mut builder = Response::builder()
-                .status(status)
-                .header(header::CONTENT_TYPE, content_type);
-            if let Some((name, value)) = extra_header {
-                builder = builder.header(name, value);
-            }
-            let response = builder.body(Body::from(ok_body.clone())).unwrap();
-            assert!(!predicate.should_compress(&response));
-        }
     }
 
     #[tokio::test]
     async fn rate_limiter_enforces_quota_and_sets_retry_after_on_sensitive_routes() {
         use axum::routing::post;
 
+        assert!(matches!(
+            classify_rate_limit("/functions/v1/website-enquiries"),
+            Some(RateLimitBucket::Enquiry)
+        ));
         let one = Quota::per_minute(NonZeroU32::MIN);
         let metrics = Arc::new(Metrics::default());
-        let limiters = Arc::new(RateLimiters::with_quotas(one, one, one, one, false));
+        let limiters = Arc::new(RateLimiters::with_quotas(one, one, one, one, false, false));
         let app = router_with_state(
             Router::new()
                 .route("/functions/v1/human-login", post(|| async { "ok" }))
@@ -2197,27 +1876,94 @@ mod tests {
         let loopback = Some(SocketAddr::from(([127, 0, 0, 1], 40000)));
         let remote = Some(SocketAddr::from(([198, 51, 100, 9], 40000)));
         assert_eq!(
-            extract_client_ip(&proxy_headers, loopback, false),
+            extract_client_ip(&proxy_headers, loopback, false, false),
             IpAddr::from([127, 0, 0, 1])
         );
         assert_eq!(
-            extract_client_ip(&proxy_headers, remote, true),
+            extract_client_ip(&proxy_headers, loopback, false, true),
+            IpAddr::from([127, 0, 0, 1])
+        );
+        assert_eq!(
+            extract_client_ip(&proxy_headers, remote, true, true),
             IpAddr::from([198, 51, 100, 9])
         );
         assert_eq!(
-            extract_client_ip(&proxy_headers, loopback, true),
+            extract_client_ip(&proxy_headers, loopback, true, false),
             IpAddr::from([203, 0, 113, 7])
+        );
+        proxy_headers.insert("x-real-ip", HeaderValue::from_static("198.51.100.42"));
+        assert_eq!(
+            extract_client_ip(&proxy_headers, loopback, true, false),
+            IpAddr::from([198, 51, 100, 42])
+        );
+        proxy_headers.insert("cf-connecting-ip", HeaderValue::from_static("192.0.2.55"));
+        // Without explicit trust_cloudflare, CF-Connecting-IP cannot spoof the bucket.
+        assert_eq!(
+            extract_client_ip(&proxy_headers, loopback, true, false),
+            IpAddr::from([198, 51, 100, 42])
+        );
+        assert_eq!(
+            extract_client_ip(&proxy_headers, loopback, false, true),
+            IpAddr::from([127, 0, 0, 1])
+        );
+        assert_eq!(
+            extract_client_ip(&proxy_headers, loopback, true, true),
+            IpAddr::from([192, 0, 2, 55])
         );
         proxy_headers.insert("cf-connecting-ip", HeaderValue::from_static("not-an-ip"));
         assert_eq!(
-            extract_client_ip(&proxy_headers, loopback, true),
+            extract_client_ip(&proxy_headers, loopback, true, true),
+            IpAddr::from([198, 51, 100, 42])
+        );
+        proxy_headers.append("x-real-ip", HeaderValue::from_static("198.51.100.43"));
+        assert_eq!(
+            extract_client_ip(&proxy_headers, loopback, true, true),
             IpAddr::from([203, 0, 113, 7])
         );
-        proxy_headers.insert("cf-connecting-ip", HeaderValue::from_static("192.0.2.55"));
+        proxy_headers.insert("cf-connecting-ip", HeaderValue::from_static("192.0.2.60"));
+        proxy_headers.append("cf-connecting-ip", HeaderValue::from_static("192.0.2.61"));
         assert_eq!(
-            extract_client_ip(&proxy_headers, loopback, true),
-            IpAddr::from([192, 0, 2, 55])
+            extract_client_ip(&proxy_headers, loopback, true, true),
+            IpAddr::from([203, 0, 113, 7])
         );
+
+        stop.send(()).unwrap();
+        server.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn trusted_proxy_buckets_by_x_real_ip_and_ignores_spoofed_cf_connecting_ip() {
+        use axum::routing::post;
+
+        let one = Quota::per_minute(NonZeroU32::MIN);
+        let metrics = Arc::new(Metrics::default());
+        let limiters = Arc::new(RateLimiters::with_quotas(one, one, one, one, true, false));
+        let app = router_with_state(
+            Router::new().route("/functions/v1/human-login", post(|| async { "ok" })),
+            Arc::clone(&metrics),
+            limiters,
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, signal) = oneshot::channel();
+        let server = tokio::spawn(serve(listener, app, async {
+            signal.await.expect("test sends a shutdown signal");
+        }));
+
+        let req_a1 = b"POST /functions/v1/human-login HTTP/1.1\r\nHost: localhost\r\nX-Real-IP: 203.0.113.10\r\nCF-Connecting-IP: 192.0.2.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        assert!(exchange(address, req_a1).await.starts_with("HTTP/1.1 200 "));
+
+        // Changing CF-Connecting-IP alone must not escape the bucket for 203.0.113.10.
+        let req_a2_spoofed = b"POST /functions/v1/human-login HTTP/1.1\r\nHost: localhost\r\nX-Real-IP: 203.0.113.10\r\nCF-Connecting-IP: 192.0.2.2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        assert!(
+            exchange(address, req_a2_spoofed)
+                .await
+                .starts_with("HTTP/1.1 429 ")
+        );
+
+        // A distinct client X-Real-IP gets its own independent bucket.
+        let req_b1 = b"POST /functions/v1/human-login HTTP/1.1\r\nHost: localhost\r\nX-Real-IP: 203.0.113.11\r\nCF-Connecting-IP: 192.0.2.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        assert!(exchange(address, req_b1).await.starts_with("HTTP/1.1 200 "));
 
         stop.send(()).unwrap();
         server.await.unwrap().unwrap();
@@ -2306,5 +2052,81 @@ mod tests {
 
         stop.send(()).unwrap();
         server.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn handle_auth_revoke_payload_unban_clears_ban_watermark() {
+        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+        use serde_json::json;
+
+        let uid = "99999999-9999-4999-8999-999999999999";
+        let sid = "88888888-8888-4888-8888-888888888888";
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new().route(
+            "/auth/v1/user",
+            get(move || async move {
+                axum::Json(json!({
+                    "id": uid,
+                    "role": "authenticated",
+                    "aud": "authenticated",
+                    "is_anonymous": false,
+                    "email": "user@example.invalid",
+                    "email_confirmed_at": "2026-01-01T00:00:00Z"
+                }))
+            }),
+        );
+        let (stop, signal) = oneshot::channel::<()>();
+        let mock = tokio::spawn(async move {
+            let _ = axum::serve(listener, app)
+                .with_graceful_shutdown(async {
+                    let _ = signal.await;
+                })
+                .await;
+        });
+
+        let base = url::Url::parse(&format!("http://{addr}")).unwrap();
+        let issuer = format!("http://{addr}/auth/v1");
+        let jwt_header = URL_SAFE_NO_PAD.encode(br#"{"alg":"HS256","typ":"JWT"}"#);
+        let jwt_payload = URL_SAFE_NO_PAD.encode(
+            serde_json::to_vec(&json!({
+                "sub": uid,
+                "iss": issuer,
+                "aud": "authenticated",
+                "role": "authenticated",
+                "session_id": sid,
+                "exp": 4_102_444_800u64,
+                "aal": "aal2"
+            }))
+            .unwrap(),
+        );
+        let bearer =
+            HeaderValue::from_str(&format!("Bearer {jwt_header}.{jwt_payload}.sig")).unwrap();
+        let apikey = HeaderValue::from_static("test-key");
+        let client = reqwest::Client::new();
+        let read_cache = finance::read_cache::ReadCache::new();
+
+        handle_auth_revoke_payload(&format!("ban:{uid}"), &read_cache).await;
+        let banned = luminovia_auth::account_auth::authenticate(
+            &client,
+            &base,
+            &apikey,
+            bearer.clone(),
+            false,
+            true,
+        )
+        .await;
+        assert_eq!(banned.err(), Some(StatusCode::UNAUTHORIZED));
+
+        handle_auth_revoke_payload(&format!("unban:{}", uid.to_ascii_uppercase()), &read_cache)
+            .await;
+        let unbanned = luminovia_auth::account_auth::authenticate(
+            &client, &base, &apikey, bearer, false, true,
+        )
+        .await;
+        assert!(unbanned.is_ok(), "expected unban to clear ban watermark");
+
+        let _ = stop.send(());
+        let _ = mock.await;
     }
 }

@@ -60,7 +60,7 @@ function statusColor(status: CustomerSettlement['status']) {
     </div>
     <dl class="divide-y divide-hairline/60">
       <div v-for="(label, key) in totals" :key="key" class="flex flex-wrap justify-between gap-2 py-1.5">
-        <dt class="text-muted-foreground">{{ label }}</dt>
+        <dt class="text-muted">{{ label }}</dt>
         <dd class="font-medium tabular-nums">{{ money(data[key], data.currency) }}</dd>
       </div>
     </dl>
@@ -84,7 +84,7 @@ function statusColor(status: CustomerSettlement['status']) {
         <p class="font-medium tabular-nums">
           {{ note.reference }} · {{ invoiceDate(note.issued_on) }} · {{ money(note.amount, note.currency) }}
         </p>
-        <p class="text-muted-foreground">{{ note.reason }}</p>
+        <p class="text-muted">{{ note.reason }}</p>
         <ExportButton
           format="pdf"
           variant="link"

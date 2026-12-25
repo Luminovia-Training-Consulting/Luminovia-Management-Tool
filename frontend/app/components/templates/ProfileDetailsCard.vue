@@ -156,10 +156,10 @@ onScopeDispose(() => controller?.abort())
         <h2 class="text-lg font-semibold">Weitere Angaben</h2>
         <p
           v-if="showTeachingExperience && details.teaching_minutes !== null"
-          class="text-sm text-muted-foreground tabular-nums"
+          class="text-sm text-muted tabular-nums"
         >
           Unterrichtszeit:
-          <strong class="font-medium text-foreground">{{
+          <strong class="font-medium text-default">{{
             formatTeachingMinutes(details.teaching_minutes)
           }}</strong>
         </p>
@@ -199,7 +199,7 @@ onScopeDispose(() => controller?.abort())
         <p
           id="labels-count"
           class="text-right text-xs tabular-nums"
-          :class="parsedLabelsCount > 20 ? 'text-destructive' : 'text-muted-foreground'"
+          :class="parsedLabelsCount > 20 ? 'text-error' : 'text-muted'"
         >
           {{ parsedLabelsCount }} / 20
         </p>
@@ -216,7 +216,7 @@ onScopeDispose(() => controller?.abort())
             class="w-full"
           />
         </UFormField>
-        <p id="experience-count" class="text-right text-xs text-muted-foreground tabular-nums">
+        <p id="experience-count" class="text-right text-xs text-muted tabular-nums">
           {{ experience.length }} / 4000
         </p>
       </div>

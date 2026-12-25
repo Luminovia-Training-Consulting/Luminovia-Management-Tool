@@ -2,7 +2,7 @@
 //! the summary query. Other comments are fetched after a separate access check.
 use super::LIMIT;
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Order, Query, UnionType};
+use sea_query::{Expr, ExprTrait, Order, Query, UnionType};
 use sqlx::{PgConnection, Result, postgres::PgRow};
 pub(super) async fn people(
     db: &mut PgConnection,
@@ -173,7 +173,7 @@ pub(super) async fn rate(
                 ])
                 .values_panic([
                     uuid(t.run),
-                    Expr::from(Func::cust("auth.uid")),
+                    crate::invoice_repository::builder::auth_uid(),
                     Expr::val(t.role.to_owned()),
                     Expr::val(t.kind.to_owned()),
                     uuid(t.id),
