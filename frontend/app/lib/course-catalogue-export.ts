@@ -31,6 +31,7 @@ import { fold } from './utils'
 import type { CourseJsonExportInput } from '../../shared/generated/rust'
 import type { ExchangeContext } from './course-exchange'
 import type { NativeRpcArgs, NativeRpcName } from './scoped-rpc'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 
 export type { CourseJsonExportInput }
 
@@ -285,7 +286,7 @@ async function rpcCall(ctx: ExchangeContext, name: string, args: Record<string, 
   return withReadRetry(
     async () => {
       signal.throwIfAborted()
-      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)])
+      const requestSignal = abortSignalAny([signal, abortSignalTimeout(RPC_TIMEOUT_MS)])
       await assertCurrent(client, session)
       requestSignal.throwIfAborted()
       const { data, error } = await client

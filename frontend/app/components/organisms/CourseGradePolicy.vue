@@ -1,10 +1,21 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, toRaw, watch } from 'vue'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { courseGradePolicySchema, type GradeBook, type GradeChange } from '~/lib/course-gradebook'
 import { selectItem } from '~/lib/select-items'
 const props = defineProps<{ book: GradeBook }>()
 defineEmits<{ change: [action: GradeChange] }>()
+const rowKeys = new WeakMap<object, number>()
+let nextRowKey = 1
+function rowKey(item: object): number {
+  const raw = toRaw(item)
+  let key = rowKeys.get(raw)
+  if (key === undefined) {
+    key = nextRowKey++
+    rowKeys.set(raw, key)
+  }
+  return key
+}
 const defaultBands = () => [
   { minimum: '50', label: 'Bestanden' },
   { minimum: '0', label: 'Nicht bestanden' },
@@ -55,7 +66,7 @@ const policy = computed(
           @update:model-value="updateScheme"
       /></label>
       <template v-if="scheme === 'bands'">
-        <div v-for="(row, i) in bands" :key="i" class="grid min-w-0 gap-2 sm:grid-cols-2">
+        <div v-for="(row, i) in bands" :key="rowKey(row)" class="grid min-w-0 gap-2 sm:grid-cols-2">
           <label class="grid gap-1"
             >Ab Prozent<UInput
               :model-value="row.minimum"

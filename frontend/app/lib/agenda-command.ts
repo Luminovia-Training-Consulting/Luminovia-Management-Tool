@@ -1,6 +1,8 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
+import { validZone, zonedInstant } from '../../shared/courses/dates'
 import { dayKey, type Appointment } from './agenda'
+import { getDateTimeFormatter } from './format-cache'
 import { assertCurrent } from './portal-setup'
 
 export function meetingHref(raw: string) {
@@ -17,7 +19,34 @@ export function meetingHref(raw: string) {
   }
   return undefined
 }
-export function localMinute(date: Date) {
+export function localMinute(date: Date, timeZone?: string): string {
+  if (timeZone !== undefined) {
+    if (!Number.isFinite(date.getTime())) return ''
+    const zone = timeZone && validZone(timeZone) ? timeZone : 'UTC'
+    const parts = getDateTimeFormatter('en-US', {
+      timeZone: zone,
+      calendar: 'iso8601',
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).formatToParts(date)
+    let year = ''
+    let month = ''
+    let day = ''
+    let hour = ''
+    let minute = ''
+    for (const part of parts) {
+      if (part.type === 'year') year = part.value
+      else if (part.type === 'month') month = part.value
+      else if (part.type === 'day') day = part.value
+      else if (part.type === 'hour') hour = part.value === '24' ? '00' : part.value
+      else if (part.type === 'minute') minute = part.value
+    }
+    return `${year.padStart(4, '0')}-${month}-${day}T${hour}:${minute}`
+  }
   return (
     dayKey(date) +
     'T' +
@@ -26,25 +55,21 @@ export function localMinute(date: Date) {
     String(date.getMinutes()).padStart(2, '0')
   )
 }
-export function instant(input: string) {
-  const local = new Date(input)
-  if (!Number.isFinite(local.getTime()) || localMinute(local) !== input) throw new Error('invalid_time')
-  // During a clock rollback the browser silently chooses the first occurrence.
-  const tomorrow = new Date(local)
-  tomorrow.setDate(local.getDate() + 1)
-  const delta = tomorrow.getTimezoneOffset() - local.getTimezoneOffset()
-  if (delta > 0 && localMinute(new Date(local.getTime() + delta * 60_000)) === input)
-    throw new Error('invalid_time')
-  return local.toISOString()
+export function instant(input: string, timeZone?: string): string {
+  const zone = timeZone !== undefined ? timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone
+  const iso = zonedInstant(input, zone)
+  if (!iso) throw new Error('invalid_time')
+  return iso
 }
 
-export function appointmentDraft(day: Date, item?: Appointment) {
+export function appointmentDraft(day: Date, item?: Appointment, timeZone?: string) {
+  const zone = timeZone !== undefined ? (timeZone && validZone(timeZone) ? timeZone : 'UTC') : undefined
   return {
     title: item?.title ?? '',
     description: item?.description ?? '',
     meeting: item?.personal?.meeting ?? '',
-    start: item ? localMinute(new Date(item.start)) : dayKey(day) + 'T09:00',
-    end: item ? localMinute(new Date(item.end)) : dayKey(day) + 'T10:00',
+    start: item ? localMinute(new Date(item.start), zone) : dayKey(day) + 'T09:00',
+    end: item ? localMinute(new Date(item.end), zone) : dayKey(day) + 'T10:00',
   }
 }
 export type AppointmentDraft = ReturnType<typeof appointmentDraft>
@@ -54,6 +79,7 @@ export function appointmentOperation(
   draft: AppointmentDraft,
   item?: Appointment,
   remove = false,
+  timeZone?: string,
 ) {
   if (
     item &&
@@ -72,15 +98,18 @@ export function appointmentOperation(
   const meeting = draft.meeting.trim()
   if (!title || title.length > 200 || draft.description.length > 10000 || (meeting && !meetingHref(meeting)))
     throw new Error('invalid_fields')
+  if (timeZone !== undefined && !validZone(timeZone)) throw new Error('invalid_time')
+  const zone = timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  if (!validZone(zone)) throw new Error('invalid_time')
   const changed =
     !item ||
-    draft.start !== localMinute(new Date(item.start)) ||
-    draft.end !== localMinute(new Date(item.end))
+    draft.start !== localMinute(new Date(item.start), zone) ||
+    draft.end !== localMinute(new Date(item.end), zone)
   const schedule = changed
     ? {
-        starts_at: instant(draft.start),
-        ends_at: instant(draft.end),
-        time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        starts_at: instant(draft.start, zone),
+        ends_at: instant(draft.end, zone),
+        time_zone: zone,
       }
     : undefined
   if (schedule && Date.parse(schedule.starts_at) >= Date.parse(schedule.ends_at))

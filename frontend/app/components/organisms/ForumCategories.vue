@@ -39,6 +39,7 @@ watch(id, (key) => {
       <label>Bezeichnung auf Englisch<UInput v-model="value.label_en" required maxlength="120" /></label>
       <div class="flex flex-wrap gap-2">
         <UButton
+          type="button"
           color="neutral"
           variant="outline"
           :aria-pressed="value.archived"

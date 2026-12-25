@@ -8,6 +8,7 @@ import AssignmentGroupCard from '~/components/molecules/AssignmentGroupCard.vue'
 import AssignmentGroupForm from '~/components/molecules/AssignmentGroupForm.vue'
 import AssignmentExtensionForm from '~/components/molecules/AssignmentExtensionForm.vue'
 import AssignmentGroupRemoveDialog from '~/components/molecules/AssignmentGroupRemoveDialog.vue'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 type SaveTeamPayload = Extract<Change, { action: 'save_team' }>['payload']
 
@@ -24,6 +25,7 @@ const emit = defineEmits<{ change: [item: Change] }>()
 const editing = ref('')
 const confirmRemove = ref<CourseAssignmentTeam | null>(null)
 const error = ref('')
+const pendingSave = ref<{ teamId: string; previousVersion: number } | null>(null)
 
 const current = computed(() => props.task.teams.find((t) => t.id === editing.value))
 const personName = (userId: string) => props.roster.find((p) => p.user_id === userId)?.name ?? userId
@@ -34,12 +36,34 @@ watch(
     editing.value = ''
     confirmRemove.value = null
     error.value = ''
+    pendingSave.value = null
+  },
+)
+
+watch(
+  () => props.task.teams,
+  (teams) => {
+    const pending = pendingSave.value
+    if (!pending) return
+    const saved = teams.find((t) => t.id === pending.teamId)
+    if (saved && saved.version > pending.previousVersion) {
+      pendingSave.value = null
+      if (editing.value === pending.teamId) editing.value = ''
+      error.value = ''
+    }
   },
 )
 
 function edit(row?: CourseAssignmentTeam) {
-  editing.value = row?.id ?? crypto.randomUUID()
+  editing.value = row?.id ?? safeRandomUuid()
   error.value = ''
+  pendingSave.value = null
+}
+
+function cancelEdit() {
+  editing.value = ''
+  error.value = ''
+  pendingSave.value = null
 }
 
 function confirmRemoveGroup() {
@@ -47,13 +71,15 @@ function confirmRemoveGroup() {
   if (!row || row.locked || props.disabled) return
   confirmRemove.value = null
   if (editing.value === row.id) editing.value = ''
+  if (pendingSave.value?.teamId === row.id) pendingSave.value = null
   emit('change', { action: 'remove_team', id: row.id })
 }
 
 function handleSave(payload: SaveTeamPayload) {
-  emit('change', { action: 'save_team', payload })
-  editing.value = ''
+  const prior = props.task.teams.find((t) => t.id === payload.team_id)
+  pendingSave.value = { teamId: payload.team_id, previousVersion: prior?.version ?? -1 }
   error.value = ''
+  emit('change', { action: 'save_team', payload })
 }
 
 function handleExtend(user: string, date: string) {
@@ -96,7 +122,7 @@ function handleExtend(user: string, date: string) {
           :disabled="disabled"
           @save="handleSave"
           @remove="confirmRemove = $event"
-          @cancel="editing = ''"
+          @cancel="cancelEdit"
           @error="error = $event"
         />
       </template>

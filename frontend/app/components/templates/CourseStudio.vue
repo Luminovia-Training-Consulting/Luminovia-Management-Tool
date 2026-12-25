@@ -213,12 +213,7 @@ function submitQuiz(payload: QuizConfigPayload) {
           trigger-class="font-semibold"
           label="Lehrplan bearbeiten"
         >
-          <CourseStudioEditor
-            :key="`${room.id}:${value.draft_version}:${value.published_version}:${value.review?.state ?? ''}:${value.review?.publish_at ?? ''}`"
-            :room="room"
-            :data="value"
-            @change="change"
-          />
+          <CourseStudioEditor :key="room.id" :room="room" :data="value" @change="change" />
         </PortalDisclosure>
         <PortalDisclosure
           v-if="room.lms && room.writable && room.access.staff"

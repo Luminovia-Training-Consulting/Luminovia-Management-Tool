@@ -18,6 +18,7 @@ import {
   type ScheduleEdit,
 } from '~/lib/academy-courses'
 import type { CourseWorkspace } from '~/lib/course-workspace'
+import { safeRandomUuid } from '~/lib/random-uuid'
 const props = defineProps<{ room: CourseWorkspace; disabled: boolean }>()
 const emit = defineEmits<{ reload: [] }>()
 const mode = ref<'publication' | 'schedule' | 'assignment'>()
@@ -145,7 +146,7 @@ async function submit() {
       if (!current) return
       await save((ctx) => publish(ctx, props.room, current, Number(capacity.value)))
     } else {
-      const request = crypto.randomUUID()
+      const request = safeRandomUuid()
       await save((ctx) => assign(ctx, props.room, item.rows, target.value, reason.value, request))
     }
   }

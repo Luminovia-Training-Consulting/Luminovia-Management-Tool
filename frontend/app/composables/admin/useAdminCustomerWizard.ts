@@ -17,6 +17,8 @@ import {
 import { saveBlob } from '~/lib/document-download'
 import { assertCurrent } from '~/lib/portal-setup'
 import { selectItem } from '~/lib/select-items'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 export const CUSTOMER_DRAFT_MAX_CHARS = 65_536
 export const CUSTOMER_DRAFT_MAX_API_RPM = 0xffff_ffff
@@ -112,7 +114,7 @@ export function createCustomerDraftScaffold(companyName?: string): Record<string
   const short = label.split(/\s+/)[0]?.slice(0, 20) || 'Akademie'
   return {
     version: 1,
-    request_id: crypto.randomUUID().toLowerCase(),
+    request_id: safeRandomUuid().toLowerCase(),
     purpose: 'rehearsal',
     legal_customer_name: label,
     branding: {
@@ -449,7 +451,7 @@ export function useAdminCustomerWizard(getCtx: () => AdminContext) {
   }
 
   function regenerateRequestId() {
-    setField(['request_id'], crypto.randomUUID().toLowerCase(), 'string')
+    setField(['request_id'], safeRandomUuid().toLowerCase(), 'string')
   }
 
   function insertScaffold() {
@@ -481,7 +483,7 @@ export function useAdminCustomerWizard(getCtx: () => AdminContext) {
       const ctrl = new AbortController()
       cleanup(() => ctrl.abort())
       const parentCtx = getCtx()
-      const ctx = { ...parentCtx, signal: AbortSignal.any([ctrl.signal, parentCtx.signal]) }
+      const ctx = { ...parentCtx, signal: abortSignalAny([ctrl.signal, parentCtx.signal]) }
       const shouldReloadCompanies = !companies.value || (prev !== undefined && prev[1] !== nextRetry)
       failed.value = undefined
       current.value = proposal.value = undefined

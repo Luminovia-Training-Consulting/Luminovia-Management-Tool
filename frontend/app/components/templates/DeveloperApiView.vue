@@ -8,8 +8,12 @@ import ApiSpecHeader from '~/components/molecules/ApiSpecHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ApiCatalogueBrowser from '~/components/organisms/ApiCatalogueBrowser.vue'
 import ApiHubCards from '~/components/organisms/ApiHubCards.vue'
-import { portalCardClass } from '~/lib/tones'
+import { useAcademyAuthority } from '~/composables/useAcademyAuthority'
+import { useInstallation } from '~/composables/useInstallation'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
+import { hasAdminAccess } from '~/lib/navigation'
+import { portalCardClass } from '~/lib/tones'
 import {
   OpenApiLoadError,
   allowedExplorerRequest,
@@ -24,7 +28,43 @@ import {
 
 const props = defineProps<{ mode: 'hub' | 'docs' | 'swagger' }>()
 const runtimeConfig = useRuntimeConfig()
-const { session } = usePortalAuth()
+const { session, permissions } = usePortalAuth()
+const { capabilities, state: installationState, refresh: refreshInstallation } = useInstallation()
+const {
+  directory: academyDirectory,
+  status: academyAuthorityStatus,
+  reload: reloadAcademyAuthority,
+} = useAcademyAuthority()
+const {
+  roles,
+  loaded: rolesLoaded,
+  error: rolesError,
+  retry: retryRoles,
+} = useSessionRoles(() =>
+  Boolean(capabilities.value && !capabilities.value.academy && !hasAdminAccess(permissions.value)),
+)
+
+const accessState = computed<'loading' | 'allowed' | 'denied' | 'unavailable'>(() => {
+  if (installationState.value === 'loading') return 'loading'
+  if (installationState.value === 'unavailable') return 'unavailable'
+  if (installationState.value === 'denied' || !capabilities.value) return 'denied'
+  if (capabilities.value.academy) {
+    if (academyDirectory.value) return 'allowed'
+    if (academyAuthorityStatus.value === 'loading') return 'loading'
+    if (academyAuthorityStatus.value === 'unavailable') return 'unavailable'
+    return 'denied'
+  }
+  if (hasAdminAccess(permissions.value)) return 'allowed'
+  if (rolesError.value) return rolesError.value
+  if (!rolesLoaded.value) return 'loading'
+  return roles.value.some((role) => role === 'admin' || role === 'owner') ? 'allowed' : 'denied'
+})
+
+function retryAccess() {
+  if (installationState.value === 'unavailable') refreshInstallation()
+  else if (capabilities.value?.academy) reloadAcademyAuthority()
+  else retryRoles()
+}
 
 const doc = shallowRef<OpenApiDocument>()
 const loadedSource = ref('')
@@ -42,7 +82,9 @@ const catalogueBaseUrl = computed(() => {
   return resolveOpenApiBaseUrl(doc.value, String(runtimeConfig.public.supabaseUrl ?? ''), browserOrigin)
 })
 const signedIn = computed(() => Boolean(session.value?.access_token))
-const interactive = computed(() => props.mode === 'docs' && signedIn.value && authorized.value)
+const interactive = computed(
+  () => accessState.value === 'allowed' && props.mode === 'docs' && signedIn.value && authorized.value,
+)
 
 const headerCopy = computed(() => {
   if (props.mode === 'docs') {
@@ -73,6 +115,7 @@ function clearExecutions() {
 }
 
 async function loadDocument() {
+  if (accessState.value !== 'allowed') return
   loadController?.abort()
   clearExecutions()
   const controller = new AbortController()
@@ -107,7 +150,7 @@ async function loadDocument() {
 }
 
 function toggleAuthorization() {
-  if (!signedIn.value) {
+  if (accessState.value !== 'allowed' || !signedIn.value) {
     authorized.value = false
     return
   }
@@ -140,7 +183,7 @@ function resolveTargetConfig(): { backendUrl: string; allowedOrigins: string[]; 
 }
 
 async function onExecute(payload: { operation: ApiOperation; query: Record<string, string>; body: string }) {
-  if (props.mode !== 'docs') return
+  if (accessState.value !== 'allowed' || props.mode !== 'docs') return
   const id = payload.operation.id
   const token = session.value?.access_token
   const fail = (error: string) => {
@@ -181,10 +224,19 @@ async function onExecute(payload: { operation: ApiOperation; query: Record<strin
 }
 
 watch(
-  () => props.mode,
-  () => {
+  [() => props.mode, accessState],
+  ([, access]) => {
     authorized.value = false
-    void loadDocument()
+    if (access === 'allowed') {
+      void loadDocument()
+      return
+    }
+    loadController?.abort()
+    clearExecutions()
+    doc.value = undefined
+    loadedSource.value = ''
+    unavailable.value = false
+    loading.value = false
   },
   { immediate: true },
 )
@@ -202,7 +254,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="grid min-w-0 gap-5">
+  <AsyncState v-if="accessState !== 'allowed'" :state="accessState" @retry="retryAccess" />
+  <section v-else class="grid min-w-0 gap-5">
     <PageHeader :level="2" accent="lilac" :title="headerCopy.title" :description="headerCopy.description">
       <template #actions>
         <ApiPageActions :mode="mode" />

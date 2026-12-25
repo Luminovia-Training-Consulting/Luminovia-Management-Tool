@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
-import { defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const FinanceInvoiceEditor = defineAsyncComponent(
   () => import('~/components/organisms/FinanceInvoiceEditor.vue'),
@@ -9,6 +9,7 @@ const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
 import FinanceInvoiceReview from '~/components/organisms/FinanceInvoiceReview.vue'
+import { useDirtyGuard } from '~/composables/useDirtyGuard'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
@@ -32,6 +33,7 @@ import {
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
 import { downloadDocument } from '~/lib/document-download'
 import type { Earning } from '~/lib/finance-details'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const props = defineProps<{ mode: FinanceMode; invoiceId?: string; claim?: string }>()
 const emit = defineEmits<{ close: []; saved: [message: string] }>()
@@ -52,13 +54,31 @@ const uploading = ref(false)
 const canDeleteInvoice = ref(false)
 const deletingOpen = ref(false)
 const deletionCtx = shallowRef<DeletionContext>()
+const submitted = ref(false)
+const initialClaimId = ref('')
 const now = new Date()
+const initialIssued = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 const draft = ref<InvoiceDraft>({
   claims: [],
   number: '',
-  issued: new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
+  issued: initialIssued,
   due: '',
 })
+const isDirty = computed(() => {
+  if (submitted.value || props.invoiceId) return false
+  const claimsDirty = initialClaimId.value
+    ? draft.value.claims.length !== 1 || draft.value.claims[0] !== initialClaimId.value
+    : draft.value.claims.length > 0
+  return (
+    claimsDirty ||
+    draft.value.number.trim().length > 0 ||
+    draft.value.issued !== initialIssued ||
+    draft.value.due.length > 0 ||
+    Boolean(file.value) ||
+    Boolean(pdf.value)
+  )
+})
+useDirtyGuard(isDirty)
 let uploadKey = ''
 let attempt: Attempt | undefined
 function context(): FinanceContext {
@@ -94,8 +114,10 @@ async function load() {
     } else {
       if (props.mode !== 'personal') throw new Error('session_changed')
       choices.value = await invoiceChoices(ctx)
-      if (props.claim && choices.value.some((item) => item.claim_id === props.claim))
+      if (props.claim && choices.value.some((item) => item.claim_id === props.claim)) {
         draft.value.claims = [props.claim]
+        initialClaimId.value = props.claim
+      }
     }
     if (!signal.aborted) failure.value = undefined
   } catch (reason) {
@@ -107,7 +129,19 @@ function pick(selected: File) {
   pdf.value = undefined
   file.value = selected
   error.value = ''
-  uploadKey = crypto.randomUUID()
+  uploadKey = safeRandomUuid()
+}
+function requestClose() {
+  if (busy.value) return
+  if (
+    isDirty.value &&
+    typeof window !== 'undefined' &&
+    typeof window.confirm === 'function' &&
+    !window.confirm('Es gibt ungespeicherte Änderungen. Möchten Sie dieses Formular wirklich schließen?')
+  ) {
+    return
+  }
+  emit('close')
 }
 async function perform(action: (ctx: FinanceContext) => Promise<string | void>) {
   if (busy.value || failure.value || signal.aborted) return
@@ -115,7 +149,10 @@ async function perform(action: (ctx: FinanceContext) => Promise<string | void>) 
   error.value = ''
   try {
     const message = await action(context())
-    if (!signal.aborted && message) emit('saved', message)
+    if (!signal.aborted && message) {
+      submitted.value = true
+      emit('saved', message)
+    }
   } catch (reason) {
     if (signal.aborted) return
     if (financeError(reason) === 'denied') failure.value = 'denied'
@@ -221,7 +258,7 @@ onScopeDispose(() => controller.abort())
       content: 'max-h-[min(92dvh,56rem)] w-[calc(100%-2rem)] sm:max-w-[56rem]',
       body: 'overflow-y-auto overscroll-contain',
     }"
-    @update:open="!$event && !busy && emit('close')"
+    @update:open="!$event && requestClose()"
   >
     <template #body>
       <AsyncState v-if="failure" :state="failure" @retry="load" />

@@ -31,6 +31,7 @@ import {
   isCourseJsonJobFile,
   type CourseJsonMaterial,
 } from '../../shared/courses/course-json-package'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 
 const MATCH_CHUNK_SIZE = 25
 const MATCH_RETRY_DELAYS_MS = [400, 1200, 2500] as const
@@ -108,7 +109,7 @@ export async function exchangeRpc<K extends Endpoint>(
 ): Promise<unknown> {
   const { client, session, signal } = ctx
   signal.throwIfAborted()
-  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)])
+  const requestSignal = abortSignalAny([signal, abortSignalTimeout(RPC_TIMEOUT_MS)])
   let activeSession = (await resolveCurrentSession(client, session)).session
   requestSignal.throwIfAborted()
   let tokenRetried = false

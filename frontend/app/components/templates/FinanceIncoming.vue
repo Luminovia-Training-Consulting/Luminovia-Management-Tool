@@ -22,12 +22,15 @@ import {
 import type { FinanceRequest } from '~/lib/finance-routes'
 import { invalidateDomainQueries, portalDomainKey, swrPortalQuery } from '~/lib/query-client'
 import { portalCardClass } from '~/lib/tones'
+import { abortSignalAny, abortSignalTimeout } from '~/lib/abort-signal'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
 import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
+import PdfPreviewFrame from '~/components/molecules/PdfPreviewFrame.vue'
 const props = defineProps<{ request: FinanceRequest }>()
 const client = usePortal(),
   { session } = usePortalAuth(),
@@ -80,6 +83,7 @@ const bulkAction = ref<IntakeDecision>('approve')
 const bulkReason = ref('')
 const bulkConfirmed = ref(false)
 const previewOpen = ref(false)
+const previewRow = shallowRef<IntakeRow | null>(null)
 const previewTitle = ref('')
 const previewUrl = ref('')
 const previewError = ref('')
@@ -247,6 +251,7 @@ async function openPreview(row: IntakeRow) {
     URL.revokeObjectURL(previewUrl.value)
     previewUrl.value = ''
   }
+  previewRow.value = row
   previewTitle.value = `${row.organisation_name} · ${row.number}`
   previewError.value = ''
   previewBusy.value = true
@@ -258,7 +263,7 @@ async function openPreview(row: IntakeRow) {
       cache: 'no-store',
       credentials: 'omit',
       redirect: 'error',
-      signal: AbortSignal.any([ctrl.signal, controller.signal, AbortSignal.timeout(120_000)]),
+      signal: abortSignalAny([ctrl.signal, controller.signal, abortSignalTimeout(120_000)]),
       headers: {
         'Content-Type': 'application/json',
         apikey: config.supabasePublishableKey,
@@ -275,13 +280,6 @@ async function openPreview(row: IntakeRow) {
     const header = await bytes.slice(0, 5).text()
     if (header !== '%PDF-') {
       if (!ctrl.signal.aborted) previewError.value = 'Die Datei ist keine gültige PDF-Vorschau.'
-      return
-    }
-    if (typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false) {
-      if (!ctrl.signal.aborted) {
-        previewError.value =
-          'Dein Browser unterstützt keine eingebettete PDF-Vorschau. Bitte lade die Datei herunter.'
-      }
       return
     }
     if (!ctrl.signal.aborted && !controller.signal.aborted) {
@@ -304,6 +302,7 @@ function closePreview(open: boolean) {
     previewController?.abort()
     previewController = undefined
     previewBusy.value = false
+    previewRow.value = null
     if (previewUrl.value) {
       URL.revokeObjectURL(previewUrl.value)
       previewUrl.value = ''
@@ -477,7 +476,7 @@ async function confirmBulk() {
           return
         }
         try {
-          const updated = await reviewIntake(props.request, row, action, text, true, crypto.randomUUID())
+          const updated = await reviewIntake(props.request, row, action, text, true, safeRandomUuid())
           resolved.set(row.id, updated)
           ok++
         } catch (error) {
@@ -831,17 +830,30 @@ onMounted(() => load())
             PDF-Vorschau wird geladen …
           </p>
           <!-- Omit sandbox because browsers disable their native PDF viewer inside sandboxed iframes; only verified %PDF- blobs reach this frame. -->
-          <iframe
+          <PdfPreviewFrame
             v-else-if="previewUrl"
             :src="previewUrl"
             :title="previewTitle"
-            referrerpolicy="no-referrer"
-            class="h-[72dvh] w-full rounded-xl border border-hairline bg-default"
+            download-label="PDF herunterladen"
+            fallback-message="Dein Browser unterstützt keine eingebettete PDF-Vorschau. Bitte lade die Datei herunter."
+            height-class="h-[72dvh]"
+            @download="previewRow && pdf(previewRow)"
           />
         </div>
       </template>
       <template #footer>
-        <div class="flex justify-end">
+        <div class="flex flex-wrap justify-end gap-2">
+          <UButton
+            v-if="previewError && previewRow && !previewBusy"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            class="rounded-full"
+            :disabled="busy"
+            @click="pdf(previewRow)"
+          >
+            PDF herunterladen
+          </UButton>
           <UButton color="primary" variant="solid" class="rounded-full" @click="closePreview(false)">
             Schließen
           </UButton>

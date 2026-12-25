@@ -17,6 +17,7 @@ import {
   type ReviewedVersion,
   type WorkspaceContext,
 } from '~/lib/course-workspace'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const CourseScormMaterials = defineAsyncComponent(() => import('./CourseScormMaterials.vue'))
 const CourseH5pPlayback = defineAsyncComponent(() => import('./CourseH5pPlayback.vue'))
@@ -78,7 +79,7 @@ watch(
 )
 
 function select(file: File) {
-  if (!busy.value) upload.value = { file, key: crypto.randomUUID() }
+  if (!busy.value) upload.value = { file, key: safeRandomUuid() }
 }
 
 async function switchSource() {

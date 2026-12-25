@@ -136,10 +136,16 @@ export function journalCommand(
   if (action === 'payment' || action === 'refund') {
     const refund = action === 'refund'
     const decimal = accountingDecimal.safeParse(input.amount.trim().replace(',', '.')).data
+    const remainingGross = accountingCents(data.original_total) - accountingCents(data.received_total)
+    const outstanding = accountingCents(data.outstanding_total)
     const limit = refund
       ? accountingCents(data.refund_due_total)
-      : accountingCents(data.original_total) - accountingCents(data.received_total)
-    const instant = z.iso.datetime({ local: true }).safeParse(input.at)
+      : outstanding < remainingGross
+        ? outstanding
+        : remainingGross
+    const rawAt = input.at.trim()
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(rawAt)
+    const instant = z.iso.datetime({ local: true }).safeParse(rawAt)
     if (
       !reference ||
       reference.length > (refund ? 120 : 1000) ||
@@ -147,11 +153,29 @@ export function journalCommand(
       accountingCents(decimal) <= 0n ||
       accountingCents(decimal) > limit ||
       !instant.success ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(input.at)
+      !match
     )
       return null
-    const at = new Date(input.at + 'Z')
-    if (!Number.isFinite(at.getTime()) || at.getTime() > Date.now()) return null
+    const year = Number(match[1])
+    const month = Number(match[2])
+    const day = Number(match[3])
+    const hour = Number(match[4])
+    const minute = Number(match[5])
+    const second = Number(match[6] ?? '0')
+    const at = new Date(0)
+    at.setUTCFullYear(year, month - 1, day)
+    at.setUTCHours(hour, minute, second, 0)
+    if (
+      !Number.isFinite(at.getTime()) ||
+      at.getUTCFullYear() !== year ||
+      at.getUTCMonth() !== month - 1 ||
+      at.getUTCDate() !== day ||
+      at.getUTCHours() !== hour ||
+      at.getUTCMinutes() !== minute ||
+      at.getUTCSeconds() !== second ||
+      at.getTime() > Date.now()
+    )
+      return null
     return {
       name: refund ? 'record_customer_invoice_refund' : 'record_customer_invoice_payment',
       payload: {

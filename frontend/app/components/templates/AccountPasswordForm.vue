@@ -51,44 +51,58 @@ async function change() {
     message.value = 'Beide Eingaben müssen übereinstimmen.'
     return
   }
-  if (!navigator.onLine) {
+  const isOffline = () => typeof navigator !== 'undefined' && !navigator.onLine
+  if (isOffline()) {
     messageTone.value = 'error'
     message.value = 'Keine Internetverbindung. Bitte verbinde dich erneut und versuche es noch einmal.'
     return
   }
+  const actorId = actor.user.id
   busy.value = true
   message.value = ''
   const value = password.value
   try {
     const assurance = await client.auth.mfa.getAuthenticatorAssuranceLevel()
-    if (
-      assurance.error ||
-      !assurance.data.currentLevel ||
-      (assurance.data.nextLevel === 'aal2' && assurance.data.currentLevel !== 'aal2')
-    ) {
-      await recheck()
-      throw new Error('assurance')
-    }
-    if (!navigator.onLine) {
-      if (session.value === actor) {
+    if (isOffline()) {
+      if (session.value?.user.id === actorId) {
         messageTone.value = 'error'
         message.value = 'Keine Internetverbindung. Bitte verbinde dich erneut und versuche es noch einmal.'
       }
       return
     }
-    if (session.value !== actor || !capabilities.value?.writable) return
-    await savePortalPassword(client, actor, config.supabaseUrl, config.supabasePublishableKey, value)
-    if (session.value === actor) {
+    if (assurance.error || !assurance.data?.currentLevel) {
+      throw new Error('assurance')
+    }
+    if (assurance.data.nextLevel === 'aal2' && assurance.data.currentLevel !== 'aal2') {
+      await recheck()
+      throw new Error('assurance')
+    }
+    if (isOffline()) {
+      if (session.value?.user.id === actorId) {
+        messageTone.value = 'error'
+        message.value = 'Keine Internetverbindung. Bitte verbinde dich erneut und versuche es noch einmal.'
+      }
+      return
+    }
+    if (session.value?.user.id !== actorId) return
+    if (!capabilities.value?.writable) {
+      messageTone.value = 'error'
+      message.value = 'Änderungen sind momentan gesperrt.'
+      return
+    }
+    await savePortalPassword(client, session.value, config.supabaseUrl, config.supabasePublishableKey, value)
+    if (session.value?.user.id === actorId) {
       clear()
       done.value = true
       messageTone.value = 'success'
       message.value = 'Dein Passwort wurde geändert.'
     }
   } catch {
-    if (session.value === actor) {
+    if (session.value?.user.id === actorId) {
       messageTone.value = 'error'
-      message.value =
-        'Die Änderung konnte nicht bestätigt werden. Prüfe deine Verbindung und melde dich erneut an.'
+      message.value = isOffline()
+        ? 'Keine Internetverbindung. Bitte verbinde dich erneut und versuche es noch einmal.'
+        : 'Die Änderung konnte nicht bestätigt werden. Prüfe deine Verbindung und versuche es erneut.'
     }
   } finally {
     busy.value = false

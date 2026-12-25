@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, toRaw, watch } from 'vue'
 import {
   weightedSourceLabel,
   weightedTreatmentLabels,
@@ -28,6 +28,18 @@ const emit = defineEmits<{
 }>()
 
 type DraftItem = { key: string; weight: number; treatment: WeightedTreatment; category_id: string | null }
+
+const rowKeys = new WeakMap<object, number>()
+let nextRowKey = 1
+function rowKey(item: object): number {
+  const raw = toRaw(item)
+  let key = rowKeys.get(raw)
+  if (key === undefined) {
+    key = nextRowKey++
+    rowKeys.set(raw, key)
+  }
+  return key
+}
 
 const threshold = ref('50')
 const missingRequired = ref<'block' | 'zero'>('block')
@@ -144,7 +156,7 @@ function submit() {
       </div>
       <div
         v-for="(item, idx) in items"
-        :key="idx"
+        :key="rowKey(item)"
         class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_6rem_8rem_auto] sm:items-end"
       >
         <UFormField label="Quelle">

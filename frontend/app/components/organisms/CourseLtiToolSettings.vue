@@ -34,6 +34,7 @@ const props = withDefaults(
     tools: LtiTool[]
     openTools: Record<string, boolean>
     canManage?: boolean
+    isManager?: boolean
     readOnly?: boolean
     editing?: LtiTool | null
     editingId: string
@@ -52,14 +53,18 @@ const props = withDefaults(
     dynamicRedirect?: string
     dynamicError?: string
   }>(),
-  { canManage: true, readOnly: false },
+  { canManage: true, isManager: false, readOnly: false },
 )
 
+const managerRead = computed(() => props.canManage || props.isManager)
 const visibleTools = computed(() =>
-  props.canManage
+  managerRead.value
     ? props.tools
     : props.tools.filter(
-        (tool) => (!props.readOnly && (tool.can_select || tool.can_withdraw)) || tool.view_grades,
+        (tool) =>
+          (!props.readOnly && (tool.can_select || tool.can_withdraw)) ||
+          tool.view_grades ||
+          Boolean(tool.deep_link_uri),
       ),
 )
 
@@ -330,11 +335,17 @@ function submitXapiWindow() {
 <template>
   <PortalDisclosure
     v-model:open="manageOpen"
-    :label="canManage ? 'Lernwerkzeuge verwalten' : 'Lernwerkzeug-Funktionen (Auswahl & Bewertungen)'"
+    :label="
+      canManage
+        ? 'Lernwerkzeuge verwalten'
+        : managerRead
+          ? 'Lernwerkzeuge ansehen (schreibgeschützt)'
+          : 'Lernwerkzeug-Funktionen (Auswahl & Bewertungen)'
+    "
   >
     <div class="space-y-4">
       <UCard
-        v-if="canManage && platformConfig"
+        v-if="managerRead && platformConfig"
         :class="portalCardClass({ accent: 'blue' })"
         :ui="{ body: 'grid gap-3 p-4 text-sm' }"
       >
@@ -449,7 +460,7 @@ function submitXapiWindow() {
           @update:open="emit('toggleTool', tool.id, $event)"
         >
           <div class="space-y-4">
-            <div v-if="canManage" class="flex flex-wrap gap-2">
+            <div v-if="managerRead" class="flex flex-wrap gap-2">
               <UBadge
                 :color="tool.nrps_enabled ? 'success' : 'neutral'"
                 :variant="tool.nrps_enabled ? 'subtle' : 'outline'"
@@ -606,6 +617,28 @@ function submitXapiWindow() {
                 </UButton>
               </div>
             </div>
+            <div
+              v-else-if="tool.deep_link_uri"
+              class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-surface-muted/30 p-3 text-sm"
+            >
+              <KeyValue
+                label="Deep-Linking-Selektor-URL"
+                :value="tool.deep_link_uri"
+                mono
+                class="min-w-0 flex-1 break-all"
+              />
+              <UButton
+                type="button"
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                :icon="copiedKey === `dl:${tool.id}` ? 'i-lucide-check' : 'i-lucide-copy'"
+                class="rounded-full"
+                @click="copyText(`dl:${tool.id}`, tool.deep_link_uri)"
+              >
+                {{ copiedKey === `dl:${tool.id}` ? 'Kopiert' : 'Kopieren' }}
+              </UButton>
+            </div>
 
             <UAlert
               v-if="localErrors[tool.id]"
@@ -616,7 +649,7 @@ function submitXapiWindow() {
             />
 
             <div
-              v-if="(canManage && tool.ags_enabled) || tool.view_grades"
+              v-if="(managerRead && tool.ags_enabled) || tool.view_grades"
               class="grid gap-2 rounded-lg border border-hairline p-3 text-sm"
             >
               <div class="flex flex-wrap items-center justify-between gap-2">
@@ -698,7 +731,7 @@ function submitXapiWindow() {
       </div>
 
       <UCard
-        v-if="canManage"
+        v-if="managerRead"
         :class="portalCardClass({ accent: 'lilac' })"
         :ui="{ body: 'grid gap-3 p-4 text-sm' }"
       >

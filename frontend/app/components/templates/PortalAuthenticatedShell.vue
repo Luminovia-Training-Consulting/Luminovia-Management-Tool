@@ -78,6 +78,7 @@ const {
   roles,
   loaded: rolesLoaded,
   error: rolesError,
+  retry: retryRoles,
 } = useSessionRoles(() => Boolean(capabilities.value && !capabilities.value.academy))
 const routes = new Set(router.getRoutes().map((r) => r.path.replace(/\/:id\?$/, '')))
 
@@ -237,11 +238,21 @@ const accessible = computed(
 const portalSearch = computed(() => Boolean(capabilities.value && !capabilities.value.academy))
 const isParticipantOnly = computed(() => {
   if (hasAdminAccess(permissions.value)) return false
-  if (!rolesLoaded.value || !roles.value.length) return false
+  if (!rolesLoaded.value || !roles.value.length) return true
   return !roles.value.some((r) =>
     ['owner', 'admin', 'management', 'client', 'lecturer', 'senior_lecturer'].includes(r),
   )
 })
+const rolesErrorBlocked = computed(() =>
+  Boolean(
+    capabilities.value &&
+    !capabilities.value.academy &&
+    !hasAdminAccess(permissions.value) &&
+    rolesError.value &&
+    !publicPaths.includes(path.value) &&
+    !roleAllowsRoute(capabilities.value, permissions.value, ['participant'], true, path.value),
+  ),
+)
 const canViewPersonalFiles = computed(
   () => hasAdminAccess(permissions.value) || (rolesLoaded.value && hasProfileDocuments(roles.value)),
 )
@@ -289,7 +300,7 @@ const notificationLabel = computed(() =>
 async function searchLive(term: string, signal: AbortSignal): Promise<readonly SearchItem[]> {
   const actor = session.value
   if (!client || !actor || !portalSearch.value) return []
-  if (!hasAdminAccess(permissions.value) && !rolesLoaded.value && !rolesError.value) return []
+  if (!hasAdminAccess(permissions.value) && !rolesLoaded.value) return []
   const { cachedSearchPortal, mergeResults } = await import('~/lib/portal-search')
   const rpc = createScopedSessionRpc(client, actor, signal)
   if (isParticipantOnly.value) {
@@ -459,6 +470,7 @@ function search(term: string) {
       :variant="state === 'loading' ? 'cards' : 'spinner'"
       @retry="refresh"
     />
+    <AsyncState v-else-if="rolesErrorBlocked && rolesError" :state="rolesError" @retry="retryRoles" />
     <AsyncState v-else-if="!accessible" state="denied" />
     <template v-else :key="session?.user.id">
       <AnnouncementBanners v-if="!capabilities?.academy" />

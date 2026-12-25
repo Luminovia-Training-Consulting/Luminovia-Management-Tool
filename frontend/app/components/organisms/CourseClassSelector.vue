@@ -24,7 +24,7 @@ const classItems = computed<PortalSelectItem[]>(() => [
 </script>
 
 <template>
-  <UButton v-if="!pickClasses" color="neutral" variant="outline" @click="emit('open')"
+  <UButton v-if="!pickClasses" type="button" color="neutral" variant="outline" @click="emit('open')"
     >Klassen zuordnen</UButton
   >
   <AsyncState v-else-if="!options" :state="status" @retry="emit('reload')" />

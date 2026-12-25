@@ -3,6 +3,7 @@ import { globalEventSchema, type GlobalEvent } from '../../shared/calendar/publi
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { withReadRetry } from './read-retry'
 import type { ScopedRpcArgTuple } from './scoped-rpc'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 const instant = z.iso.datetime({ offset: true })
 const slot = z.object({ id: z.uuid(), starts_at: instant, ends_at: instant })
 const shapes = {
@@ -127,7 +128,7 @@ function request(
   return withReadRetry(
     async () => {
       // A slow read fails visibly after the timeout, a caller abort still stays silent.
-      const guarded = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+      const guarded = abortSignalAny([signal, abortSignalTimeout(REQUEST_TIMEOUT_MS)])
       const { data, error, status } = await client.rpc(name, params ?? {}).abortSignal(guarded)
       signal.throwIfAborted()
       if (error) {

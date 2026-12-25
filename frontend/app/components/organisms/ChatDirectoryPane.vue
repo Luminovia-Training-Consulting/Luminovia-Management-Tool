@@ -72,10 +72,16 @@ const sortedVisible = computed(() => {
   if (!lounge.length) return props.visible
   return [...lounge, ...props.visible.filter((room) => room.kind !== 'general')]
 })
-const pickedRooms = computed(() => props.rooms.filter((room) => picked.value.includes(room.id)))
+const roomById = computed(() => {
+  const map = new Map<string, ChatRoom>()
+  for (const room of props.rooms) map.set(room.id, room)
+  return map
+})
+const pickedSet = computed(() => new Set(picked.value))
+const pickedRooms = computed(() => props.rooms.filter((room) => pickedSet.value.has(room.id)))
 const archivablePicked = computed(() =>
   picked.value.filter((roomId) => {
-    const item = props.rooms.find((room) => room.id === roomId)
+    const item = roomById.value.get(roomId)
     return item && (item.kind === 'dm' || item.kind === 'topic') && item.archived !== !archive.value
   }),
 )
@@ -88,7 +94,7 @@ const unpinnablePicked = computed(() =>
 const mutablePicked = computed(() => pickedRooms.value.filter((room) => !room.muted).map((room) => room.id))
 const unmutablePicked = computed(() => pickedRooms.value.filter((room) => room.muted).map((room) => room.id))
 function toggle(roomId: string) {
-  picked.value = picked.value.includes(roomId)
+  picked.value = pickedSet.value.has(roomId)
     ? picked.value.filter((key) => key !== roomId)
     : [...picked.value, roomId]
 }
@@ -144,7 +150,7 @@ function confirm() {
 }
 function pendingTitle() {
   return pending.value.length === 1
-    ? (props.rooms.find((item) => item.id === pending.value[0])?.title ?? 'Chat')
+    ? (roomById.value.get(pending.value[0] ?? '')?.title ?? 'Chat')
     : pending.value.length + ' Chats'
 }
 const categoryItems = computed<PortalSelectItem[]>(() => [
@@ -160,7 +166,7 @@ const choiceItems = computed<PortalSelectItem[]>(() => [
 <template>
   <section
     aria-label="Gespräche"
-    class="min-h-0 min-w-0 flex-1 flex-col border-e border-hairline/80 lg:flex lg:w-80 lg:max-w-sm lg:flex-none xl:w-96"
+    class="min-h-0 min-w-0 flex-1 flex-col border-e border-hairline/80 md:flex md:w-72 md:max-w-xs md:flex-none lg:w-80 lg:max-w-sm xl:w-96"
     :class="hasSelected && !contactsOpen ? 'hidden' : 'flex'"
   >
     <slot v-if="contactsOpen" name="contacts" />
@@ -454,7 +460,7 @@ const choiceItems = computed<PortalSelectItem[]>(() => [
               :room="room"
               :selected="selectedId === room.id"
               :select-mode="selecting"
-              :checked="picked.includes(room.id)"
+              :checked="pickedSet.has(room.id)"
               :busy="actionBusy"
               @select="$emit('select', $event)"
               @toggle="toggle"
@@ -464,6 +470,7 @@ const choiceItems = computed<PortalSelectItem[]>(() => [
         </ul>
         <InfiniteSentinel
           v-if="visible.length < filteredCount && !directoryLoading && !directoryError"
+          :key="`${visible.length}:${filteredCount}`"
           @visible="emit('load-more')"
         />
         <AsyncState

@@ -19,6 +19,7 @@ import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 type ListFilter = 'all' | 'open' | 'doing' | 'overdue' | 'done'
 
@@ -27,7 +28,7 @@ const controller = new AbortController()
 onScopeDispose(() => controller.abort())
 const getCtx = (): AdminContext => ({
   ...props.ctx,
-  signal: AbortSignal.any([controller.signal, props.ctx.signal]),
+  signal: abortSignalAny([controller.signal, props.ctx.signal]),
 })
 
 const task = shallowRef<Task>()

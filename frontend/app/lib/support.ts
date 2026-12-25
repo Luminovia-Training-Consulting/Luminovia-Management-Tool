@@ -19,6 +19,7 @@ import {
 } from '../../shared/support/schema'
 import { scopedRpc as rpc, type RequestContext } from './scoped-rpc'
 import { ensureProgress } from './profile'
+import { safeRandomUuid } from './random-uuid'
 
 export {
   supportCategories,
@@ -302,7 +303,7 @@ export async function updateTicket(
   const signature = JSON.stringify(
     adminOverride ? [row.id, row.version, action, payload, true] : [row.id, row.version, action, payload],
   )
-  const request = keys.get(signature) ?? crypto.randomUUID()
+  const request = keys.get(signature) ?? safeRandomUuid()
   keys.set(signature, request)
   const result = await rpc(ctx, 'update_support_ticket', {
     p_ticket_id: row.id,

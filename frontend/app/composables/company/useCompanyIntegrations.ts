@@ -20,6 +20,7 @@ import {
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 export interface RevealedIntegrationSecret {
   kind: 'api_key' | 'webhook_secret'
@@ -55,7 +56,7 @@ export function useCompanyIntegrations(options: { ctx: () => CompanyContext; com
   })
   const scopedCtx = (): CompanyContext => {
     const ctx = options.ctx()
-    return { ...ctx, signal: AbortSignal.any([controller.signal, ctx.signal]) }
+    return { ...ctx, signal: abortSignalAny([controller.signal, ctx.signal]) }
   }
 
   const keys = shallowRef<IntegrationKey[]>([])

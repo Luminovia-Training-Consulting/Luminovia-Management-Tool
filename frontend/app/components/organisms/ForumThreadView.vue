@@ -245,6 +245,7 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
           />
           <UButton
             v-else
+            type="button"
             color="neutral"
             variant="ghost"
             size="sm"
@@ -280,7 +281,13 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
         >
           {{ quote }}
         </blockquote>
-        <UButton color="neutral" variant="ghost" size="sm" class="rounded-full" @click="quote = ''"
+        <UButton
+          type="button"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          class="rounded-full"
+          @click="quote = ''"
           >Zitat entfernen</UButton
         >
       </div>
@@ -308,6 +315,7 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
         />
         <UButton
           v-else
+          type="button"
           color="neutral"
           variant="ghost"
           size="sm"

@@ -28,6 +28,7 @@ import { downloadCsv } from '~/lib/csv-export'
 import { downloadCourseDocument } from '~/lib/document-download'
 import { invoiceDate } from '~/lib/finance'
 import { invalidateDomainQueries } from '~/lib/query-client'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
@@ -232,6 +233,7 @@ export function useReadinessCourse(id: () => string) {
     [id, () => session.value?.user.id, () => capabilities.value?.lms, () => capabilities.value?.academy],
     async ([runId, userId, lms, academy]) => {
       accessController?.abort()
+      accessBusy.value = false
       accessNotice.value = ''
       accessError.value = ''
       workspace.value = null
@@ -526,7 +528,7 @@ export function useReadinessCourse(id: () => string) {
           p_course_run_id: data.id,
           p_task_id: task.id,
           p_expected_version: task.version,
-          p_request_id: crypto.randomUUID(),
+          p_request_id: safeRandomUuid(),
           p_payload: parsed.data,
         }),
       )
@@ -552,7 +554,7 @@ export function useReadinessCourse(id: () => string) {
           p_course_run_id: data.id,
           p_task_id: task.id,
           p_expected_version: task.version,
-          p_request_id: crypto.randomUUID(),
+          p_request_id: safeRandomUuid(),
           p_payload: parsed.data,
         }),
       )
@@ -746,7 +748,7 @@ export function useReadinessCourse(id: () => string) {
                 p_completed: nextStatus === 'prepared',
                 p_status: nextStatus,
                 p_expected_version: task.version,
-                p_request_id: crypto.randomUUID(),
+                p_request_id: safeRandomUuid(),
               },
             ),
           )
@@ -818,7 +820,7 @@ export function useReadinessCourse(id: () => string) {
                 p_course_run_id: current.id,
                 p_task_id: task.id,
                 p_expected_version: task.version,
-                p_request_id: crypto.randomUUID(),
+                p_request_id: safeRandomUuid(),
                 p_payload: parsed.data,
               },
             ),
@@ -851,44 +853,74 @@ export function useReadinessCourse(id: () => string) {
   async function savePlatformAccess() {
     const current = row.value
     const ws = workspace.value
-    if (!current || !ws || !client || !session.value || accessBusy.value) return
+    const activeSession = session.value
+    if (!current || !ws || !client || !activeSession || accessBusy.value) return
     accessError.value = ''
     accessNotice.value = ''
-    if (!companyPlatform.value && meetingUrl.value.trim() && !meetingHref(meetingUrl.value.trim())) {
+    const trimmedUrl = meetingUrl.value.trim()
+    if (!companyPlatform.value && trimmedUrl && !meetingHref(trimmedUrl)) {
       accessError.value = 'Bitte einen gültigen HTTPS-Link ohne Zugangsdaten eingeben.'
       return
     }
+    const nextCompany = companyPlatform.value
+    const nextUrl = nextCompany ? null : trimmedUrl || null
     accessBusy.value = true
     const controller = new AbortController()
     accessController?.abort()
     accessController = controller
+    const wsCtx: WorkspaceContext = {
+      client,
+      session: activeSession,
+      signal: controller.signal,
+      run: current.id,
+      installation: capabilities.value ?? undefined,
+      config,
+    }
     try {
-      await changeClassroom(
-        {
-          client,
-          session: session.value,
-          signal: controller.signal,
-          run: current.id,
-          installation: capabilities.value ?? undefined,
-          config,
-        },
-        ws,
-        {
-          kind: 'meeting',
-          company: companyPlatform.value,
-          url: companyPlatform.value ? '' : meetingUrl.value.trim(),
-        },
-      )
-      if (controller.signal.aborted) return
+      await changeClassroom(wsCtx, ws, {
+        kind: 'meeting',
+        company: nextCompany,
+        url: nextUrl ?? '',
+      })
+      if (controller.signal.aborted || accessController !== controller) return
+      // Advance workspace.link immediately so a subsequent save never sends a stale p_expected_version.
+      if (ws.link && ws.link.version !== undefined) {
+        const changed = nextUrl !== ws.link.url || nextCompany !== !!ws.link.company_platform
+        workspace.value = {
+          ...ws,
+          link: {
+            ...ws.link,
+            url: nextUrl,
+            company_platform: nextCompany,
+            version: ws.link.version + (changed ? 1 : 0),
+          },
+        }
+      }
       invalidateReadinessCaches()
       accessNotice.value = 'Zugangseinstellung gespeichert.'
       reload()
+      const latestSession = session.value
+      if (latestSession) {
+        try {
+          const refreshed = await readWorkspace({ ...wsCtx, session: latestSession })
+          if (!controller.signal.aborted && accessController === controller && refreshed) {
+            workspace.value = refreshed
+            companyPlatform.value = Boolean(refreshed.link?.company_platform)
+            meetingUrl.value = refreshed.link?.url ?? ''
+          }
+        } catch {
+          // Keep the verified local version increment when the follow-up workspace read fails.
+        }
+      }
     } catch {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && accessController === controller) {
         accessError.value = 'Zugangseinstellung konnte nicht gespeichert werden. Bitte erneut laden.'
       }
     } finally {
-      if (!controller.signal.aborted) accessBusy.value = false
+      if (accessController === controller) {
+        accessController = undefined
+        accessBusy.value = false
+      }
     }
   }
 

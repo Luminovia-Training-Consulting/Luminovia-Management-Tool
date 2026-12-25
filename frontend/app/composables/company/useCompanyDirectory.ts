@@ -124,10 +124,27 @@ export function useCompanyDirectory() {
       dispatchTick.value++
     } else if (editedCompanyId) {
       selectedIds.value = []
+      const previousSelected = selected.value
       companies.clear()
       await loadCompanies()
-      const refreshed = companies.rows.value.find((row) => row.id === editedCompanyId)
-      selected.value = refreshed
+      let refreshed = companies.rows.value.find((row) => row.id === editedCompanyId)
+      while (!refreshed && companies.props.value.more && directory.value && !directory.value.signal.aborted) {
+        const before = companies.rows.value.length
+        await loadCompanies()
+        refreshed = companies.rows.value.find((row) => row.id === editedCompanyId)
+        if (companies.rows.value.length === before || companies.props.value.failure) break
+      }
+      if (!directory.value || directory.value.signal.aborted) return
+      if (selected.value?.id !== editedCompanyId) return
+      if (refreshed) {
+        selected.value = refreshed
+      } else if (
+        previousSelected?.id === editedCompanyId &&
+        companies.props.value.failure &&
+        companies.props.value.failure !== 'denied'
+      ) {
+        selected.value = previousSelected
+      }
     } else {
       selected.value = undefined
       selectedIds.value = []

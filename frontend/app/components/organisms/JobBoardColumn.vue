@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter'
-import { computed, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue'
+import {
+  draggable,
+  dropTargetForElements,
+  monitorForElements,
+} from '@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter'
+import { computed, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from 'vue'
 import { RouterLink } from 'vue-router'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import { featureAccent, type FeatureAccentTone } from '~/lib/feature-accents'
@@ -51,8 +55,16 @@ const sectionRef = ref<HTMLElement | null>(null)
 const isDraggedOver = ref(false)
 const cardElements = new Map<string, HTMLElement>()
 const dragHandles = new Map<string, HTMLElement>()
+const registeredPairs = new Map<string, { element: HTMLElement; dragHandle: HTMLElement }>()
 const cardCleanups = new Map<string, () => void>()
 let dropCleanup: (() => void) | undefined
+let monitorCleanup: (() => void) | undefined
+
+const cardById = computed(() => {
+  const map = new Map<string, Offer>()
+  for (const card of props.cards) map.set(card.id, card)
+  return map
+})
 
 const statusItems: Array<{ label: string; value: Offer['status'] }> = [
   { label: 'Entwurf', value: 'draft' },
@@ -87,33 +99,51 @@ function assignedNames(card: Offer): string[] {
   return card.assigned_lecturers.map((lecturer) => lecturer.name).filter(Boolean)
 }
 
-function registerCardDrag(id: string) {
+function unregisterCardDrag(id: string) {
   cardCleanups.get(id)?.()
   cardCleanups.delete(id)
+  registeredPairs.delete(id)
+}
+
+function registerCardDrag(id: string) {
   const element = cardElements.get(id)
   const dragHandle = dragHandles.get(id)
-  const card = props.cards.find((item) => item.id === id)
-  if (!element || !dragHandle || !card || props.bulkMode || !mutable(card)) return
+  const card = cardById.value.get(id)
+  if (!element || !dragHandle || !card || props.bulkMode || !mutable(card)) {
+    unregisterCardDrag(id)
+    return
+  }
+  const existing = registeredPairs.get(id)
+  if (
+    existing &&
+    existing.element === element &&
+    existing.dragHandle === dragHandle &&
+    cardCleanups.has(id)
+  ) {
+    return
+  }
+  unregisterCardDrag(id)
   const cleanup = draggable({
     element,
     dragHandle,
-    canDrag: () => !props.busy && !props.bulkMode && mutable(card),
+    canDrag: () => {
+      const latest = cardById.value.get(id)
+      return Boolean(latest && !props.busy && !props.bulkMode && mutable(latest))
+    },
     getInitialData: (): JobOfferDragData => ({
       type: 'job-offer',
-      offerId: card.id,
-      status: card.status,
+      offerId: id,
+      status: cardById.value.get(id)?.status ?? props.status,
     }),
-    onDragStart: () => emit('drag', card),
-    onDrop: () => emit('drag'),
   })
   cardCleanups.set(id, cleanup)
+  registeredPairs.set(id, { element, dragHandle })
 }
 
 function setCardEl(id: string, el: Element | ComponentPublicInstance | null) {
   const htmlEl = el instanceof HTMLElement ? el : null
   if (!htmlEl) {
-    cardCleanups.get(id)?.()
-    cardCleanups.delete(id)
+    unregisterCardDrag(id)
     cardElements.delete(id)
     return
   }
@@ -125,8 +155,7 @@ function setCardEl(id: string, el: Element | ComponentPublicInstance | null) {
 function setHandleEl(id: string, el: Element | ComponentPublicInstance | null) {
   const htmlEl = el instanceof HTMLElement ? el : null
   if (!htmlEl) {
-    cardCleanups.get(id)?.()
-    cardCleanups.delete(id)
+    unregisterCardDrag(id)
     dragHandles.delete(id)
     return
   }
@@ -170,13 +199,13 @@ function setupDropTarget(el: HTMLElement | null) {
 watch(sectionRef, (el) => setupDropTarget(el), { immediate: true })
 
 watch(
-  () => [props.cards, props.busy, props.bulkMode, limit.value] as const,
+  () => [props.cards, props.bulkMode, limit.value] as const,
   () => {
     const activeIds = new Set(props.cards.slice(0, limit.value).map((card) => card.id))
-    for (const [id, cleanup] of cardCleanups) {
-      if (!activeIds.has(id)) {
-        cleanup()
-        cardCleanups.delete(id)
+    for (const id of [...cardCleanups.keys()]) {
+      const card = cardById.value.get(id)
+      if (!activeIds.has(id) || props.bulkMode || !card || !mutable(card)) {
+        unregisterCardDrag(id)
       }
     }
     for (const id of cardElements.keys()) {
@@ -185,17 +214,38 @@ watch(
     for (const id of dragHandles.keys()) {
       if (!activeIds.has(id)) dragHandles.delete(id)
     }
-    for (const id of activeIds) {
-      if (cardElements.has(id)) registerCardDrag(id)
+    if (!props.bulkMode) {
+      for (const id of activeIds) {
+        if (cardElements.has(id) && dragHandles.has(id)) registerCardDrag(id)
+      }
     }
   },
 )
 
+onMounted(() => {
+  monitorCleanup = monitorForElements({
+    canMonitor: ({ source }) => isJobOfferDragData(source.data),
+    onDragStart: ({ source }) => {
+      if (!isJobOfferDragData(source.data) || source.data.status !== props.status) return
+      const latest = cardById.value.get(source.data.offerId)
+      if (latest) emit('drag', latest)
+    },
+    onDrop: ({ source }) => {
+      isDraggedOver.value = false
+      if (!isJobOfferDragData(source.data) || source.data.status !== props.status) return
+      emit('drag')
+    },
+  })
+})
+
 onBeforeUnmount(() => {
+  monitorCleanup?.()
+  monitorCleanup = undefined
   dropCleanup?.()
   dropCleanup = undefined
   for (const cleanup of cardCleanups.values()) cleanup()
   cardCleanups.clear()
+  registeredPairs.clear()
   cardElements.clear()
   dragHandles.clear()
 })

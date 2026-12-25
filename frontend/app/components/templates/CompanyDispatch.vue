@@ -13,6 +13,7 @@ import {
 } from '~/lib/company-dispatch'
 import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import SearchField from '~/components/atoms/SearchField.vue'
+import { abortSignalAny } from '~/lib/abort-signal'
 const props = withDefaults(
   defineProps<{ ctx: CompanyContext; company: Company; autoLoad?: boolean; embedded?: boolean }>(),
   { autoLoad: false, embedded: false },
@@ -31,7 +32,7 @@ const { capabilities } = useInstallation()
 const lms = computed(() => !!capabilities.value?.lms && !capabilities.value.academy)
 const ctrl = new AbortController()
 onScopeDispose(() => ctrl.abort())
-const ctx = { ...props.ctx, signal: AbortSignal.any([ctrl.signal, props.ctx.signal]) }
+const ctx = { ...props.ctx, signal: abortSignalAny([ctrl.signal, props.ctx.signal]) }
 const current = shallowRef<Dispatch>(),
   editing = ref<ClassDraft>(),
   adding = ref(false)

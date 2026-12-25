@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
+import { abortSignalAny, abortSignalTimeout } from '~/lib/abort-signal'
 import { applyArchive, archiveRows } from '~/lib/course-archive'
 import {
   courseFacetOptions,
@@ -515,7 +516,23 @@ export function useCourseDirectoryPanel({ props, onRefresh }: UseCourseDirectory
   let bulkAbort: AbortController | undefined
   onScopeDispose(() => bulkAbort?.abort())
 
-  const selectedRows = computed(() => rows.value.filter((row) => selectedIds.value.has(row.id)))
+  const selectedRows = computed(() =>
+    filtered.value.map((entry) => entry.row).filter((row) => selectedIds.value.has(row.id)),
+  )
+  watch(filtered, (visibleEntries) => {
+    if (!selectedIds.value.size) return
+    const visibleIds = new Set(visibleEntries.map((entry) => entry.row.id))
+    let removed = false
+    const next = new Set<string>()
+    for (const id of selectedIds.value) {
+      if (visibleIds.has(id)) next.add(id)
+      else removed = true
+    }
+    if (removed) {
+      selectedIds.value = next
+      if (lastSelectedId.value && !visibleIds.has(lastSelectedId.value)) lastSelectedId.value = ''
+    }
+  })
   const selectedActiveRows = computed(() => selectedRows.value.filter((row) => !row.archived_at))
   const selectedArchivedRows = computed(() => selectedRows.value.filter((row) => !!row.archived_at))
   const selectedPublishableRows = computed(() =>
@@ -733,7 +750,7 @@ export function useCourseDirectoryPanel({ props, onRefresh }: UseCourseDirectory
         .rpc('save_course_run', args)
         .setHeader('Authorization', 'Bearer ' + activeSession.access_token)
         .setHeader('X-Luminovia-Editor', 'course-v1')
-        .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)]))
+        .abortSignal(abortSignalAny([signal, abortSignalTimeout(RPC_TIMEOUT_MS)]))
       signal.throwIfAborted()
       if (!error) {
         await resolveCurrentSession(portal, activeSession)
@@ -815,6 +832,7 @@ export function useCourseDirectoryPanel({ props, onRefresh }: UseCourseDirectory
           'dashboard',
         )
         selectedIds.value = new Set()
+        lastSelectedId.value = ''
         onRefresh()
       }
     } finally {
@@ -869,6 +887,7 @@ export function useCourseDirectoryPanel({ props, onRefresh }: UseCourseDirectory
           'dashboard',
         )
         selectedIds.value = new Set()
+        lastSelectedId.value = ''
         onRefresh()
       }
     } finally {
@@ -1035,6 +1054,7 @@ export function useCourseDirectoryPanel({ props, onRefresh }: UseCourseDirectory
       if (failedCount === 0) {
         bulkDeleteOpen.value = false
         selectedIds.value = new Set()
+        lastSelectedId.value = ''
         bulkNotice.value = {
           tone: 'success',
           message: `${deletedCount} ${deletedCount === 1 ? 'Durchführung' : 'Durchführungen'} endgültig gelöscht.`,

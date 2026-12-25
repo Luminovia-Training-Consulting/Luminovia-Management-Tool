@@ -19,6 +19,7 @@ import { portalCardClass } from '~/lib/tones'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import NotificationToolbar from '~/components/organisms/NotificationToolbar.vue'
 import NotificationGroupList from '~/components/organisms/NotificationGroupList.vue'
+import { abortSignalTimeout } from '~/lib/abort-signal'
 
 type CategoryId = 'all' | 'jobs' | 'chat' | 'forum' | 'invoices' | 'reminders' | 'events' | 'other'
 
@@ -351,7 +352,7 @@ async function markOnOpen(id: string) {
       actor,
       'mark_notifications',
       { p_ids: [id], p_all_before: null, p_read: true },
-      AbortSignal.timeout(10_000),
+      abortSignalTimeout(10_000),
     )
   } catch {
     /* Navigation already started; next poll reconciles server state. */

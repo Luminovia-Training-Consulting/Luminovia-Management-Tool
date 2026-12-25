@@ -10,6 +10,7 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
 import { forumAction, readForum, type ForumAction, type ForumRequest, type ForumThread } from '~/lib/forum'
 import { sessionRequest } from '~/lib/order-request'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const ForumCategories = defineAsyncComponent(() => import('~/components/organisms/ForumCategories.vue'))
 const ForumReportsView = defineAsyncComponent(() => import('~/components/organisms/ForumReportsView.vue'))
@@ -382,7 +383,7 @@ function onDeleteDialogOpen(open: boolean) {
   finishDeleteQueue(false)
 }
 function reply() {
-  key ||= crypto.randomUUID()
+  key ||= safeRandomUuid()
   void act({ action: 'reply', message: message.value, quote: quote.value, key })
 }
 function topic() {

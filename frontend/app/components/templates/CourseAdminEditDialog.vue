@@ -91,16 +91,22 @@ const {
   onJobEdited,
   onJobDeleted,
   confirmArchiveJob,
+  requestClose,
 } = useCourseAdminForm({
   course: () => props.course,
   open,
   onSaved: () => emit('saved'),
 })
+
+function handleOpenChange(next: boolean) {
+  if (next) open.value = true
+  else requestClose()
+}
 </script>
 
 <template>
   <UModal
-    v-model:open="open"
+    :open="open"
     title="Kurs & Auftrag bearbeiten"
     :description="courseTitle(course)"
     :ui="{
@@ -108,6 +114,7 @@ const {
       header: 'surface-hero tone-blue',
       body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
     }"
+    @update:open="handleOpenChange"
   >
     <template #body>
       <div class="grid min-w-0 gap-4 text-sm">

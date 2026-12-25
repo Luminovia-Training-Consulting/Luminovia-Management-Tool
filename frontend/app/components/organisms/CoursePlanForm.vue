@@ -266,6 +266,7 @@ function applyImportedBlock(payload: PlannerBlockInsertPayload) {
       </label>
       <UButton
         v-if="editing"
+        type="button"
         color="neutral"
         variant="outline"
         :aria-pressed="draft.archived"

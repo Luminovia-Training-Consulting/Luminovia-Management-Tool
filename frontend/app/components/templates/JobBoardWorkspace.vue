@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue'
+import type { TabsItem } from '@nuxt/ui'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import JobBoardColumn from '~/components/organisms/JobBoardColumn.vue'
@@ -10,6 +11,8 @@ import JobBoardWorkspaceBulkDeleteModal from '~/components/organisms/JobBoardWor
 import JobBoardWorkspaceFilters from '~/components/organisms/JobBoardWorkspaceFilters.vue'
 import { useJobBoardWorkspace } from '~/composables/jobs/useJobBoardWorkspace'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import type { Offer } from '~/lib/job-board'
+import { jobStatus } from '~/lib/jobs'
 
 const JobMoveInspector = defineAsyncComponent(() => import('~/components/organisms/JobMoveInspector.vue'))
 const JobWithdrawals = defineAsyncComponent(() => import('~/components/organisms/JobWithdrawals.vue'))
@@ -111,6 +114,30 @@ const {
   executeBulkAction,
 } = useJobBoardWorkspace()
 
+const mobileColumn = ref<Offer['status']>('draft')
+watch(
+  visibleColumns,
+  (cols) => {
+    if (cols.length && !cols.includes(mobileColumn.value)) {
+      mobileColumn.value = cols[0]!
+    }
+  },
+  { immediate: true },
+)
+const mobileColumnItems = computed<TabsItem[]>(() =>
+  visibleColumns.value.map((column) => ({
+    label: jobStatus[column],
+    value: column,
+    badge: grouped.value[column].length,
+  })),
+)
+function onMobileColumnChange(next: string | number) {
+  const value = String(next)
+  if (visibleColumns.value.includes(value as Offer['status'])) {
+    mobileColumn.value = value as Offer['status']
+  }
+}
+
 function onJobCreated() {
   feedback.value = 'Auftrag erstellt.'
   refreshBoard()
@@ -188,34 +215,50 @@ function onJobCreated() {
         @retry="reloadBoard"
       />
       <template v-else>
+        <UTabs
+          v-if="visibleColumns.length > 1"
+          :model-value="mobileColumn"
+          :items="mobileColumnItems"
+          value-key="value"
+          :content="false"
+          size="xs"
+          aria-label="Kanban-Spalte wählen"
+          class="w-full min-w-0 sm:hidden"
+          :ui="{ list: 'overflow-x-auto', trigger: 'shrink-0 whitespace-nowrap' }"
+          @update:model-value="onMobileColumnChange"
+        />
         <div
           :class="
             visibleColumns.length === 1
               ? 'grid min-w-0 max-w-2xl gap-4'
-              : 'grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-4'
+              : 'grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-4'
           "
           @pointerdown.capture="setNextShiftKey($event.shiftKey)"
         >
-          <JobBoardColumn
+          <div
             v-for="column in visibleColumns"
             :key="column"
-            :status="column"
-            :cards="grouped[column]"
-            :busy="busy || !!draft"
-            :drag="drag"
-            :lecturers="lecturersByJob"
-            :bulk-mode="bulkMode"
-            :can-bulk-delete="canBulkDeleteJobs"
-            :selected-ids="selectedIds"
-            @move="move"
-            @drag="drag = $event"
-            @drop="drag && move(drag, $event)"
-            @toggle-select="toggleSelect"
-            @select-column="selectColumn"
-            @edit="editOffer"
-            @duplicate="duplicateOffer"
-            @remove="removeOffer"
-          />
+            :class="visibleColumns.length > 1 && column !== mobileColumn ? 'hidden sm:contents' : 'contents'"
+          >
+            <JobBoardColumn
+              :status="column"
+              :cards="grouped[column]"
+              :busy="busy || !!draft"
+              :drag="drag"
+              :lecturers="lecturersByJob"
+              :bulk-mode="bulkMode"
+              :can-bulk-delete="canBulkDeleteJobs"
+              :selected-ids="selectedIds"
+              @move="move"
+              @drag="drag = $event"
+              @drop="drag && move(drag, $event)"
+              @toggle-select="toggleSelect"
+              @select-column="selectColumn"
+              @edit="editOffer"
+              @duplicate="duplicateOffer"
+              @remove="removeOffer"
+            />
+          </div>
         </div>
         <UAlert
           v-if="loadMoreError"

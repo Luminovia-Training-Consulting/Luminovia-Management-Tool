@@ -280,7 +280,11 @@ async function refresh() {
     state.value = next
     if (kind.value && !next.kinds.includes(kind.value)) kind.value = ''
   } catch (cause) {
-    if (!ctx.signal.aborted) fail(cause)
+    if (!ctx.signal.aborted) {
+      const kindError = adminFailure(cause)
+      if (kindError === 'denied' || !state.value) fail(cause)
+      else error.value = kindError
+    }
   } finally {
     refreshBusy.value = false
   }
@@ -504,6 +508,27 @@ onUnmounted(() => {
     />
     <AsyncState v-if="!state" :state="error ?? 'loading'" variant="rows" @retry="refresh" />
     <template v-else>
+      <UAlert v-if="error" color="error" variant="subtle" role="alert">
+        <template #description>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span
+              >Status konnte nicht aktualisiert werden. Vorheriger Stand und Warteschlange bleiben
+              erhalten.</span
+            >
+            <UButton
+              type="button"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              :disabled="refreshBusy"
+              @click="refresh"
+            >
+              Erneut versuchen
+            </UButton>
+          </div>
+        </template>
+      </UAlert>
       <UCard :class="portalCardClass({ accent: 'pink' })" :ui="{ body: 'grid min-w-0 gap-3 p-4' }">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-display text-lg font-semibold tabular-nums">

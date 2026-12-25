@@ -2,6 +2,7 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { documentEndpoint } from './document-download'
 import { assertCurrent } from './portal-setup'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 export const expenseReceiptFiles = '.pdf,.png,.jpeg,.jpg,.webp'
 export const learningSubmissionMaxBytes = 10 * 1024 * 1024
 export type UploadTarget = (
@@ -55,7 +56,7 @@ export async function uploadDocument(
     if (!file.name.toLowerCase().endsWith(ext)) throw new Error('file_type')
   } else if (!acceptedFiles.split(',').some((ext) => file.name.toLowerCase().endsWith(ext)))
     throw new Error('file_type')
-  const signal = AbortSignal.any([caller, AbortSignal.timeout(400_000)])
+  const signal = abortSignalAny([caller, abortSignalTimeout(400_000)])
   const form = new FormData()
   form.set('file', file)
   const endpoint = documentEndpoint(config.supabaseUrl)

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { fromSelectValue, selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const props = defineProps<{
   open: boolean
@@ -88,7 +89,7 @@ function submit() {
     return
   }
   emit('save', {
-    programId: props.initial?.id ?? crypto.randomUUID(),
+    programId: props.initial?.id ?? safeRandomUuid(),
     organisationId: organisationId.value,
     title: cleanTitle,
     description: description.value.trim(),

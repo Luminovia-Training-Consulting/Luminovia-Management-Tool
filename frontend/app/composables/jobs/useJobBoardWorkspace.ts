@@ -33,6 +33,8 @@ import { jobError, jobStatus, type JobError } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
 import { invalidateDomainQueries } from '~/lib/query-client'
 import { selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const jobLifecycleDuplicateSchema = z.object({
   version: z.int().nonnegative(),
@@ -159,7 +161,7 @@ export function useJobBoardWorkspace() {
       if (!isAuth || !canManage || !isInternal || isAppeals || isTargeted || !deletionCtx.value) return
       const controller = new AbortController()
       accessController = controller
-      const signal = AbortSignal.any([deletionAbort.signal, controller.signal])
+      const signal = abortSignalAny([deletionAbort.signal, controller.signal])
       try {
         const access = await deletionAccess({ ...deletionCtx.value, signal })
         if (!signal.aborted) hasJobDeleteAccess.value = access.kinds.includes('job')
@@ -555,7 +557,7 @@ export function useJobBoardWorkspace() {
     loadMoreError.value = ''
     try {
       const page = await readBoardPage(
-        { ...ctx, signal: AbortSignal.any([ctx.signal, controller.signal]) },
+        { ...ctx, signal: abortSignalAny([ctx.signal, controller.signal]) },
         {
           limit: boardPageLimit,
           before_at: cursor.at,
@@ -615,9 +617,9 @@ export function useJobBoardWorkspace() {
   }
   async function decide(row: WithdrawalCase, approve: boolean, reason: string) {
     const ctx = scope
-    if (!ctx || busy.value || !requests.value?.items.includes(row)) return
+    if (!ctx || busy.value || !requests.value?.items.some((item) => item.id === row.id)) return
     const signature = JSON.stringify([row.id, approve, reason.trim()])
-    if (decision?.signature !== signature) decision = { signature, key: crypto.randomUUID() }
+    if (decision?.signature !== signature) decision = { signature, key: safeRandomUuid() }
     busy.value = true
     decisionFailed.value = false
     try {
@@ -646,7 +648,7 @@ export function useJobBoardWorkspace() {
       !scope ||
       busy.value ||
       draft.value ||
-      !rows.value.includes(card) ||
+      !rows.value.some((item) => item.id === card.id) ||
       card.status === target ||
       target === 'filled'
     )
@@ -711,7 +713,7 @@ export function useJobBoardWorkspace() {
           p_expected_version: lifecycle.version,
           p_action: 'duplicate',
           p_payload: {},
-          p_request_id: crypto.randomUUID(),
+          p_request_id: safeRandomUuid(),
         },
         ctx.signal,
       )
@@ -811,7 +813,7 @@ export function useJobBoardWorkspace() {
               p_expected_version: lifecycle.version,
               p_action: 'duplicate',
               p_payload: {},
-              p_request_id: crypto.randomUUID(),
+              p_request_id: safeRandomUuid(),
             },
             ctx.signal,
           )

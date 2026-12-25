@@ -13,6 +13,7 @@ import {
   sleepWithSignal,
   type RpcErrorKind,
 } from './read-retry'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 
 export type { NativeRpcName, NativeRpcRequestMap, NativeRpcResponseMap, RpcErrorKind }
 export { classifyRpcError, errorMessage, httpStatus }
@@ -176,7 +177,7 @@ export async function executeScopedRpc(
     const query = client.rpc(route, args)
     const builder = (options.rowId ? query.eq('id', options.rowId) : query)
       .setHeader('Authorization', 'Bearer ' + activeSession.access_token)
-      .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)]))
+      .abortSignal(abortSignalAny([signal, abortSignalTimeout(RPC_TIMEOUT_MS)]))
     let data: unknown
     let error: unknown
     let status: number | undefined

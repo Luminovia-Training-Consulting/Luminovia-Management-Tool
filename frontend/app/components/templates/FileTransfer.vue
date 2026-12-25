@@ -27,6 +27,9 @@ import {
   type LibraryFile,
 } from '~/lib/files'
 import { formatDateTimeDe } from '~/lib/format-cache'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { invalidateDomainQueries } from '~/lib/query-client'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import type { RequestContext } from '~/lib/scoped-rpc'
 
 type UploadMode = 'course' | 'personal' | 'job'
@@ -40,7 +43,7 @@ interface QueuedFile {
 }
 
 const props = defineProps<{ ctx: RequestContext; teaching: boolean; item?: LibraryFile }>()
-const emit = defineEmits<{ saved: [] }>()
+const emit = defineEmits<{ saved: []; partial: [] }>()
 const config = useRuntimeConfig().public
 const { capabilities } = useInstallation()
 
@@ -67,7 +70,7 @@ const pending = ref(false)
 const retry = ref(0)
 const ctrl = new AbortController()
 onScopeDispose(() => ctrl.abort())
-const ctx = { ...props.ctx, signal: AbortSignal.any([ctrl.signal, props.ctx.signal]) }
+const ctx = { ...props.ctx, signal: abortSignalAny([ctrl.signal, props.ctx.signal]) }
 
 const filteredCourses = computed(() => {
   const term = courseSearch.value.trim().toLocaleLowerCase('de')
@@ -128,7 +131,7 @@ watch([uploadMode, scope, search, retry], (_, __, cleanup) => {
   job.value = ''
   if (uploadMode.value !== 'job') return
   const request = new AbortController()
-  lookup = AbortSignal.any([request.signal, ctx.signal])
+  lookup = abortSignalAny([request.signal, ctx.signal])
   pending.value = true
   const timer = setTimeout(() => void loadJobs(), 240)
   cleanup(() => {
@@ -143,7 +146,7 @@ watch(
   (_, __, cleanup) => {
     if (props.item || uploadMode.value !== 'course' || courses.value.length) return
     const request = new AbortController()
-    const signal = AbortSignal.any([request.signal, ctx.signal])
+    const signal = abortSignalAny([request.signal, ctx.signal])
     courseLoading.value = true
     courseError.value = ''
     cleanup(() => request.abort())
@@ -187,7 +190,7 @@ function enqueue(files: File[]) {
   if (props.item) {
     const single = files[0]
     if (!single) return
-    queue.value = [{ id: crypto.randomUUID(), file: single, status: 'ready' }]
+    queue.value = [{ id: safeRandomUuid(), file: single, status: 'ready' }]
     return
   }
   const existing = new Set(
@@ -198,7 +201,7 @@ function enqueue(files: File[]) {
     const signature = `${file.name}:${file.size}:${file.lastModified}`
     if (existing.has(signature)) continue
     existing.add(signature)
-    additions.push({ id: crypto.randomUUID(), file, status: 'ready' })
+    additions.push({ id: safeRandomUuid(), file, status: 'ready' })
   }
   if (additions.length) queue.value = [...queue.value, ...additions]
 }
@@ -292,9 +295,18 @@ async function submit() {
       }
     }
     if (!ctx.signal.aborted) {
-      if (succeeded > 0) emit('saved')
+      if (succeeded > 0) {
+        invalidateDomainQueries('files:discovery', 'course-job-files:')
+      }
       if (failed > 0) {
-        error.value = `${failed} von ${pendingItems.length} Datei(en) konnten nicht hochgeladen werden.`
+        if (succeeded > 0) {
+          emit('partial')
+          error.value = `${succeeded} hochgeladen; ${failed} von ${pendingItems.length} Datei(en) konnten nicht hochgeladen werden.`
+        } else {
+          error.value = `${failed} von ${pendingItems.length} Datei(en) konnten nicht hochgeladen werden.`
+        }
+      } else if (succeeded > 0) {
+        emit('saved')
       }
     }
   } catch (cause) {

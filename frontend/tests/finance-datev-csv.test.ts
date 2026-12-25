@@ -38,7 +38,7 @@ describe('DATEV Buchungsstapel CSV export', () => {
     expect(csv).toContain('Umsatz (ohne Soll/Haben-Kz);Soll/Haben-Kennzeichen;WKZ Umsatz;')
     expect(csv).toContain('1234,56;S;EUR;;;;8400;10000;;2412;RE-2026-001;;;')
     expect(csv).toContain('"\'=SUM(A1:A2); Seminargebühr ""Pro"""')
-    expect(csv).toContain('49,50;H;EUR;;;;8400;10000;;0501;GS-1;;;Korrektur')
+    expect(csv).toContain('49,50;H;EUR;;;;10000;8400;;0501;GS-1;;;Korrektur')
     const splitCsvFields = (line: string): string[] => {
       const fields: string[] = []
       let current = ''

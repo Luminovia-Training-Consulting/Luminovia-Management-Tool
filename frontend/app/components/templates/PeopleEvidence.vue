@@ -4,6 +4,7 @@ import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileUpload from '~/components/molecules/ProfileUpload.vue'
 import PeopleQualifications from '~/components/templates/PeopleQualifications.vue'
+import { abortSignalAny } from '~/lib/abort-signal'
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
@@ -114,7 +115,7 @@ watch(
   async (_, __, cleanup) => {
     const ctrl = new AbortController()
     cleanup(() => ctrl.abort())
-    const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
+    const signal = abortSignalAny([props.ctx.signal, ctrl.signal])
     const ctx = { ...props.ctx, signal }
     context = ctx
     activeCtx.value = ctx

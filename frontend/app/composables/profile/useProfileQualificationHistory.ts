@@ -6,6 +6,7 @@ import { downloadCsv, downloadJson } from '~/lib/csv-export'
 import { readQualificationDirectory, type Profile, type Qualification } from '~/lib/profile'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import { fromSelectValue, selectItem } from '~/lib/select-items'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 const historyItemSchema = z.object({
   id: z.uuid(),
@@ -112,7 +113,7 @@ export function useProfileQualificationHistory(opts: {
     historyController?.abort()
     const ctrl = new AbortController()
     historyController = ctrl
-    const signal = AbortSignal.any([baseSignal, ctrl.signal])
+    const signal = abortSignalAny([baseSignal, ctrl.signal])
     historyLoading.value = true
     historyError.value = undefined
     if (!append) {
@@ -155,7 +156,7 @@ export function useProfileQualificationHistory(opts: {
     historyController?.abort()
     const ctrl = new AbortController()
     historyController = ctrl
-    const signal = AbortSignal.any([baseSignal, ctrl.signal])
+    const signal = abortSignalAny([baseSignal, ctrl.signal])
     historyOpen.value = true
     historyTopicsLoading.value = true
     historyError.value = undefined

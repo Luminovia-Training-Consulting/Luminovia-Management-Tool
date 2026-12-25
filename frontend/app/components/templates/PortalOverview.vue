@@ -75,7 +75,8 @@ const showFinance = ref(false)
 const financeRows = shallowRef<DashboardFinancialSummaryRow[]>()
 const financeState = ref<'idle' | 'loading' | 'unavailable' | 'denied'>('idle')
 const pendingSubstitutions = ref(0)
-const todayAvailable = shallowRef<AvailabilityEntry | null>(null)
+const todayAvailableEntries = shallowRef<AvailabilityEntry[]>([])
+const todayAvailable = computed(() => todayAvailableEntries.value[0] ?? null)
 const todayUnavailable = shallowRef<AvailabilityEntry | null>(null)
 const availabilityBusy = ref(false)
 const availabilityError = ref('')
@@ -218,7 +219,7 @@ watch(actor, () => {
   financeRows.value = undefined
   financeState.value = 'idle'
   pendingSubstitutions.value = 0
-  todayAvailable.value = null
+  todayAvailableEntries.value = []
   todayUnavailable.value = null
   availabilityError.value = ''
   upcomingCourses.value = []
@@ -332,18 +333,12 @@ function todayBounds() {
   }
 }
 
-function isSingleDayEntry(entry: AvailabilityEntry, fromMs: number, toMs: number): boolean {
-  const entryStart = Date.parse(entry.starts_at)
-  const entryEnd = Date.parse(entry.ends_at)
-  return Number.isFinite(entryStart) && Number.isFinite(entryEnd) && entryStart >= fromMs && entryEnd <= toMs
-}
-
 watch(
   [actor, () => scope.value?.teaching, online],
   async ([uid, isTeaching, isOnline], _, cleanup) => {
     lecturerWidgetController?.abort()
     pendingSubstitutions.value = 0
-    todayAvailable.value = null
+    todayAvailableEntries.value = []
     todayUnavailable.value = null
     availabilityError.value = ''
     const currentSession = session.value
@@ -363,24 +358,116 @@ watch(
       ).length
     }
     if (availResult.status === 'fulfilled') {
-      todayAvailable.value = availResult.value.find((entry) => entry.kind === 'available') ?? null
+      todayAvailableEntries.value = availResult.value.filter((entry) => entry.kind === 'available')
       todayUnavailable.value = availResult.value.find((entry) => entry.kind === 'unavailable') ?? null
     }
   },
   { immediate: true },
 )
 
+async function refreshTodayAvailability(
+  ctx: {
+    client: NonNullable<typeof client>
+    session: NonNullable<typeof session.value>
+    signal: AbortSignal
+  },
+  fromIso: string,
+  toIso: string,
+) {
+  const refreshed = await readMyAvailability(ctx, fromIso, toIso, true)
+  if (!ctx.signal.aborted) {
+    todayAvailableEntries.value = refreshed.filter((entry) => entry.kind === 'available')
+    todayUnavailable.value = refreshed.find((entry) => entry.kind === 'unavailable') ?? null
+  }
+}
+
+async function clearTodayFromEntry(
+  ctx: {
+    client: NonNullable<typeof client>
+    session: NonNullable<typeof session.value>
+    signal: AbortSignal
+  },
+  entry: AvailabilityEntry,
+  fromMs: number,
+  toMs: number,
+  fromIso: string,
+  toIso: string,
+) {
+  const entryStart = Date.parse(entry.starts_at)
+  const entryEnd = Date.parse(entry.ends_at)
+  if (entryEnd <= fromMs || entryStart >= toMs) return
+  if (entryStart >= fromMs && entryEnd <= toMs) {
+    await removeAvailability(ctx, entry.id, entry.version)
+    return
+  }
+  if (entryStart < fromMs && entryEnd > toMs) {
+    // Create the trailing segment first so the original block stays intact if creation fails.
+    const tailId = await saveAvailability(ctx, {
+      kind: entry.kind,
+      starts_at: toIso,
+      ends_at: entry.ends_at,
+      time_zone: entry.time_zone,
+      notes: entry.notes,
+      share_with_management: entry.share_with_management,
+    })
+    try {
+      await saveAvailability(ctx, {
+        id: entry.id,
+        version: entry.version,
+        kind: entry.kind,
+        starts_at: entry.starts_at,
+        ends_at: fromIso,
+        time_zone: entry.time_zone,
+        notes: entry.notes,
+        share_with_management: entry.share_with_management,
+      })
+    } catch (trimError) {
+      await removeAvailability(ctx, tailId, 1).catch(() => undefined)
+      throw trimError
+    }
+    return
+  }
+  if (entryStart < fromMs) {
+    await saveAvailability(ctx, {
+      id: entry.id,
+      version: entry.version,
+      kind: entry.kind,
+      starts_at: entry.starts_at,
+      ends_at: fromIso,
+      time_zone: entry.time_zone,
+      notes: entry.notes,
+      share_with_management: entry.share_with_management,
+    })
+    return
+  }
+  await saveAvailability(ctx, {
+    id: entry.id,
+    version: entry.version,
+    kind: entry.kind,
+    starts_at: toIso,
+    ends_at: entry.ends_at,
+    time_zone: entry.time_zone,
+    notes: entry.notes,
+    share_with_management: entry.share_with_management,
+  })
+}
+
 async function toggleTodayAvailability() {
   const currentSession = session.value
   if (!client || !currentSession || availabilityBusy.value) return
   const { fromMs, toMs, fromIso, toIso, zone } = todayBounds()
-  const existingAvailable = todayAvailable.value
-  if (!existingAvailable && todayUnavailable.value) {
+  const existingEntries = todayAvailableEntries.value
+  if (!existingEntries.length && todayUnavailable.value) {
     availabilityError.value = 'Für heute besteht eine Abwesenheit – bitte im Kalender anpassen.'
     return
   }
-  if (existingAvailable && !isSingleDayEntry(existingAvailable, fromMs, toMs)) {
-    availabilityError.value = 'Mehrtägige Verfügbarkeit bitte direkt im Kalender anpassen.'
+  const hasInvalidBounds = existingEntries.some((entry) => {
+    const startMs = Date.parse(entry.starts_at)
+    const endMs = Date.parse(entry.ends_at)
+    return !Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs
+  })
+  if (hasInvalidBounds) {
+    availabilityError.value = 'Verfügbarkeit konnte nicht aktualisiert werden.'
     return
   }
   toggleAbortController?.abort()
@@ -390,9 +477,10 @@ async function toggleTodayAvailability() {
   availabilityError.value = ''
   const ctx = { client, session: currentSession, signal: controller.signal }
   try {
-    if (existingAvailable) {
-      await removeAvailability(ctx, existingAvailable.id, existingAvailable.version)
-      if (!controller.signal.aborted) todayAvailable.value = null
+    if (existingEntries.length) {
+      for (const entry of existingEntries) {
+        await clearTodayFromEntry(ctx, entry, fromMs, toMs, fromIso, toIso)
+      }
     } else {
       await saveAvailability(ctx, {
         kind: 'available',
@@ -402,15 +490,12 @@ async function toggleTodayAvailability() {
         notes: 'Über Übersicht als verfügbar markiert',
         share_with_management: true,
       })
-      const refreshed = await readMyAvailability(ctx, fromIso, toIso, true)
-      if (!controller.signal.aborted) {
-        todayAvailable.value = refreshed.find((entry) => entry.kind === 'available') ?? null
-        todayUnavailable.value = refreshed.find((entry) => entry.kind === 'unavailable') ?? null
-      }
     }
+    await refreshTodayAvailability(ctx, fromIso, toIso)
   } catch {
     if (!controller.signal.aborted) {
       availabilityError.value = 'Verfügbarkeit konnte nicht aktualisiert werden.'
+      await refreshTodayAvailability(ctx, fromIso, toIso).catch(() => undefined)
     }
   } finally {
     if (toggleAbortController === controller) {
@@ -862,6 +947,17 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
           :ui="{ body: 'min-w-0 p-4' }"
         >
           <Agenda compact default-scope="courses" />
+        </UCard>
+        <UCard
+          v-else-if="rolesError"
+          :class="cn(portalCardClass({ accent: 'blue', surface: 'tile' }), 'min-w-0')"
+          :ui="{ body: 'min-w-0 p-4' }"
+        >
+          <AsyncState
+            :state="rolesError"
+            message="Kalenderansicht konnte nicht geladen werden."
+            @retry="retryRoles"
+          />
         </UCard>
       </div>
       <AssignmentPreview

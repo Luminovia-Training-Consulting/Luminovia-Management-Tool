@@ -13,6 +13,7 @@ import {
   peekPortalQuery,
   portalDomainKey,
 } from '~/lib/query-client'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const feeRowsSchema = z.array(
   z.object({
@@ -335,7 +336,7 @@ export function useCourseWorkspaceJobs(
           p_expected_version: lifecycle.version,
           p_action: 'archived',
           p_payload: {},
-          p_request_id: crypto.randomUUID(),
+          p_request_id: safeRandomUuid(),
         },
         active.signal,
       )

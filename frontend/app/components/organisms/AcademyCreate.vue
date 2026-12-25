@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import AcademyScope from '~/components/molecules/AcademyScope.vue'
 import type { Creation, Scope } from '~/lib/academy-admin'
 import type { AcademyAdministration } from '~/lib/academy-schema'
+import { safeRandomUuid } from '~/lib/random-uuid'
 const props = defineProps<{ kind: Creation['kind']; directory: AcademyAdministration; busy: boolean }>()
 const emit = defineEmits<{ create: [entry: Creation, requestId: string] }>()
 const modeItems: Array<{ label: string; value: 'invite' | 'password' }> = [
@@ -25,7 +26,7 @@ watch(
 )
 function submit() {
   if (props.busy) return
-  key ??= crypto.randomUUID()
+  key ??= safeRandomUuid()
   const entry: Creation =
     props.kind === 'organisation'
       ? { kind: 'organisation', name: name.value, zone: zone.value }

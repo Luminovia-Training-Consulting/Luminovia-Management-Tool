@@ -15,6 +15,7 @@ import {
 import type { ScormLaunch, ScormPackageReview } from '~/lib/scorm-package'
 import { scormRuntimeAddress, type ScormRuntimeConfig } from '~/lib/scorm-runtime-address'
 import { assertCurrent } from '~/lib/portal-setup'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import type { WorkspaceContext } from '~/lib/course-workspace'
 
 export interface UseCourseScormMaterialsOptions {
@@ -40,6 +41,7 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
   const catalogue = shallowRef<ScormPackageList>()
   const loading = ref(false)
   const loadError = ref(false)
+  const loadWarning = ref('')
   const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine !== false)
   const reloadTick = ref(0)
 
@@ -74,6 +76,7 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
   const runtimeUrl = shallowRef<URL | null>(null)
   const runtimeState = shallowRef<ScormRuntimeState | null>(null)
   const runtimeError = ref(false)
+  const runtimeSaveError = ref(false)
   const runtimeSaving = ref(false)
   const runtimeSaved = ref(false)
 
@@ -96,6 +99,7 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
   let pollTimer: ReturnType<typeof setInterval> | undefined
   const actionController = new AbortController()
   let pendingCommit: ScormCommitPayload | null = null
+  let lastFailedCommit: ScormCommitPayload | null = null
   let commitLoopActive = false
   let currentRevision = 0
 
@@ -141,9 +145,11 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
     runtimeUrl.value = null
     runtimeState.value = null
     runtimeError.value = false
+    runtimeSaveError.value = false
     runtimeSaving.value = false
     runtimeSaved.value = false
     pendingCommit = null
+    lastFailedCommit = null
     currentRevision = 0
   }
 
@@ -157,6 +163,7 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
     useRuntime.value = false
     publishError.value = ''
     publishNotice.value = ''
+    loadWarning.value = ''
     selectedId.value = ''
     openedId.value = ''
     withdrawing.value = null
@@ -184,6 +191,7 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
       void loadCourseScormPackages(scope.client, scope.session, run, controller.signal)
         .then((data) => {
           if (controller.signal.aborted) return
+          loadWarning.value = ''
           catalogue.value = data
           if (selectedId.value && !data.packages.some((pkg) => pkg.id === selectedId.value)) {
             selectedId.value = ''
@@ -194,7 +202,13 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
           }
         })
         .catch(() => {
-          if (!controller.signal.aborted) loadError.value = true
+          if (controller.signal.aborted) return
+          if (!catalogue.value) {
+            loadError.value = true
+          } else {
+            loadWarning.value =
+              'Aktualisierung der SCORM-Pakete fehlgeschlagen. Das aktive Paket bleibt geöffnet.'
+          }
         })
         .finally(() => {
           if (!controller.signal.aborted) loading.value = false
@@ -221,7 +235,7 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
 
   function handleFileChange(file: File | null) {
     reviewController?.abort()
-    chosen.value = file ? { file, clientId: crypto.randomUUID() } : null
+    chosen.value = file ? { file, clientId: safeRandomUuid() } : null
     reviewReport.value = null
     reviewError.value = ''
     reviewBusy.value = false
@@ -425,11 +439,9 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
     }
   }
 
-  async function loadRuntimeArchive(pkg: CourseScormPackage, lessonId: string) {
+  async function fetchRuntimeArchive(pkg: CourseScormPackage) {
     const scope = opts.ctx.value
-    if (!scope || typeof window === 'undefined') return
-    selectRuntimeLesson(pkg, lessonId)
-    if (!runtimeUrl.value) return
+    if (!scope || typeof window === 'undefined' || !runtimeUrl.value) return
     runtimeArchiveController?.abort()
     const controller = new AbortController()
     runtimeArchiveController = controller
@@ -474,6 +486,32 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
     }
   }
 
+  async function loadRuntimeArchive(pkg: CourseScormPackage, lessonId: string) {
+    const scope = opts.ctx.value
+    if (!scope || typeof window === 'undefined') return
+    runtimeArchiveError.value = false
+    selectRuntimeLesson(pkg, lessonId)
+    if (!runtimeUrl.value) return
+    await fetchRuntimeArchive(pkg)
+  }
+
+  function retryRuntimeArchive() {
+    const pkg = activePackage.value
+    if (!pkg || pkg.playback !== 'runtime' || runtimeSaving.value) return
+    runtimeArchiveError.value = false
+    if (!runtimeUrl.value || !runtimeLessonId.value) {
+      const initialLesson = pkg.lessons.find((item) => !pkg.completed.includes(item.id)) ?? pkg.lessons[0]
+      if (initialLesson) void loadRuntimeArchive(pkg, initialLesson.id)
+      return
+    }
+    if (!runtimeArchive.value) {
+      void fetchRuntimeArchive(pkg)
+    }
+    if (runtimeState.value === null && runtimeError.value) {
+      selectRuntimeLesson(pkg, runtimeLessonId.value)
+    }
+  }
+
   function selectRuntimeLesson(pkg: CourseScormPackage, lessonId: string) {
     if (runtimeSaving.value || typeof window === 'undefined') return
     const scope = opts.ctx.value
@@ -481,16 +519,21 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
     runtimeLessonController?.abort()
     const controller = new AbortController()
     runtimeLessonController = controller
-    const launchId = crypto.randomUUID()
+    const launchId = safeRandomUuid()
     runtimeLessonId.value = lessonId
     runtimeLaunchId.value = launchId
     runtimeUrl.value = scormRuntimeAddress(launchId, new URL(window.location.href), opts.runtimeConfig.value)
     runtimeState.value = null
     runtimeError.value = false
+    runtimeSaveError.value = false
     runtimeSaved.value = false
     pendingCommit = null
+    lastFailedCommit = null
     currentRevision = 0
     if (!runtimeUrl.value) return
+    if (!runtimeArchive.value && runtimeArchiveError.value) {
+      void fetchRuntimeArchive(pkg)
+    }
     void readCourseScormRuntime(
       scope.client,
       scope.session,
@@ -512,38 +555,67 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
     const pkg = activePackage.value
     const state = runtimeState.value
     if (!scope || !pkg || !state?.can_write) return
+    const targetLaunchId = runtimeLaunchId.value
+    const targetLessonId = runtimeLessonId.value
+    const targetRunId = opts.runId.value
     pendingCommit = cmi
+    lastFailedCommit = null
     if (commitLoopActive) return
     commitLoopActive = true
     runtimeSaving.value = true
     runtimeSaved.value = false
-    runtimeError.value = false
+    runtimeSaveError.value = false
+    let currentPayload: ScormCommitPayload | null = null
     try {
       while (pendingCommit && !actionController.signal.aborted) {
+        if (runtimeLaunchId.value !== targetLaunchId) {
+          pendingCommit = null
+          return
+        }
         const nextPayload = pendingCommit
+        currentPayload = nextPayload
         pendingCommit = null
         await assertCurrent(scope.client, scope.session)
-        currentRevision = await saveCourseScormRuntime(
+        const nextRevision = await saveCourseScormRuntime(
           scope.client,
           scope.session,
           {
-            runId: opts.runId.value,
+            runId: targetRunId,
             versionId: pkg.id,
-            itemId: runtimeLessonId.value,
-            sessionId: runtimeLaunchId.value,
+            itemId: targetLessonId,
+            sessionId: targetLaunchId,
             expectedRevision: currentRevision,
             cmi: nextPayload,
           },
           actionController.signal,
         )
+        if (runtimeLaunchId.value !== targetLaunchId) return
+        currentRevision = nextRevision
+        currentPayload = null
       }
-      if (!actionController.signal.aborted) runtimeSaved.value = true
+      if (!actionController.signal.aborted && runtimeLaunchId.value === targetLaunchId) {
+        runtimeSaved.value = true
+        lastFailedCommit = null
+      }
     } catch {
-      if (!actionController.signal.aborted) runtimeError.value = true
+      if (!actionController.signal.aborted && runtimeLaunchId.value === targetLaunchId) {
+        lastFailedCommit = pendingCommit ?? currentPayload
+        pendingCommit = null
+        runtimeSaveError.value = true
+      }
     } finally {
       commitLoopActive = false
-      if (!actionController.signal.aborted) runtimeSaving.value = false
+      if (!actionController.signal.aborted && runtimeLaunchId.value === targetLaunchId) {
+        runtimeSaving.value = false
+      }
     }
+  }
+
+  function retryRuntimeCommit() {
+    if (runtimeSaving.value || !lastFailedCommit) return
+    const payload = lastFailedCommit
+    lastFailedCommit = null
+    void commitRuntime(payload)
   }
 
   async function confirmWithdraw() {
@@ -585,6 +657,7 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
     visible,
     loading,
     loadError,
+    loadWarning,
     runtimeAvailable,
     selectedId,
     chosenPackage,
@@ -614,6 +687,7 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
     runtimeUrl,
     runtimeState,
     runtimeError,
+    runtimeSaveError,
     runtimeSaving,
     runtimeSaved,
     reload,
@@ -624,6 +698,8 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
     selectPackage,
     openSelectedPackage,
     completeStaticLesson,
+    retryRuntimeArchive,
+    retryRuntimeCommit,
     selectRuntimeLesson,
     commitRuntime,
     confirmWithdraw,

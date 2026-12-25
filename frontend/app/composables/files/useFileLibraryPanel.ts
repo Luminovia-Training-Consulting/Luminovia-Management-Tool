@@ -26,6 +26,8 @@ import {
 } from '~/lib/query-client'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import { selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const FILES_CACHE_PREFIX = 'files:discovery'
 const FILES_TTL_MS = 30_000
@@ -332,7 +334,7 @@ export function useFileLibraryPanel(props: FileLibraryPanelProps, deps: FileLibr
     batchTotal.value = zipEligibleRows.value.length
     issue.value = message.value = ''
     count.value = 0
-    const signal = AbortSignal.any([props.ctx.signal, controller.signal])
+    const signal = abortSignalAny([props.ctx.signal, controller.signal])
     try {
       const data = await fileArchive({ ...props.ctx, signal }, config, zipEligibleRows.value, (value) => {
         if (!signal.aborted) count.value = value
@@ -361,7 +363,7 @@ export function useFileLibraryPanel(props: FileLibraryPanelProps, deps: FileLibr
     archiveTargets.value = []
     issue.value = message.value = ''
     count.value = 0
-    const signal = AbortSignal.any([props.ctx.signal, controller.signal])
+    const signal = abortSignalAny([props.ctx.signal, controller.signal])
     let done = 0
     let failed = 0
     const removedIds = new Set<string>()
@@ -456,7 +458,7 @@ export function useFileLibraryPanel(props: FileLibraryPanelProps, deps: FileLibr
     labelDialogOpen.value = false
     issue.value = message.value = ''
     count.value = 0
-    const signal = AbortSignal.any([props.ctx.signal, controller.signal])
+    const signal = abortSignalAny([props.ctx.signal, controller.signal])
     let done = 0
     let failed = 0
     const updated = new Map<string, { folder: string; tags: string[]; version: number }>()
@@ -554,7 +556,7 @@ export function useFileLibraryPanel(props: FileLibraryPanelProps, deps: FileLibr
     batchTotal.value = files.length
     issue.value = message.value = ''
     count.value = 0
-    const signal = AbortSignal.any([props.ctx.signal, controller.signal])
+    const signal = abortSignalAny([props.ctx.signal, controller.signal])
     let done = 0
     let failed = 0
     let labelFailed = 0
@@ -569,7 +571,7 @@ export function useFileLibraryPanel(props: FileLibraryPanelProps, deps: FileLibr
             config,
             { scope: 'personal', kind: selectedKind },
             file,
-            crypto.randomUUID(),
+            safeRandomUuid(),
             signal,
           )
           if (folderName) {
@@ -710,13 +712,14 @@ export function useFileLibraryPanel(props: FileLibraryPanelProps, deps: FileLibr
   }
 
   function discoveryLogicalKey() {
-    return `${FILES_CACHE_PREFIX}:${JSON.stringify(filters.value)}`
+    const { search, kind, folder, tag, mine } = filters.value
+    return `${FILES_CACHE_PREFIX}:${JSON.stringify([search, kind, folder, tag, mine])}`
   }
 
   async function load(append = false) {
     request?.abort()
     request = new AbortController()
-    const signal = AbortSignal.any([props.ctx.signal, request.signal])
+    const signal = abortSignalAny([props.ctx.signal, request.signal])
     const logicalKey = discoveryLogicalKey()
     const cacheKeyId = `${props.ctx.session.user.id}:${logicalKey}`
     const cacheKey = portalDomainKey(props.ctx.session.user.id, logicalKey)
@@ -776,7 +779,7 @@ export function useFileLibraryPanel(props: FileLibraryPanelProps, deps: FileLibr
     () => props.ctx.session.user.id,
     (id, prev) => {
       if (prev && prev !== id) {
-        filters.value = { search: '', tag: '', folder: '', kind: '', mine: false }
+        filters.value = { search: '', kind: '', folder: '', tag: '', mine: false }
         scopeFilter.value = ''
         statusFilter.value = ''
         sort.value = 'date_desc'

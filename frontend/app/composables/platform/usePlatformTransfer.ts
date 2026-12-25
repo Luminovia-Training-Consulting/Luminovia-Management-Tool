@@ -18,6 +18,8 @@ import { assertCurrent } from '~/lib/portal-setup'
 import { resumeTemplate, templateAccess, templateReceipt, type TemplateReceipt } from '~/lib/template-removal'
 import type { PlatformAction, PlatformPlan, PlatformPlanResult } from '../../../shared/platform/contracts'
 import { resourcePlan } from '../../../shared/platform/resources'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 /** Manages JSON platform plan authoring, target search, preview, execution, and export flows. */
 export function usePlatformTransfer(baseCtx: AdminContext) {
@@ -63,7 +65,7 @@ export function usePlatformTransfer(baseCtx: AdminContext) {
       )?.revision,
   )
   const controller = new AbortController()
-  const ctx = { ...baseCtx, signal: AbortSignal.any([controller.signal, baseCtx.signal]) }
+  const ctx = { ...baseCtx, signal: abortSignalAny([controller.signal, baseCtx.signal]) }
   onScopeDispose(() => controller.abort())
   let previous: { text: string; id: string } | undefined
 
@@ -140,7 +142,7 @@ export function usePlatformTransfer(baseCtx: AdminContext) {
       return
     }
     const text = JSON.stringify(doc)
-    if (previous?.text !== text) previous = { text, id: crypto.randomUUID() }
+    if (previous?.text !== text) previous = { text, id: safeRandomUuid() }
     const id = previous.id
     await run('preview', async () => {
       if (doc.operations[0]?.action === 'delete') {

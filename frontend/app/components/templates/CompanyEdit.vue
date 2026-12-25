@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import { useDirtyGuard } from '~/composables/useDirtyGuard'
+import { abortSignalAny } from '~/lib/abort-signal'
 import { editFields, freshFields, saveCompanyFields, type CompanyDraft } from '~/lib/company-edits'
 import type { CompanyContext, Company, CompanyContact } from '~/lib/company-directory'
 import type { PeopleContext } from '~/lib/people-details'
@@ -12,6 +14,7 @@ import {
   isValidDirectPassword,
 } from '~/lib/people-management'
 import { readProfileRoles } from '~/lib/profile'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const props = defineProps<{ ctx: CompanyContext; company?: Company; person?: CompanyContact | null }>()
 const emit = defineEmits<{ cancel: []; saved: [id: string, note?: string] }>()
@@ -73,6 +76,20 @@ const peopleCtx = computed<PeopleContext | undefined>(() =>
 const canProvisionAccount = computed(() =>
   Boolean(isCreatingCompany.value && peopleCtx.value && canEditRoles(peopleCtx.value)),
 )
+const isDirty = computed(() => {
+  if (busy.value || !original.value || createdCompanyId.value) return false
+  const base = original.value
+  const current = draft.value
+  const fieldsDirty = (Object.keys(base) as Array<keyof CompanyDraft>).some(
+    (key) => current[key] !== base[key],
+  )
+  if (fieldsDirty) return true
+  if (isCreatingCompany.value && inviteAccount.value && canProvisionAccount.value) {
+    return true
+  }
+  return false
+})
+useDirtyGuard(isDirty)
 
 watch(accountMode, (mode) => {
   if (mode === 'create' && !accountPassword.value) accountPassword.value = generateTemporaryPassword()
@@ -83,7 +100,7 @@ watch(
   async (_, __, cleanup) => {
     const ctrl = new AbortController()
     cleanup(() => ctrl.abort())
-    const ctx = { ...props.ctx, signal: AbortSignal.any([ctrl.signal, props.ctx.signal]) }
+    const ctx = { ...props.ctx, signal: abortSignalAny([ctrl.signal, props.ctx.signal]) }
     context = ctx
     original.value = undefined
     failed.value = false
@@ -156,7 +173,7 @@ async function submit() {
       const name = accountName.value.trim()
       const mode = accountMode.value
       const opKey = JSON.stringify([mode, companyId, email, name])
-      const idemKey = keys.get(opKey) ?? crypto.randomUUID()
+      const idemKey = keys.get(opKey) ?? safeRandomUuid()
       keys.set(opKey, idemKey)
       if (mode === 'invite') {
         const result = await invitePerson(

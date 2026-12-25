@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
+import { abortSignalAny } from '~/lib/abort-signal'
 import { companyFailure } from '~/lib/company-directory'
 import { getNumberFormatter } from '~/lib/format-cache'
 import {
@@ -12,6 +13,9 @@ import {
   type PeopleContext,
 } from '~/lib/people-details'
 import { scopedRpc } from '~/lib/scoped-rpc'
+
+const MAX_CACHED_LECTURERS = 100
+const MAX_SCORES_PER_LECTURER = 500
 
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
@@ -89,8 +93,13 @@ const avgFormatter = getNumberFormatter('de-DE', {
   maximumFractionDigits: 1,
 })
 
+function touchMap<K, V>(map: Map<K, V>, key: K, value: V) {
+  if (map.has(key)) map.delete(key)
+  map.set(key, value)
+}
+
 function updateSummary(lecturerId: string, data: CompanyFeedback) {
-  lecturerTopics.value = {
+  const nextTopics = {
     ...lecturerTopics.value,
     [lecturerId]: data.qualifications.map((topic) => ({
       id: topic.id,
@@ -100,34 +109,47 @@ function updateSummary(lecturerId: string, data: CompanyFeedback) {
   let bucket = seenScores.get(lecturerId)
   if (!bucket) {
     bucket = new Map()
-    seenScores.set(lecturerId, bucket)
   }
+  touchMap(seenScores, lecturerId, bucket)
   for (const item of data.reviews) {
-    bucket.set(item.id, item.score)
+    touchMap(bucket, item.id, item.score)
+    while (bucket.size > MAX_SCORES_PER_LECTURER) {
+      const oldestScoreId = bucket.keys().next().value
+      if (oldestScoreId === undefined) break
+      bucket.delete(oldestScoreId)
+    }
   }
+  const nextRatings = { ...ratings.value }
+  while (seenScores.size > MAX_CACHED_LECTURERS) {
+    const oldestLecturerId = seenScores.keys().next().value
+    if (oldestLecturerId === undefined) break
+    seenScores.delete(oldestLecturerId)
+    ratingValues.delete(oldestLecturerId)
+    delete nextRatings[oldestLecturerId]
+    delete nextTopics[oldestLecturerId]
+  }
+  lecturerTopics.value = nextTopics
   if (!bucket.size) {
     ratingValues.delete(lecturerId)
-    const next = { ...ratings.value }
-    delete next[lecturerId]
-    ratings.value = next
+    delete nextRatings[lecturerId]
+    ratings.value = nextRatings
     return
   }
   let total = 0
   for (const score of bucket.values()) total += score
   ratingValues.set(lecturerId, total / bucket.size)
-  ratings.value = {
-    ...ratings.value,
-    [lecturerId]: {
-      avg: avgFormatter.format(total / bucket.size),
-      count: bucket.size,
-    },
+  nextRatings[lecturerId] = {
+    avg: avgFormatter.format(total / bucket.size),
+    count: bucket.size,
   }
+  ratings.value = nextRatings
 }
 
 function removeScoreEntry(lecturerId: string, reviewId: string) {
   const bucket = seenScores.get(lecturerId)
   if (!bucket || !bucket.delete(reviewId)) return
   if (!bucket.size) {
+    seenScores.delete(lecturerId)
     ratingValues.delete(lecturerId)
     const next = { ...ratings.value }
     delete next[lecturerId]
@@ -220,7 +242,7 @@ watch(
   async (_, __, cleanup) => {
     const ctrl = new AbortController()
     cleanup(() => ctrl.abort())
-    const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
+    const signal = abortSignalAny([props.ctx.signal, ctrl.signal])
     failure.value = undefined
     list.value = undefined
     selected.value = ''
@@ -255,7 +277,7 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
   if (!selected.value) return
   const ctrl = new AbortController()
   cleanup(() => ctrl.abort())
-  const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
+  const signal = abortSignalAny([props.ctx.signal, ctrl.signal])
   try {
     const result = await companyFeedback(
       { ...props.ctx, signal },

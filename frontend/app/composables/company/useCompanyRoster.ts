@@ -14,6 +14,7 @@ import {
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { selectItem } from '~/lib/select-items'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 export type RosterStatusFilter = 'all' | 'allowed' | 'blocked' | 'pool'
 export type RosterBulkAction = 'block' | 'unblock' | null
@@ -29,7 +30,7 @@ export interface CompanyRosterProps {
 export function useCompanyRoster(props: CompanyRosterProps) {
   const ctrl = new AbortController()
   onScopeDispose(() => ctrl.abort())
-  const ctx = { ...props.ctx, signal: AbortSignal.any([ctrl.signal, props.ctx.signal]) }
+  const ctx = { ...props.ctx, signal: abortSignalAny([ctrl.signal, props.ctx.signal]) }
 
   const roster = shallowRef<Roster>()
   const list = shallowRef<Restrictions>()

@@ -6,6 +6,7 @@ import { selectItem, type PortalSelectItem } from '~/lib/select-items'
 import { portalCardClass } from '~/lib/tones'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import { abortSignalAny } from '~/lib/abort-signal'
 const props = defineProps<{ ctx: RequestContext; company?: string }>()
 const saved = ref<CustomerVisibility>(),
   mode = ref<CustomerVisibility['mode']>('scheduled'),
@@ -39,7 +40,7 @@ async function request(write = false) {
   activeController?.abort()
   const controller = new AbortController()
   activeController = controller
-  const signal = AbortSignal.any([controller.signal, props.ctx.signal])
+  const signal = abortSignalAny([controller.signal, props.ctx.signal])
   const scopedCtx = { ...props.ctx, signal }
   busy.value = true
   message.value = ''

@@ -38,6 +38,7 @@ import {
   type TimesheetSession,
   type TimesheetState,
 } from '~/lib/timesheets'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 export type TimesheetSortOrder = 'date_desc' | 'date_asc' | 'minutes_desc' | 'title_asc'
 export type TimesheetPeriodPreset = 'this_month' | 'last_month' | 'last_30' | 'last_90'
@@ -326,7 +327,7 @@ export function useFinanceTimesheets(props: FinanceTimesheetsProps, deps: Financ
     const target = slot ?? editableSessions.value[0]
     if (!target) return
     editorError.value = ''
-    editorId.value = crypto.randomUUID()
+    editorId.value = safeRandomUuid()
     editorVersion.value = 0
     editorDraft.session_id = target.id
     editorDraft.starts_local = toLocalDatetimeInput(target.starts_at, target.time_zone)
@@ -440,7 +441,7 @@ export function useFinanceTimesheets(props: FinanceTimesheetsProps, deps: Financ
             await manageTimesheet(ctx, {
               id: target.id,
               action,
-              requestId: crypto.randomUUID(),
+              requestId: safeRandomUuid(),
               expectedVersion: target.version,
               reason,
             })

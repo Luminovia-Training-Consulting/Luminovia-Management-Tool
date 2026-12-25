@@ -17,6 +17,7 @@ import {
 import { downloadCsv } from '~/lib/csv-export'
 import { deCollator } from '~/lib/format-cache'
 import { scopedRpc } from '~/lib/scoped-rpc'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 const CompanyRoster = defineAsyncComponent(() => import('~/components/templates/CompanyRoster.vue'))
 
@@ -111,7 +112,7 @@ function setContext(next: CompanyContext | undefined) {
     return
   }
   bridgeCtrl = new AbortController()
-  activeCtx.value = { ...next, signal: AbortSignal.any([bridgeCtrl.signal, next.signal]) }
+  activeCtx.value = { ...next, signal: abortSignalAny([bridgeCtrl.signal, next.signal]) }
   void loadCompanies(true)
 }
 

@@ -1,34 +1,53 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import { contactPrivacy, topicPrivacy, type TopicPrivacy, type ContactPrivacy } from '~/lib/profile-privacy'
 import { portalCardClass } from '~/lib/tones'
-const { ctx } = defineProps<{ ctx: RequestContext }>()
+const props = defineProps<{ ctx: RequestContext; phone?: string | null }>()
 const contact = ref<ContactPrivacy>(),
   topic = ref<TopicPrivacy>(),
+  topicSavedVisible = ref<boolean>(),
   busy = ref(false),
   message = ref('')
+watch(
+  () => props.phone,
+  (next) => {
+    if (contact.value && next !== undefined && contact.value.phone_number !== (next ?? null)) {
+      contact.value = { ...contact.value, phone_number: next ?? null }
+    }
+  },
+)
 async function request(kind: 'load' | 'contact' | 'topic') {
-  if (busy.value || ctx.signal.aborted) return
+  if (busy.value || props.ctx.signal.aborted) return
   busy.value = true
   message.value = ''
   try {
     if (kind === 'load') {
-      const [a, b] = await Promise.allSettled([contactPrivacy(ctx), topicPrivacy(ctx)])
+      const [a, b] = await Promise.allSettled([contactPrivacy(props.ctx), topicPrivacy(props.ctx)])
+      if (props.ctx.signal.aborted) return
       contact.value = a.status === 'fulfilled' ? a.value : undefined
       topic.value = b.status === 'fulfilled' ? b.value : undefined
+      topicSavedVisible.value = topic.value?.visible
       if (!contact.value || !topic.value)
         message.value = 'Ein Teil der Sichtbarkeitseinstellungen ist nicht verfügbar.'
       return
     }
-    if (kind === 'contact' && contact.value) contact.value = await contactPrivacy(ctx, contact.value)
-    else if (kind === 'topic' && topic.value) topic.value = await topicPrivacy(ctx, topic.value)
-    else return
+    if (kind === 'contact' && contact.value) {
+      const saved = await contactPrivacy(props.ctx, contact.value)
+      if (props.ctx.signal.aborted) return
+      contact.value = saved
+    } else if (kind === 'topic' && topic.value) {
+      const saved = await topicPrivacy(props.ctx, topic.value)
+      if (props.ctx.signal.aborted) return
+      topic.value = saved
+      topicSavedVisible.value = saved.visible
+    } else return
     message.value = 'Sichtbarkeit gespeichert.'
   } catch {
-    message.value = 'Änderung nicht bestätigt. Bitte lade die Einstellungen neu.'
+    if (!props.ctx.signal.aborted)
+      message.value = 'Änderung nicht bestätigt. Bitte lade die Einstellungen neu.'
   } finally {
-    busy.value = false
+    if (!props.ctx.signal.aborted) busy.value = false
   }
 }
 onMounted(() => void request('load'))
@@ -74,7 +93,7 @@ onMounted(() => void request('load'))
     <template v-if="topic">
       <UCheckbox
         :model-value="topic.visible"
-        :disabled="busy || (!topic.can_share && !topic.visible)"
+        :disabled="busy || (!topic.can_share && !topicSavedVisible)"
         label="Fachgebiete anzeigen"
         class="min-h-11 items-center"
         @update:model-value="topic.visible = $event === true"
@@ -83,7 +102,7 @@ onMounted(() => void request('load'))
         color="primary"
         variant="solid"
         class="justify-self-start"
-        :disabled="busy || (!topic.can_share && topic.visible)"
+        :disabled="busy || (!topic.can_share && (topic.visible || !topicSavedVisible))"
         @click="request('topic')"
         >Fachgebiete speichern</UButton
       >

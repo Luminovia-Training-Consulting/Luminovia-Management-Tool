@@ -7,12 +7,14 @@ import { adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
+import { assertCurrent } from '~/lib/portal-setup'
 import {
   invalidatePortalQueriesForUser,
   peekPortalQuery,
   portalDomainKey,
   swrPortalQuery,
 } from '~/lib/query-client'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import {
   failures,
@@ -54,6 +56,7 @@ const runtime = shallowRef<MailRuntime>()
 const failed = shallowRef<Delivery[]>()
 const error = ref<'unavailable' | 'denied'>()
 const editing = ref(false)
+const editSaving = ref(false)
 const busy = ref(false)
 const bulkBusy = ref(false)
 const queueBusy = ref<Protocol>()
@@ -61,6 +64,8 @@ const queueFeedback = ref<{ tone: 'success' | 'destructive'; text: string }>()
 const message = ref('')
 const messageTone = ref<'success' | 'destructive' | 'info'>('info')
 const retry = shallowRef<Delivery>()
+const retryEmail = ref('')
+const retryEmailError = ref('')
 const protocol = ref<Protocol>()
 const sendToSelf = ref(false)
 const failureSearch = ref('')
@@ -217,8 +222,11 @@ async function load(options?: { keepFeedback?: boolean; force?: boolean }) {
   const force = options?.force ?? false
   const entryKey = mailEntryKey()
   editing.value = false
+  editSaving.value = false
   error.value = undefined
   retry.value = undefined
+  retryEmail.value = ''
+  retryEmailError.value = ''
   protocol.value = undefined
   sendToSelf.value = false
   if (!options?.keepFeedback) {
@@ -254,6 +262,7 @@ async function load(options?: { keepFeedback?: boolean; force?: boolean }) {
 void load()
 
 async function onSaved() {
+  editSaving.value = false
   editing.value = false
   message.value = 'E-Mail-Einstellungen gespeichert.'
   messageTone.value = 'success'
@@ -264,6 +273,7 @@ async function queueConnectionTest(target: Protocol) {
   if (
     readOnly ||
     busy.value ||
+    editSaving.value ||
     bulkBusy.value ||
     queueBusy.value ||
     protocol.value ||
@@ -311,8 +321,34 @@ async function queueConnectionTest(target: Protocol) {
   }
 }
 
+function openRetry(item: Delivery) {
+  retry.value = item
+  retryEmail.value = item.kind === 'invitation' ? (item.recipient ?? '') : ''
+  retryEmailError.value = ''
+}
+
 async function confirm() {
-  if (busy.value || bulkBusy.value || queueBusy.value || (!retry.value && !protocol.value)) return
+  if (
+    busy.value ||
+    editSaving.value ||
+    bulkBusy.value ||
+    queueBusy.value ||
+    (!retry.value && !protocol.value)
+  )
+    return
+  let correctedInvitationEmail: string | undefined
+  if (retry.value?.kind === 'invitation') {
+    const normalizedOriginal = (retry.value.recipient ?? '').trim().toLowerCase()
+    const candidate = retryEmail.value.trim().toLowerCase()
+    const parsedEmail = z.email().max(254).safeParse(candidate)
+    if (!parsedEmail.success) {
+      retryEmailError.value = 'Bitte gib eine gültige E-Mail-Adresse ein.'
+      return
+    }
+    if (parsedEmail.data !== normalizedOriginal) {
+      correctedInvitationEmail = parsedEmail.data
+    }
+  }
   busy.value = true
   message.value = ''
   queueFeedback.value = undefined
@@ -327,10 +363,47 @@ async function confirm() {
         result.status === 'succeeded' ? 'success' : result.status === 'failed' ? 'destructive' : 'info'
     } else if (retry.value) {
       const row = retry.value
-      const signature = [row.kind, row.id, row.failed_at, row.recipient].join('|')
-      const key = keys.get(signature) ?? crypto.randomUUID()
+      const signature = correctedInvitationEmail
+        ? [row.kind, row.id, row.failed_at, row.recipient, correctedInvitationEmail].join('|')
+        : [row.kind, row.id, row.failed_at, row.recipient].join('|')
+      const key = keys.get(signature) ?? safeRandomUuid()
       keys.set(signature, key)
-      const result = await retryDelivery(props.ctx, row, key)
+      let result: string
+      if (correctedInvitationEmail) {
+        if (!mayRetry(props.ctx, row)) throw new Error('denied')
+        const snapshot = await failures(props.ctx)
+        const fresh = snapshot.find((item) => item.id === row.id && item.kind === row.kind)
+        if (
+          !fresh ||
+          !mayRetry(props.ctx, fresh) ||
+          fresh.failed_at !== row.failed_at ||
+          fresh.recipient !== row.recipient
+        )
+          throw new Error('changed')
+        await assertCurrent(props.ctx.client, props.ctx.session)
+        props.ctx.signal.throwIfAborted()
+        const endpoint =
+          (props.ctx.academy ? 'accounts/v1/academy/invitations/' : 'accounts/v1/invitations/') +
+          row.id +
+          '/retry'
+        const { data, error: invokeError } = await props.ctx.client.functions.invoke(endpoint, {
+          method: 'POST',
+          signal: props.ctx.signal,
+          headers: { Authorization: 'Bearer ' + props.ctx.session.access_token },
+          body: {
+            email: correctedInvitationEmail,
+            idempotency_key: key,
+          },
+        })
+        props.ctx.signal.throwIfAborted()
+        if (invokeError) throw invokeError
+        await assertCurrent(props.ctx.client, props.ctx.session)
+        result = z
+          .object({ status: z.enum(['sent', 'already_sent', 'created', 'in_progress']) })
+          .parse(data).status
+      } else {
+        result = await retryDelivery(props.ctx, row, key)
+      }
       message.value =
         result === 'in_progress' || result === 'queued' ? 'Versand wird verarbeitet.' : 'Versand bestätigt.'
       messageTone.value = 'success'
@@ -344,7 +417,7 @@ async function confirm() {
 
 async function runBulkRetry() {
   const targets = [...selectedRetryable.value]
-  if (!targets.length || busy.value || bulkBusy.value || queueBusy.value) return
+  if (!targets.length || busy.value || editSaving.value || bulkBusy.value || queueBusy.value) return
   bulkBusy.value = true
   message.value = ''
   queueFeedback.value = undefined
@@ -356,7 +429,7 @@ async function runBulkRetry() {
     for (const row of targets) {
       if (props.ctx.signal.aborted) return
       const signature = [row.kind, row.id, row.failed_at, row.recipient].join('|')
-      const key = keys.get(signature) ?? crypto.randomUUID()
+      const key = keys.get(signature) ?? safeRandomUuid()
       keys.set(signature, key)
       try {
         await retryDelivery(props.ctx, row, key, freshFailures)
@@ -389,6 +462,8 @@ async function runBulkRetry() {
 function cancel() {
   sendToSelf.value = false
   retry.value = undefined
+  retryEmail.value = ''
+  retryEmailError.value = ''
   protocol.value = undefined
 }
 </script>
@@ -407,7 +482,7 @@ function cancel() {
           color="primary"
           variant="soft"
           class="rounded-full"
-          :disabled="busy || bulkBusy || !!queueBusy"
+          :disabled="busy || editSaving || bulkBusy || !!queueBusy"
           @click="load({ force: true })"
           >Aktualisieren</UButton
         >
@@ -417,7 +492,7 @@ function cancel() {
           color="primary"
           variant="solid"
           class="rounded-full"
-          :disabled="busy || bulkBusy || !!queueBusy || !!protocol || !!retry"
+          :disabled="busy || editSaving || bulkBusy || !!queueBusy || !!protocol || !!retry"
           @click="((editing = true), (queueFeedback = undefined))"
           >Einstellungen bearbeiten</UButton
         >
@@ -672,7 +747,7 @@ function cancel() {
             variant="outline"
             class="justify-self-start rounded-full"
             :disabled="!!protocol || !!retry || busy || bulkBusy"
-            @click="retry = item"
+            @click="openRetry(item)"
             >Zustellung erneut anfordern</UButton
           >
         </UCard>
@@ -697,25 +772,44 @@ function cancel() {
       :busy="busy || bulkBusy"
       @update:open="!$event && cancel()"
       @confirm="confirm"
-    />
+    >
+      <div v-if="retry?.kind === 'invitation'" class="grid gap-1.5">
+        <UFormField label="Empfängeradresse" name="retry-email" :error="retryEmailError || undefined">
+          <UInput
+            v-model="retryEmail"
+            type="email"
+            maxlength="254"
+            autocomplete="off"
+            :disabled="busy || bulkBusy"
+            placeholder="korrigierte@adresse.de"
+            class="w-full"
+            @update:model-value="retryEmailError = ''"
+          />
+        </UFormField>
+        <p class="text-xs text-muted">
+          Bei Bedarf kannst du die E-Mail-Adresse korrigieren, bevor die Einladung erneut versendet wird.
+        </p>
+      </div>
+    </ConfirmDialog>
     <UModal
       :open="editing && Boolean(config)"
-      :dismissible="!busy"
-      :close="!busy"
+      :dismissible="!busy && !editSaving"
+      :close="!busy && !editSaving"
       title="E-Mail-Einstellungen bearbeiten"
       description="SMTP- und IMAP-Zugangsdaten sowie Verschlüsselung konfigurieren."
       :ui="{
         content: 'max-h-[92dvh] w-[min(56rem,calc(100%-2rem))] max-w-none',
         body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain',
       }"
-      @update:open="!$event && !busy && (editing = false)"
+      @update:open="!$event && !busy && !editSaving && (editing = false)"
     >
       <template #body>
         <AdminMailEdit
           v-if="editing && config"
           :config="config"
           :ctx="ctx"
-          @close="editing = false"
+          @busy="editSaving = $event"
+          @close="!editSaving && (editing = false)"
           @saved="onSaved"
         />
       </template>

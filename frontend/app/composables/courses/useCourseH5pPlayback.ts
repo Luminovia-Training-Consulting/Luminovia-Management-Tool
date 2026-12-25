@@ -11,7 +11,9 @@ import {
   type H5pProgress,
 } from '~/lib/h5p-playback'
 import type { H5pPlayback } from '~/lib/h5p-runtime-package'
+import { abortSignalAny, abortSignalTimeout } from '~/lib/abort-signal'
 import { assertCurrent } from '~/lib/portal-setup'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import type { WorkspaceContext } from '~/lib/course-workspace'
 
 export interface H5pLaunchState {
@@ -43,6 +45,7 @@ export function useCourseH5pPlayback(opts: UseCourseH5pPlaybackOptions) {
   const catalogue = shallowRef<H5pCatalogue>()
   const loading = ref(false)
   const loadError = ref(false)
+  const loadWarning = ref('')
   const busy = ref(false)
   const reviewing = ref(false)
   const loadingLaunch = ref(false)
@@ -96,6 +99,7 @@ export function useCourseH5pPlayback(opts: UseCourseH5pPlaybackOptions) {
     reviewed.value = null
     withdrawing.value = null
     practice.value = false
+    loadWarning.value = ''
     error.value = ''
     notice.value = ''
   }
@@ -121,13 +125,25 @@ export function useCourseH5pPlayback(opts: UseCourseH5pPlaybackOptions) {
       void loadCourseH5pPackages(scope.client, scope.session, run, controller.signal)
         .then((data) => {
           if (controller.signal.aborted) return
+          if (loadWarning.value && error.value === loadWarning.value) {
+            error.value = ''
+          }
+          loadWarning.value = ''
           catalogue.value = data
           if (openedId.value && !data.packages.some((item) => item.id === openedId.value)) {
             closeLaunch()
           }
         })
         .catch(() => {
-          if (!controller.signal.aborted) loadError.value = true
+          if (controller.signal.aborted) return
+          if (!catalogue.value) {
+            loadError.value = true
+          } else {
+            const msg =
+              'Aktualisierung der H5P-Aktivitäten fehlgeschlagen. Die aktive Aktivität bleibt geöffnet.'
+            loadWarning.value = msg
+            if (!error.value || error.value === msg) error.value = msg
+          }
         })
         .finally(() => {
           if (!controller.signal.aborted) loading.value = false
@@ -153,7 +169,7 @@ export function useCourseH5pPlayback(opts: UseCourseH5pPlaybackOptions) {
         file,
         title: metadata.title,
         sha256: metadata.sha256,
-        clientId: crypto.randomUUID(),
+        clientId: safeRandomUuid(),
       }
     } catch {
       error.value = 'Die H5P-Datei konnte nicht geprüft werden oder nutzt nicht unterstützte Bibliotheken.'
@@ -221,7 +237,7 @@ export function useCourseH5pPlayback(opts: UseCourseH5pPlaybackOptions) {
     launchController?.abort()
     const controller = new AbortController()
     launchController = controller
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)])
+    const signal = abortSignalAny([controller.signal, abortSignalTimeout(30_000)])
     openedId.value = item.id
     launch.value = null
     error.value = ''
@@ -248,7 +264,7 @@ export function useCourseH5pPlayback(opts: UseCourseH5pPlaybackOptions) {
       }
       await assertCurrent(scope.client, scope.session)
       signal.throwIfAborted()
-      const sessionId = crypto.randomUUID()
+      const sessionId = safeRandomUuid()
       const url = new URL(`https://${sessionId}.${runtimeHost}/h5p/`)
       url.searchParams.set('session', sessionId)
       launch.value = {
@@ -335,6 +351,7 @@ export function useCourseH5pPlayback(opts: UseCourseH5pPlaybackOptions) {
     visible,
     loading,
     loadError,
+    loadWarning,
     busy,
     reviewing,
     loadingLaunch,

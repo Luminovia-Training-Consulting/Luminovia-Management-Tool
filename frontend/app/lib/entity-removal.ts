@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
 import { sessionRequest } from './order-request'
 import { fetchPortalQuery, invalidateDomainQueries } from './query-client'
+import { safeRandomUuid } from './random-uuid'
 
 export const deletableKinds = [
   'account',
@@ -257,7 +258,7 @@ export function checkDeletionAttempt(
   if (Date.parse(checked.expires_at) <= Date.now()) {
     throw new Error('review_expired')
   }
-  return { target: targetId, plan_id: checked.plan_id, request_id: crypto.randomUUID() }
+  return { target: targetId, plan_id: checked.plan_id, request_id: safeRandomUuid() }
 }
 
 export async function deletionRequest(

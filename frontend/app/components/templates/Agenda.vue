@@ -131,8 +131,8 @@ const weekRows = computed(() =>
 const ui = useAgendaInteractions({
   compact: () => Boolean(props.compact),
   zone,
-  day: nav.day,
-  first: nav.first,
+  day: nav.activeDay,
+  first: nav.activeDate,
   monthly: nav.monthly,
   shared: nav.shared,
   activeDay: nav.activeDay,

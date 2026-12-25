@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
+import { abortSignalAny } from '~/lib/abort-signal'
 import { membershipCompanies } from '~/lib/company-contracts'
 import { companyLimit } from '~/lib/company-directory'
 import { canManageTemplates, mayPlan, planCompanies } from '~/lib/course-planning'
@@ -206,7 +207,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
         more.value = false
       }
     } finally {
-      if (!ctx.signal.aborted) {
+      if (context === ctx && !ctx.signal.aborted) {
         loading.value = false
         refreshing.value = false
       }
@@ -277,8 +278,10 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       }
       accessError.value = ''
       saving.value = false
+      // Always clear in-flight load flags when replacing the AbortController so retry++ during page 2+ cannot deadlock.
+      loading.value = refreshing.value = false
       if (!isRetryOnly) {
-        loading.value = more.value = refreshing.value = false
+        more.value = false
         rows.value = []
         owners.value = new Map()
         pending.value = []
@@ -386,7 +389,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
         ctx.session,
         'duplicate_course_template',
         { p_id: row.id, p_title: trimmed },
-        AbortSignal.any([ctx.signal, controller.signal]),
+        abortSignalAny([ctx.signal, controller.signal]),
       )
       if (ctx.signal.aborted || controller.signal.aborted) return false
       z.uuid().parse(raw)
@@ -436,7 +439,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
             ctx.session,
             'duplicate_course_template',
             { p_id: row.id, p_title: title },
-            AbortSignal.any([ctx.signal, controller.signal]),
+            abortSignalAny([ctx.signal, controller.signal]),
           )
           z.uuid().parse(raw)
           created++
@@ -902,8 +905,22 @@ export function useTemplateDirectory(initialSearch?: () => string) {
   const bulkNotice = ref('')
 
   const selectedTemplates = computed(() =>
-    listItems.value.filter((item) => selectedIds.value.has(item.row.id)),
+    filteredListItems.value.filter((item) => selectedIds.value.has(item.row.id)),
   )
+  watch(filteredListItems, (visibleItems) => {
+    if (!selectedIds.value.size) return
+    const visibleIds = new Set(visibleItems.map((item) => item.row.id))
+    let removed = false
+    const next = new Set<string>()
+    for (const id of selectedIds.value) {
+      if (visibleIds.has(id)) next.add(id)
+      else removed = true
+    }
+    if (removed) {
+      selectedIds.value = next
+      if (lastSelectedId.value && !visibleIds.has(lastSelectedId.value)) lastSelectedId.value = ''
+    }
+  })
   const selectedTemplateRows = computed(() => selectedTemplates.value.map((item) => item.row))
   const selectedActiveTemplates = computed(() =>
     selectedTemplates.value.filter((item) => !item.row.archived_at).map((item) => item.row),

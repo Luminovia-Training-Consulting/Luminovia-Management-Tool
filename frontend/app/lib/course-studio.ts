@@ -127,8 +127,8 @@ export async function readStudio(ctx: TemplateContext, room: CourseWorkspace) {
     throw new Error('denied')
   return data
 }
-export function scheduledInstant(input: string) {
-  const iso = instant(input)
+export function scheduledInstant(input: string, zone?: string) {
+  const iso = instant(input, zone)
   const diff = Date.parse(iso) - Date.now()
   if (diff <= 0 || diff > 365 * 86400000) throw new Error('time')
   return iso
@@ -138,6 +138,7 @@ export async function changeStudio(
   room: CourseWorkspace,
   data: Studio,
   change: StudioChange,
+  zone?: string,
 ) {
   if (!mayEdit(room, data, change.kind)) throw new Error('denied')
   const payload: { [key: string]: JsonValue } = {
@@ -150,7 +151,7 @@ export async function changeStudio(
     if (!data.versions.some((item) => item.version === change.source)) throw new Error('denied')
     payload.source_version = change.source
   }
-  if (change.kind === 'schedule_publish') payload.publish_at = scheduledInstant(change.date)
+  if (change.kind === 'schedule_publish') payload.publish_at = scheduledInstant(change.date, zone)
   const saved = studio.parse(
     await courseRpc(ctx, 'course_content_action', {
       p_run_id: room.id,

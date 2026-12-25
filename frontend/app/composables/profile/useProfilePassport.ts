@@ -5,6 +5,7 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadCsv, downloadJson } from '~/lib/csv-export'
 import type { Profile } from '~/lib/profile'
 import { scopedRpc } from '~/lib/scoped-rpc'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 const passportQualificationSchema = z.object({
   topic_id: z.uuid(),
@@ -96,7 +97,7 @@ export function useProfilePassport(opts: {
     passportController?.abort()
     const ctrl = new AbortController()
     passportController = ctrl
-    const signal = AbortSignal.any([baseSignal, ctrl.signal])
+    const signal = abortSignalAny([baseSignal, ctrl.signal])
     passportOpen.value = true
     passportLoading.value = true
     passportError.value = undefined

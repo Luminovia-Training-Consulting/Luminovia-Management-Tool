@@ -6,6 +6,45 @@ import { createPortalAuth } from '~/lib/portal-auth'
 import { clearPortalQueries, registerPortalCacheClearHook } from '~/lib/query-client'
 import { setActivePortalSession } from '~/lib/scoped-rpc'
 
+function safeReturnTo(raw: unknown): string {
+  if (typeof raw !== 'string') return '/'
+  const trimmed = raw.trim()
+  if (
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    trimmed.includes('\\') ||
+    /\p{Cc}/u.test(trimmed) ||
+    trimmed === '/login' ||
+    trimmed.startsWith('/login?') ||
+    trimmed.startsWith('/login/') ||
+    trimmed.startsWith('/login#')
+  ) {
+    return '/'
+  }
+  try {
+    const resolved = new URL(trimmed, 'http://portal.local')
+    if (
+      resolved.origin !== 'http://portal.local' ||
+      !resolved.pathname.startsWith('/') ||
+      resolved.pathname.startsWith('//') ||
+      resolved.pathname === '/login' ||
+      resolved.pathname.startsWith('/login/') ||
+      resolved.pathname === '/auth/callback' ||
+      resolved.pathname.startsWith('/auth/callback/')
+    ) {
+      return '/'
+    }
+    return resolved.pathname + resolved.search + resolved.hash
+  } catch {
+    return '/'
+  }
+}
+
+function loginRedirect(fullPath: string) {
+  const target = safeReturnTo(fullPath)
+  return target === '/' ? '/login' : { path: '/login', query: { returnTo: target } }
+}
+
 export default defineNuxtPlugin(() => {
   const config = useRuntimeConfig().public
   const link = readPortalLink(new URL(window.location.href))
@@ -30,10 +69,10 @@ export default defineNuxtPlugin(() => {
       await started
       if (toPath === '/support/access' && auth.supportSession.value) return
       if (toPath === '/login') {
-        if (auth.authenticated.value) return navigateTo('/', { replace: true })
+        if (auth.authenticated.value) return navigateTo(safeReturnTo(to.query.returnTo), { replace: true })
         return
       }
-      if (!auth.authenticated.value) return navigateTo('/login', { replace: true })
+      if (!auth.authenticated.value) return navigateTo(loginRedirect(to.fullPath), { replace: true })
     },
     { global: true },
   )
@@ -96,7 +135,7 @@ export default defineNuxtPlugin(() => {
       router.currentRoute.value.matched.length &&
       !['/login', '/help'].includes(currentPath)
     ) {
-      void router.replace('/login')
+      void router.replace(loginRedirect(router.currentRoute.value.fullPath))
     }
   })
   let lastCheck = 0

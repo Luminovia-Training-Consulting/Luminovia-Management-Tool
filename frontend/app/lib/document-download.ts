@@ -1,6 +1,7 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { isTransientReadError, withReadRetry } from './read-retry'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 
 const documentMetadata = z.object({
   id: z.uuid(),
@@ -168,7 +169,7 @@ type DownloadOptions =
   | CourseArchiveOptions
 async function verifiedDocument(options: DownloadOptions) {
   const { client, session, config, signal: caller } = options
-  const signal = AbortSignal.any([caller, AbortSignal.timeout(120_000)])
+  const signal = abortSignalAny([caller, abortSignalTimeout(120_000)])
   const checkSession = async () => {
     signal.throwIfAborted()
     const { data, error } = await client.auth.getSession()

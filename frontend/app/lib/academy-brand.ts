@@ -16,6 +16,7 @@ import { withReadRetry } from './read-retry'
 import { scopedRpc } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 import { documentEndpoint } from './document-download'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 export { academyPublicLinkFields }
 export type Icon = z.infer<typeof academyPwaIcon>
 export type Links = z.infer<typeof academyBrandLinkSettings>
@@ -119,7 +120,7 @@ export async function setIcon(
     endpoint.searchParams.set('mode', 'academy-pwa-icon')
     endpoint.searchParams.set('expected_version', String(current.version))
     await assertCurrent(ctx.client, ctx.session)
-    const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(120000)])
+    const signal = abortSignalAny([ctx.signal, abortSignalTimeout(120000)])
     signal.throwIfAborted()
     const result = await fetch(endpoint, {
       method: 'POST',

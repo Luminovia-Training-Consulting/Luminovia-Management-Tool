@@ -1,10 +1,21 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
-import { changedTime, localTime } from '~/lib/course-clock'
+import { validZone } from '../../../shared/courses/dates'
+import { instant, localMinute } from '~/lib/agenda-command'
 import type { CourseReadiness, ReadinessChange } from '~/lib/course-readiness'
 const props = defineProps<{ course: CourseReadiness; disabled?: boolean }>()
 const emit = defineEmits<{ change: [action: ReadinessChange] }>()
+const courseZone = computed(() =>
+  props.course.time_zone && validZone(props.course.time_zone) ? props.course.time_zone : 'UTC',
+)
+function formatInCourseZone(iso: string | null, zone: string): string {
+  return iso ? localMinute(new Date(iso), zone) : ''
+}
+function resolveDeadline(value: string, original: string | null, zone: string): string | null {
+  if (value === formatInCourseZone(original, zone)) return original
+  return value ? instant(value, zone) : null
+}
 let source = props.course.settings
 const labels = {
   materials_required: 'Materialien',
@@ -21,25 +32,22 @@ const flags = ref({
   instructions_required: source.instructions_required,
 })
 const instructions = ref(source.instructions)
-const deadline = ref(localTime(source.preparation_deadline))
+const deadline = ref(formatInCourseZone(source.preparation_deadline, courseZone.value))
 const invalid = ref('')
-// Re-sync the form whenever the course (or its saved settings) is replaced, e.g. after saving.
-watch(
-  () => props.course.settings,
-  () => {
-    source = props.course.settings
-    flags.value = {
-      materials_required: source.materials_required,
-      customer_required: source.customer_required,
-      contact_required: source.contact_required,
-      agreement_required: source.agreement_required,
-      instructions_required: source.instructions_required,
-    }
-    instructions.value = source.instructions
-    deadline.value = localTime(source.preparation_deadline)
-    invalid.value = ''
-  },
-)
+// Re-sync the form whenever the course (or its saved settings/time zone) is replaced, e.g. after saving.
+watch([() => props.course.settings, courseZone], () => {
+  source = props.course.settings
+  flags.value = {
+    materials_required: source.materials_required,
+    customer_required: source.customer_required,
+    contact_required: source.contact_required,
+    agreement_required: source.agreement_required,
+    instructions_required: source.instructions_required,
+  }
+  instructions.value = source.instructions
+  deadline.value = formatInCourseZone(source.preparation_deadline, courseZone.value)
+  invalid.value = ''
+})
 function settings() {
   invalid.value = ''
   try {
@@ -49,7 +57,7 @@ function settings() {
         ...flags.value,
         instructions: instructions.value,
         meeting_url: source.meeting_url,
-        preparation_deadline: changedTime(deadline.value, source.preparation_deadline),
+        preparation_deadline: resolveDeadline(deadline.value, source.preparation_deadline, courseZone.value),
       },
     })
   } catch {
@@ -80,7 +88,7 @@ function settings() {
           @update:model-value="instructions = String($event ?? '')"
       /></label>
       <label class="grid gap-1 text-sm font-medium"
-        >Vorbereitungsfrist (Ortszeit dieses Geräts)<UInput
+        >Vorbereitungsfrist (Ortszeit · {{ courseZone }})<UInput
           :model-value="deadline"
           type="datetime-local"
           :disabled="disabled"

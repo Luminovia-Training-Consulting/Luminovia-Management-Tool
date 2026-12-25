@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { onScopeDispose, ref, shallowRef, toRaw, watch } from 'vue'
 import { z } from 'zod'
 import { calendarCourseSchedule } from '../../../shared/calendar/course-calendar-link'
 import CoursePresetPicker from './CoursePresetPicker.vue'
@@ -44,13 +44,51 @@ const status = ref('')
 const conflict = ref(false)
 const confirmed = ref('')
 let writer: ReturnType<typeof draftWriter> | undefined
-let timer: ReturnType<typeof setTimeout> | undefined
+let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
+let dirtyCheckTimer: ReturnType<typeof setTimeout> | undefined
 let generation = 0
+let hydrationEpoch = 0
+let autoSaveSeq = 0
+let inFlightWrite: Promise<void> | undefined
+let suppressWatchRef: CreatorSnapshot | undefined
 
-const isDirty = computed(() => !!editor.value && JSON.stringify(editor.value) !== confirmed.value)
-watch(isDirty, (value) => {
-  dirty.value = value
-})
+function clearPendingTimers() {
+  if (autoSaveTimer) {
+    clearTimeout(autoSaveTimer)
+    autoSaveTimer = undefined
+  }
+  if (dirtyCheckTimer) {
+    clearTimeout(dirtyCheckTimer)
+    dirtyCheckTimer = undefined
+  }
+}
+
+function scheduleDirtyReconcile(epoch: number) {
+  if (dirtyCheckTimer) clearTimeout(dirtyCheckTimer)
+  dirtyCheckTimer = setTimeout(() => {
+    dirtyCheckTimer = undefined
+    if (epoch !== hydrationEpoch || !editor.value) return
+    const nextDirty = JSON.stringify(editor.value) !== confirmed.value
+    dirty.value = nextDirty
+    if (!nextDirty && !saving.value && !busy.value && !conflict.value) {
+      status.value = saved.value ? 'Gespeicherter Entwurf' : 'Noch nicht gespeichert'
+    }
+  }, 250)
+}
+
+function scheduleAutoSave(epoch: number) {
+  if (autoSaveTimer) clearTimeout(autoSaveTimer)
+  const token = ++autoSaveSeq
+  autoSaveTimer = setTimeout(() => {
+    autoSaveTimer = undefined
+    if (epoch !== hydrationEpoch || token !== autoSaveSeq || conflict.value || !dirty.value) return
+    if (inFlightWrite || busy.value || saving.value) {
+      scheduleAutoSave(epoch)
+      return
+    }
+    void write(false, true)
+  }, 950)
+}
 
 function applyPreset(value: Adoption) {
   const run = editor.value?.run
@@ -68,18 +106,23 @@ function applyPreset(value: Adoption) {
 watch(
   [() => props.ctx, () => props.draftId, () => props.fresh],
   (_, __, cleanup) => {
-    cleanup(() => clearTimeout(timer))
-    clearTimeout(timer)
+    cleanup(clearPendingTimers)
+    clearPendingTimers()
+    hydrationEpoch++
+    autoSaveSeq++
+    inFlightWrite = undefined
+    suppressWatchRef = undefined
     editor.value = undefined
     writer = saved.value = options.value = undefined
     error.value = confirmed.value = status.value = ''
     busy.value = saving.value = conflict.value = dirty.value = false
     stage.value = 'loading'
+    const epoch = hydrationEpoch
     const request = props.ctx
     const id = props.draftId
     void drafts(request, id)
       .then(async (rows) => {
-        if (request.signal.aborted) return
+        if (request.signal.aborted || epoch !== hydrationEpoch) return
         const row = rows[0]
         if (
           (!row && !props.fresh) ||
@@ -90,7 +133,7 @@ watch(
         saved.value = row
         if (row?.state !== 'created') {
           const selection = props.initialOptions ?? (await choices(request))
-          if (request.signal.aborted) return
+          if (request.signal.aborted || epoch !== hydrationEpoch) return
           options.value = selection
           writer = draftWriter(request, id, row)
           const data = row?.payload ? structuredClone(row.payload) : freshSnapshot()
@@ -102,65 +145,129 @@ watch(
             }
           }
           confirmed.value = JSON.stringify(data)
+          suppressWatchRef = data
           editor.value = data
+          dirty.value = false
           status.value = row ? 'Gespeicherter Entwurf' : 'Noch nicht gespeichert'
         }
         stage.value = 'ready'
       })
       .catch((reason) => {
-        if (!request.signal.aborted)
+        if (!request.signal.aborted && epoch === hydrationEpoch)
           stage.value = reason.message === 'denied' || reason.code === '42501' ? 'denied' : 'unavailable'
       })
   },
   { immediate: true, flush: 'sync' },
 )
 
-onScopeDispose(() => clearTimeout(timer))
+onScopeDispose(clearPendingTimers)
 
 watch(
   editor,
   () => {
-    clearTimeout(timer)
-    if (!isDirty.value || conflict.value) return
-    status.value = 'Ungespeicherte Änderungen'
-    timer = setTimeout(() => void write(false), 950)
+    if (!editor.value || conflict.value) return
+    if (toRaw(editor.value) === suppressWatchRef) {
+      suppressWatchRef = undefined
+      return
+    }
+    const epoch = hydrationEpoch
+    dirty.value = true
+    if (!saving.value && !busy.value) {
+      status.value = 'Ungespeicherte Änderungen'
+    }
+    scheduleDirtyReconcile(epoch)
+    scheduleAutoSave(epoch)
   },
   { deep: true },
 )
 
-async function write(create: boolean) {
+async function write(create: boolean, isAutoSave = false) {
   const request = props.ctx
-  if (!editor.value || !writer || busy.value || conflict.value) return
-  clearTimeout(timer)
+  const epoch = hydrationEpoch
+  if (!editor.value || !writer || conflict.value) return
+
+  if (!isAutoSave) {
+    // Manual save/create cancels any pending auto-save and waits for any in-flight save to settle first.
+    clearPendingTimers()
+    autoSaveSeq++
+    if (busy.value) return
+    if (create) busy.value = true
+    if (inFlightWrite) {
+      await inFlightWrite
+      if (request.signal.aborted || epoch !== hydrationEpoch || !editor.value || !writer || conflict.value) {
+        if (!request.signal.aborted && epoch === hydrationEpoch && create) busy.value = false
+        return
+      }
+      if (!create && JSON.stringify(editor.value) === confirmed.value && !error.value) {
+        dirty.value = false
+        status.value = 'Entwurf gespeichert'
+        return
+      }
+    }
+  } else if (busy.value || saving.value || inFlightWrite) {
+    return
+  }
+
+  clearPendingTimers()
+  const activeWriter = writer
+  const currentEditor = editor.value
+  const current = JSON.stringify(currentEditor)
+  if (isAutoSave && current === confirmed.value) {
+    dirty.value = false
+    status.value = 'Entwurf gespeichert'
+    return
+  }
+
   const sequence = ++generation
   busy.value = create
   saving.value = true
   status.value = 'Speichern …'
   error.value = ''
-  const current = JSON.stringify(editor.value)
-  try {
-    const run = await writer(editor.value, create ? options.value : undefined)
-    if (request.signal.aborted) return
-    confirmed.value = current
-    status.value =
-      JSON.stringify(editor.value) !== current ? 'Ungespeicherte Änderungen' : 'Entwurf gespeichert'
-    if (run) {
-      busy.value = saving.value = false
-      emit('openCourse', run)
+
+  const task = (async () => {
+    try {
+      const run = await activeWriter(currentEditor, create ? options.value : undefined)
+      if (request.signal.aborted || epoch !== hydrationEpoch) return
+      confirmed.value = current
+      const stillDirty = !!editor.value && JSON.stringify(editor.value) !== current
+      dirty.value = stillDirty
+      if (sequence === generation) {
+        status.value = stillDirty ? 'Ungespeicherte Änderungen' : 'Entwurf gespeichert'
+      }
+      if (run) {
+        dirty.value = false
+        busy.value = saving.value = false
+        emit('openCourse', run)
+        return
+      }
+      if (stillDirty && !conflict.value) {
+        scheduleAutoSave(epoch)
+      }
+    } catch (reason) {
+      if (request.signal.aborted || epoch !== hydrationEpoch) return
+      conflict.value = !!reason && typeof reason === 'object' && 'code' in reason && reason.code === '40001'
+      if (sequence === generation) {
+        error.value = conflict.value
+          ? 'Dieser Entwurf wurde inzwischen geändert. Bitte den aktuellen Stand laden.'
+          : reason instanceof z.ZodError ||
+              (reason instanceof Error &&
+                ['invalid_time', 'zone', 'template', 'organisation', 'preset'].includes(reason.message))
+            ? 'Bitte Auswahl, Zeitzone, Termine und Pflichtfelder prüfen. Termine dürfen sich nicht überschneiden.'
+            : 'Keine Bestätigung erhalten. Erneut versuchen oder gespeicherten Stand prüfen.'
+        status.value = ''
+      }
+    } finally {
+      if (!request.signal.aborted && epoch === hydrationEpoch && sequence === generation) {
+        busy.value = saving.value = false
+      }
     }
-  } catch (reason) {
-    if (request.signal.aborted) return
-    conflict.value = !!reason && typeof reason === 'object' && 'code' in reason && reason.code === '40001'
-    error.value = conflict.value
-      ? 'Dieser Entwurf wurde inzwischen geändert. Bitte den aktuellen Stand laden.'
-      : reason instanceof z.ZodError ||
-          (reason instanceof Error &&
-            ['invalid_time', 'zone', 'template', 'organisation', 'preset'].includes(reason.message))
-        ? 'Bitte Auswahl, Zeitzone, Termine und Pflichtfelder prüfen. Termine dürfen sich nicht überschneiden.'
-        : 'Keine Bestätigung erhalten. Erneut versuchen oder gespeicherten Stand prüfen.'
-    status.value = ''
+  })()
+
+  inFlightWrite = task
+  try {
+    await task
   } finally {
-    if (!request.signal.aborted && sequence === generation) busy.value = saving.value = false
+    if (inFlightWrite === task) inFlightWrite = undefined
   }
 }
 

@@ -8,6 +8,7 @@ import { requireAdminRoute, type AdminContext } from './admin'
 import { validateAvatar } from '../../shared/branding/canonical-png'
 import { withReadRetry } from './read-retry'
 import { scopedRpc } from './scoped-rpc'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 
 export const brandingSchema = academyBrandingSettings.refine(
   (value) =>
@@ -66,7 +67,7 @@ export async function uploadLogo(
   endpoint.searchParams.set('mode', 'academy-logo')
   endpoint.searchParams.set('expected_version', String(z.int().nonnegative().parse(version)))
   await assertCurrent(ctx.client, ctx.session)
-  const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(120000)])
+  const signal = abortSignalAny([ctx.signal, abortSignalTimeout(120000)])
   signal.throwIfAborted()
   const response = await fetch(endpoint, {
     method: 'POST',

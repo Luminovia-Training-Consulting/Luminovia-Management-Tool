@@ -9,6 +9,7 @@ const CourseLtiToolSettings = defineAsyncComponent(
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { courseFailure } from '~/lib/course-library'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import {
   beginLtiDynamicRegistration,
   beginLtiLaunch,
@@ -70,15 +71,19 @@ const dynamicRedirect = ref('')
 const dynamicError = ref('')
 let activeController: AbortController | undefined
 
-const canManage = computed(() => Boolean(toolList.value?.can_manage) && !props.readOnly)
+const isManager = computed(() => Boolean(toolList.value?.can_manage))
+const canManage = computed(() => isManager.value && !props.readOnly)
 const hasStaffActions = computed(() =>
   Boolean(
     toolList.value?.tools.some(
-      (tool) => (!props.readOnly && (tool.can_select || tool.can_withdraw)) || tool.view_grades,
+      (tool) =>
+        (!props.readOnly && (tool.can_select || tool.can_withdraw)) ||
+        tool.view_grades ||
+        Boolean(tool.deep_link_uri),
     ),
   ),
 )
-const showSettings = computed(() => canManage.value || hasStaffActions.value)
+const showSettings = computed(() => isManager.value || hasStaffActions.value)
 const launchable = computed(() =>
   toolList.value?.can_launch ? toolList.value.tools.filter((tool) => tool.active) : [],
 )
@@ -169,7 +174,7 @@ watch(
 
 function openNewTool() {
   editing.value = null
-  editingId.value = crypto.randomUUID()
+  editingId.value = safeRandomUuid()
   formError.value = ''
 }
 function openEditTool(tool: LtiTool) {
@@ -376,7 +381,7 @@ async function loadGrades(payload: { toolId: string; after?: string | null }) {
 }
 
 async function loadXapiMonitor() {
-  if (!client || !session.value) return
+  if (!client || !session.value || !isManager.value) return
   const signal = activeController?.signal
   xapiMonitorLoading.value = true
   actionError.value = ''
@@ -391,7 +396,7 @@ async function loadXapiMonitor() {
 }
 
 async function loadXapiStatements(payload: { from: string; until: string }) {
-  if (!client || !session.value) return
+  if (!client || !session.value || !isManager.value) return
   const signal = activeController?.signal
   xapiStatementsLoading.value = true
   actionError.value = ''
@@ -431,6 +436,7 @@ async function loadXapiStatements(payload: { from: string; until: string }) {
         :key="run"
         v-model:manage-open="manageOpen"
         :can-manage="canManage"
+        :is-manager="isManager"
         :read-only="Boolean(readOnly)"
         :tools="toolList.tools"
         :open-tools="openTools"

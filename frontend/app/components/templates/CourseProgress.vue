@@ -58,12 +58,12 @@ const emit = defineEmits<{ reload: [] }>()
 const status = shallowRef<CompletionWithPolicy>()
 const busy = ref(false)
 const warning = ref('')
-const locked = ref(false)
+const needsRefresh = ref(false)
 
 watch(
   () => props.room,
   (next, prev) => {
-    locked.value = false
+    needsRefresh.value = false
     warning.value = ''
     if (next.id !== prev?.id) status.value = undefined
   },
@@ -89,8 +89,9 @@ async function readCompletionWithPolicy(): Promise<CompletionWithPolicy> {
 }
 
 async function perform(operation: () => Promise<unknown>, write = false) {
-  if (props.disabled || busy.value || locked.value || props.ctx.signal.aborted) return
+  if (props.disabled || busy.value || props.ctx.signal.aborted) return
   warning.value = ''
+  needsRefresh.value = false
   busy.value = true
   try {
     await operation()
@@ -100,7 +101,7 @@ async function perform(operation: () => Promise<unknown>, write = false) {
       warning.value = write
         ? 'Speicherung nicht bestätigt. Bitte Unterricht aktualisieren und den Stand prüfen.'
         : 'Abruf fehlgeschlagen. Bitte erneut versuchen.'
-      locked.value = write
+      needsRefresh.value = write
     }
   } finally {
     busy.value = false
@@ -112,7 +113,7 @@ function check() {
   })
 }
 function reloadProgress() {
-  locked.value = false
+  needsRefresh.value = false
   warning.value = ''
   emit('reload')
 }
@@ -135,7 +136,7 @@ function download(id: string, kind: 'exam' | 'completion') {
       v-if="room.quiz"
       :key="`${room.quiz.version}:${room.quiz.attempts}:${room.quiz.draft?.revision ?? 0}`"
       :quiz="room.quiz"
-      :disabled="disabled || busy || locked || !room.writable"
+      :disabled="disabled || busy || !room.writable"
       @action="quiz"
     />
     <fieldset
@@ -143,7 +144,7 @@ function download(id: string, kind: 'exam' | 'completion') {
         room.exams?.documents.length || room.exams?.required || (room.access.learner && !room.access.staff)
       "
       class="grid min-w-0 gap-4"
-      :disabled="disabled || busy || locked"
+      :disabled="disabled || busy"
     >
       <UCard
         v-if="room.exams?.documents.length || room.exams?.required"
@@ -368,7 +369,7 @@ function download(id: string, kind: 'exam' | 'completion') {
     </fieldset>
     <UAlert v-if="warning" color="error" variant="subtle" role="alert" :description="warning" />
     <UButton
-      v-if="locked"
+      v-if="needsRefresh"
       color="neutral"
       variant="outline"
       icon="i-lucide-refresh-cw"
@@ -383,7 +384,7 @@ function download(id: string, kind: 'exam' | 'completion') {
       :run="room.id"
       :academy="room.academy"
       :read-only="!room.writable"
-      :disabled="disabled || busy || locked"
+      :disabled="disabled || busy"
       @changed="reloadProgress"
     />
   </div>

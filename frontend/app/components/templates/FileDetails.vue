@@ -2,6 +2,7 @@
 import { useRuntimeConfig } from '#app'
 import { defineAsyncComponent, ref, shallowRef, onScopeDispose, computed } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
+import { abortSignalAny } from '~/lib/abort-signal'
 import { downloadDocument, downloadVersion, readDocument } from '~/lib/document-download'
 import { deletionAccess } from '~/lib/entity-removal'
 import { formatDateTimeDe } from '~/lib/format-cache'
@@ -34,7 +35,7 @@ const props = defineProps<{ ctx: RequestContext; item: LibraryFile; teaching: bo
 const emit = defineEmits<{ saved: [kind?: 'archive' | 'delete' | 'update'] }>()
 const config = useRuntimeConfig().public
 const controller = new AbortController()
-const ctx = { ...props.ctx, signal: AbortSignal.any([props.ctx.signal, controller.signal]) }
+const ctx = { ...props.ctx, signal: abortSignalAny([props.ctx.signal, controller.signal]) }
 const { item } = props
 const own = item.owner_id === ctx.session.user.id
 const managed = canManageLecturerFile(ctx, item)
@@ -60,6 +61,16 @@ const text = ref<string>()
 const previewOpen = ref(false)
 const previewError = ref('')
 const previewMessage = ref('')
+const versionPreview = shallowRef<FileVersion>()
+const versionImage = ref('')
+const versionPreviewUrl = ref('')
+const versionMediaUrl = ref('')
+const versionMediaKind = ref<'audio' | 'video'>()
+const versionMediaOpen = ref(false)
+const versionText = ref<string>()
+const versionPreviewOpen = ref(false)
+const versionPreviewError = ref('')
+const versionPreviewMessage = ref('')
 const copiedSha = ref('')
 let copiedShaTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -104,10 +115,51 @@ function revokePreviews() {
   text.value = undefined
   mediaKind.value = undefined
 }
+function revokeVersionPreviews() {
+  if (versionImage.value) {
+    URL.revokeObjectURL(versionImage.value)
+    versionImage.value = ''
+  }
+  if (versionPreviewUrl.value) {
+    URL.revokeObjectURL(versionPreviewUrl.value)
+    versionPreviewUrl.value = ''
+  }
+  if (versionMediaUrl.value) {
+    URL.revokeObjectURL(versionMediaUrl.value)
+    versionMediaUrl.value = ''
+  }
+  versionText.value = undefined
+  versionMediaKind.value = undefined
+}
+function onVersionPreviewOpen(open: boolean) {
+  versionPreviewOpen.value = open
+  if (!open) {
+    revokeVersionPreviews()
+    versionPreviewError.value = versionPreviewMessage.value = ''
+    versionPreview.value = undefined
+  }
+}
+function onVersionMediaOpen(open: boolean) {
+  versionMediaOpen.value = open
+  if (!open) {
+    revokeVersionPreviews()
+    versionPreviewError.value = ''
+    versionPreview.value = undefined
+  }
+}
+const versionPreviewItem = computed<LibraryFile>(() =>
+  versionPreview.value
+    ? {
+        ...item,
+        original_name: `${versionPreview.value.original_name} (Version ${versionPreview.value.version})`,
+      }
+    : item,
+)
 onScopeDispose(() => {
   controller.abort()
   clearTimeout(copiedShaTimer)
   revokePreviews()
+  revokeVersionPreviews()
 })
 async function run(action: () => Promise<void>) {
   if (busy.value || ctx.signal.aborted) return
@@ -122,45 +174,92 @@ async function run(action: () => Promise<void>) {
     busy.value = false
   }
 }
-async function renderPreviewBlob(bytes: Blob, mimeType: string) {
-  revokePreviews()
+async function readPreviewPayload(bytes: Blob, mimeType: string) {
   if (textMimes.has(mimeType)) {
     const raw = await bytes.text()
     ctx.signal.throwIfAborted()
     if (mimeType === 'application/json') {
       try {
-        text.value = JSON.stringify(JSON.parse(raw), null, 2)
+        return { kind: 'text' as const, text: JSON.stringify(JSON.parse(raw), null, 2) }
       } catch {
-        text.value = raw
+        return { kind: 'text' as const, text: raw }
       }
-    } else {
-      text.value = raw
     }
-    previewOpen.value = true
-  } else if (mimeType === 'application/pdf') {
+    return { kind: 'text' as const, text: raw }
+  }
+  if (mimeType === 'application/pdf') {
     const header = await bytes.slice(0, 5).text()
     ctx.signal.throwIfAborted()
     if (header !== '%PDF-') {
-      previewError.value = 'Die PDF-Vorschau ist nicht verfügbar.'
-      previewOpen.value = true
-      return
+      return { kind: 'error' as const, error: 'Die PDF-Vorschau ist nicht verfügbar.' }
     }
     if (typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false) {
-      previewMessage.value =
-        'Dein Browser unterstützt keine eingebettete PDF-Vorschau. Bitte lade die Datei herunter.'
-      previewOpen.value = true
-      return
+      return {
+        kind: 'message' as const,
+        message: 'Dein Browser unterstützt keine eingebettete PDF-Vorschau. Bitte lade die Datei herunter.',
+      }
     }
-    previewUrl.value = URL.createObjectURL(bytes.slice(0, bytes.size, 'application/pdf'))
-    previewOpen.value = true
-  } else if (mimeType.startsWith('audio/') || mimeType.startsWith('video/')) {
-    mediaKind.value = mimeType.startsWith('audio/') ? 'audio' : 'video'
-    mediaUrl.value = URL.createObjectURL(bytes.slice(0, bytes.size, mimeType))
-    mediaOpen.value = true
-  } else if (imageMimes.has(mimeType)) {
+    return { kind: 'pdf' as const, url: URL.createObjectURL(bytes.slice(0, bytes.size, 'application/pdf')) }
+  }
+  if (mimeType.startsWith('audio/') || mimeType.startsWith('video/')) {
+    return {
+      kind: 'media' as const,
+      mediaKind: mimeType.startsWith('audio/') ? ('audio' as const) : ('video' as const),
+      url: URL.createObjectURL(bytes.slice(0, bytes.size, mimeType)),
+    }
+  }
+  if (imageMimes.has(mimeType)) {
     // Render all images (including image/svg+xml) exclusively through <img> so scripts never execute.
-    image.value = URL.createObjectURL(bytes.slice(0, bytes.size, mimeType))
+    return { kind: 'image' as const, url: URL.createObjectURL(bytes.slice(0, bytes.size, mimeType)) }
+  }
+  return { kind: 'none' as const }
+}
+async function renderPreviewBlob(bytes: Blob, mimeType: string) {
+  const payload = await readPreviewPayload(bytes, mimeType)
+  revokePreviews()
+  if (payload.kind === 'text') {
+    text.value = payload.text
     previewOpen.value = true
+  } else if (payload.kind === 'error') {
+    previewError.value = payload.error
+    previewOpen.value = true
+  } else if (payload.kind === 'message') {
+    previewMessage.value = payload.message
+    previewOpen.value = true
+  } else if (payload.kind === 'pdf') {
+    previewUrl.value = payload.url
+    previewOpen.value = true
+  } else if (payload.kind === 'media') {
+    mediaKind.value = payload.mediaKind
+    mediaUrl.value = payload.url
+    mediaOpen.value = true
+  } else if (payload.kind === 'image') {
+    image.value = payload.url
+    previewOpen.value = true
+  }
+}
+async function renderVersionPreviewBlob(bytes: Blob, mimeType: string) {
+  const payload = await readPreviewPayload(bytes, mimeType)
+  revokeVersionPreviews()
+  if (payload.kind === 'text') {
+    versionText.value = payload.text
+    versionPreviewOpen.value = true
+  } else if (payload.kind === 'error') {
+    versionPreviewError.value = payload.error
+    versionPreviewOpen.value = true
+  } else if (payload.kind === 'message') {
+    versionPreviewMessage.value = payload.message
+    versionPreviewOpen.value = true
+  } else if (payload.kind === 'pdf') {
+    versionPreviewUrl.value = payload.url
+    versionPreviewOpen.value = true
+  } else if (payload.kind === 'media') {
+    versionMediaKind.value = payload.mediaKind
+    versionMediaUrl.value = payload.url
+    versionMediaOpen.value = true
+  } else if (payload.kind === 'image') {
+    versionImage.value = payload.url
+    versionPreviewOpen.value = true
   }
 }
 function transfer(preview = false) {
@@ -199,9 +298,11 @@ function transfer(preview = false) {
 function previewVersion(version: FileVersion) {
   return run(async () => {
     if (!previewable) return
-    previewError.value = previewMessage.value = ''
-    if (isAudio.value || isVideo.value) mediaOpen.value = true
-    else previewOpen.value = true
+    revokeVersionPreviews()
+    versionPreview.value = version
+    versionPreviewError.value = versionPreviewMessage.value = ''
+    if (isAudio.value || isVideo.value) versionMediaOpen.value = true
+    else versionPreviewOpen.value = true
     try {
       const target = await pinnedVersion(ctx, item, version)
       const bytes = await readDocument({
@@ -213,10 +314,10 @@ function previewVersion(version: FileVersion) {
         ownerId: item.owner_id,
       })
       ctx.signal.throwIfAborted()
-      await renderPreviewBlob(bytes, item.mime_type)
+      await renderVersionPreviewBlob(bytes, item.mime_type)
     } catch {
       if (!ctx.signal.aborted) {
-        previewError.value = 'Die Versionsvorschau konnte nicht geladen werden.'
+        versionPreviewError.value = 'Die Versionsvorschau konnte nicht geladen werden.'
       }
     }
   })
@@ -338,6 +439,72 @@ function save() {
             Herunterladen
           </UButton>
           <UButton color="primary" variant="solid" @click="mediaOpen = false">Schließen</UButton>
+        </div>
+      </template>
+    </UModal>
+    <FilePreviewDialog
+      v-if="versionPreviewOpen"
+      :open="versionPreviewOpen"
+      :item="versionPreviewItem"
+      :image="versionImage"
+      :preview-url="versionPreviewUrl"
+      :text="isText || versionText !== undefined ? versionText : undefined"
+      :error="versionPreviewError"
+      :message="versionPreviewMessage"
+      :busy="busy"
+      :transferable="Boolean(versionPreview?.status === 'clean' && versionPreview?.sha256)"
+      @update:open="onVersionPreviewOpen"
+      @download="versionPreview && downloadOld(versionPreview)"
+    />
+    <UModal
+      :open="versionMediaOpen"
+      :title="versionPreviewItem.original_name"
+      :description="`${item.mime_type} · ${fileSize(item.size_bytes)}`"
+      :ui="{
+        content: 'max-h-[min(92dvh,56rem)] w-[calc(100%-2rem)] sm:max-w-[60rem]',
+        body: 'overflow-y-auto overscroll-contain',
+      }"
+      @update:open="onVersionMediaOpen"
+    >
+      <template #body>
+        <div class="grid gap-3">
+          <UAlert
+            v-if="versionPreviewError"
+            color="error"
+            variant="soft"
+            role="alert"
+            :description="versionPreviewError"
+          />
+          <p v-else-if="busy && !versionMediaUrl" role="status" class="py-8 text-center text-muted">
+            Vorschau wird geladen …
+          </p>
+          <audio
+            v-else-if="versionMediaKind === 'audio' && versionMediaUrl"
+            controls
+            :src="versionMediaUrl"
+            class="w-full"
+          />
+          <video
+            v-else-if="versionMediaKind === 'video' && versionMediaUrl"
+            controls
+            :src="versionMediaUrl"
+            class="max-h-[70dvh] w-full rounded-xl border border-hairline"
+          />
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            v-if="versionPreview?.status === 'clean' && versionPreview?.sha256"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            :disabled="busy"
+            @click="downloadOld(versionPreview)"
+          >
+            Herunterladen
+          </UButton>
+          <UButton color="primary" variant="solid" @click="onVersionMediaOpen(false)">Schließen</UButton>
         </div>
       </template>
     </UModal>

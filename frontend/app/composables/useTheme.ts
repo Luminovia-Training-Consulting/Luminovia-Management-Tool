@@ -46,6 +46,15 @@ function storeTheme(value: ThemeChoice) {
   }
 }
 
+function clearStoredTheme() {
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.removeItem(THEME_STORAGE_KEY)
+  } catch {
+    /* Storage can be disabled. */
+  }
+}
+
 function storedThemeChoice(): ThemeChoice | null {
   if (typeof window === 'undefined') return null
   try {
@@ -76,6 +85,20 @@ export function resetThemeOverride() {
   userChanged.value = false
 }
 
+export function resetTheme() {
+  const preference = useThemePreference()
+  const { suppressDepth, userChanged } = useThemeSyncState()
+  suppressDepth.value++
+  try {
+    userChanged.value = false
+    clearStoredTheme()
+    preference.value = 'system'
+    applyThemeToDom('system')
+  } finally {
+    suppressDepth.value = Math.max(0, suppressDepth.value - 1)
+  }
+}
+
 export function useTheme() {
   const preference = useThemePreference()
   const { suppressDepth, userChanged } = useThemeSyncState()
@@ -85,6 +108,8 @@ export function useTheme() {
   const runtimeEdition = useRuntimeConfig().public.installationEdition
   let media: MediaQueryList | undefined
   let persistController: AbortController | undefined
+  let wasAuthenticated = authenticated.value
+  let lastUserId = authenticated.value ? (session.value?.user.id ?? '') : ''
 
   function apply() {
     applyThemeToDom(preference.value, media)
@@ -93,6 +118,17 @@ export function useTheme() {
   function onStorage(event: StorageEvent) {
     if (event.key !== THEME_STORAGE_KEY) return
     const next = event.newValue
+    if (next === null) {
+      if (preference.value === 'system') return
+      suppressDepth.value++
+      try {
+        preference.value = 'system'
+        apply()
+      } finally {
+        suppressDepth.value = Math.max(0, suppressDepth.value - 1)
+      }
+      return
+    }
     if (next !== 'light' && next !== 'dark' && next !== 'system') return
     if (preference.value === next) return
     suppressDepth.value++
@@ -160,8 +196,22 @@ export function useTheme() {
     { flush: 'sync' },
   )
 
-  watch(authenticated, (isAuth) => {
-    if (!isAuth) persistController?.abort()
+  watch([authenticated, () => session.value?.user.id ?? ''], ([isAuth, userId]) => {
+    if (!isAuth) {
+      persistController?.abort()
+      if (wasAuthenticated || lastUserId) {
+        resetTheme()
+      }
+      wasAuthenticated = false
+      lastUserId = ''
+      return
+    }
+    if (lastUserId && userId && userId !== lastUserId) {
+      persistController?.abort()
+      resetTheme()
+    }
+    wasAuthenticated = true
+    if (userId) lastUserId = userId
   })
 
   onUnmounted(() => {

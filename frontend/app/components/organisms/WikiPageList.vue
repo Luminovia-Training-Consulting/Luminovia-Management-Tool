@@ -114,6 +114,7 @@ function onStatusTab(value: string | number) {
         </UButton>
         <UButton
           v-if="canPublish"
+          type="button"
           color="neutral"
           :variant="includeArchived ? 'soft' : 'ghost'"
           size="sm"

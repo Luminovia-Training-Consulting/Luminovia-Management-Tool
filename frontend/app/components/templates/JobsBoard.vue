@@ -46,7 +46,6 @@ const {
   history,
   filters,
   invalidRange,
-  items,
   displayedItems,
   cursor,
   loading,
@@ -177,7 +176,7 @@ function reloadAfterMutation() {
       <JobsBoardToolbar
         :bookmarked-count="bookmarkedIds.size"
         :only-bookmarked="onlyBookmarked"
-        :has-items="!!items.length"
+        :has-items="!!displayedItems.length"
         :is-internal="capabilities?.edition === 'internal'"
         :can-create="canCreateJob"
         @create="createOpen = true"

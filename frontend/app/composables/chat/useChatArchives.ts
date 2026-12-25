@@ -5,6 +5,7 @@ import { chatError, type ChatError, type ChatRoom } from '../../lib/chat-history
 import { saveBlob } from '../../lib/document-download'
 import { createScopedSessionRpc, sessionRequest } from '../../lib/order-request'
 import type { ScopedRpc } from '../../lib/scoped-rpc'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 export const MAXIMUM_ARCHIVE_BYTES = 8 * 1024 * 1024
 export const MAXIMUM_ARCHIVE_MESSAGES = 2000
@@ -218,7 +219,7 @@ export async function previewChatArchiveImport(
   rpc: ScopedRpc,
   roomId: string,
   file: Pick<File, 'size' | 'text'>,
-  requestId = crypto.randomUUID(),
+  requestId = safeRandomUuid(),
 ): Promise<StagedChatArchiveImport> {
   const validRoomId = z.uuid().parse(roomId)
   const validRequestId = z.uuid().parse(requestId)

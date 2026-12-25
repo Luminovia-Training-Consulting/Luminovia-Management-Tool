@@ -16,8 +16,37 @@ import {
   type FinanceOverview,
 } from '~/lib/finance'
 import { financeRoots, financeSections, financeWorkspaceAccess } from '~/lib/finance-routes'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 import { jobId } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
+import { readProfile } from '~/lib/profile'
+import { validZone } from '../../shared/courses/dates'
+
+function civilTodayIso(zone: string): string {
+  const safeZone = validZone(zone) ? zone : 'UTC'
+  const parts = getDateTimeFormatter('en-US', {
+    timeZone: safeZone,
+    calendar: 'iso8601',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  let year = ''
+  let month = ''
+  let day = ''
+  for (const part of parts) {
+    if (part.type === 'year') year = part.value
+    else if (part.type === 'month') month = part.value
+    else if (part.type === 'day') day = part.value
+  }
+  return year && month && day ? `${year}-${month}-${day}` : new Date().toISOString().slice(0, 10)
+}
+
+function initialBrowserZone(): string {
+  if (typeof Intl === 'undefined') return 'UTC'
+  const candidate = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return candidate && validZone(candidate) ? candidate : 'UTC'
+}
 
 /** Facade coordinating finance workspace modes, route synchronization, history, earnings, and payments. */
 export function useFinanceWorkspace() {
@@ -31,6 +60,9 @@ export function useFinanceWorkspace() {
   const { authenticated, permissions, session } = usePortalAuth()
   const actor = computed(() => (authenticated.value ? session.value?.user.id : undefined))
   const scope = computed(() => JSON.stringify([actor.value, permissions.value]))
+  const profileTimeZone = ref(initialBrowserZone())
+  const todayIso = computed(() => civilTodayIso(profileTimeZone.value))
+  let loadedProfileUserId = ''
   const creatingInvoice = computed(
     () => route.query.invoice === 'new' && route.query.reviewInvoice === undefined,
   )
@@ -48,6 +80,7 @@ export function useFinanceWorkspace() {
   const modes = shallowRef<FinanceMode[]>([])
   const mode = ref<FinanceMode>('personal')
   const failure = ref<FinanceError>()
+  const historyFailure = ref<FinanceError>()
   const overview = shallowRef<FinanceOverview>()
   const canSubmit = ref(false)
   const series = ref<string>()
@@ -62,8 +95,20 @@ export function useFinanceWorkspace() {
     mode,
     modes,
     linked,
-    onBeforeLoad: () => payments.clearPayments(),
-    onFail: fail,
+    onBeforeLoad: () => {
+      historyFailure.value = undefined
+      payments.clearPayments()
+    },
+    onFail: (error) => {
+      const kind = financeError(error)
+      if (linked.value !== undefined || kind !== 'denied') {
+        history.resetHistory()
+        payments.clearPayments()
+        historyFailure.value = kind
+        return
+      }
+      fail(error)
+    },
   })
   const payments = useFinancePayments({
     client,
@@ -118,8 +163,12 @@ export function useFinanceWorkspace() {
   }
   watch(
     [scope, () => session.value?.user.id],
-    () => {
+    ([, userId], [, prevUserId]) => {
       saved.value = ''
+      if (userId !== prevUserId) {
+        loadedProfileUserId = ''
+        profileTimeZone.value = initialBrowserZone()
+      }
     },
     { flush: 'sync' },
   )
@@ -132,6 +181,7 @@ export function useFinanceWorkspace() {
     payments.clearPayments()
     directory?.abort()
     history.resetHistory()
+    historyFailure.value = undefined
     overview.value = undefined
     modes.value = []
     failure.value = undefined
@@ -139,6 +189,10 @@ export function useFinanceWorkspace() {
   function fail(error: unknown) {
     reset()
     failure.value = financeError(error)
+  }
+  function loadHistory(append = false) {
+    historyFailure.value = undefined
+    return history.loadHistory(append)
   }
 
   async function refresh(requested?: FinanceMode) {
@@ -152,6 +206,19 @@ export function useFinanceWorkspace() {
     directory = new AbortController()
     const { signal } = directory
     try {
+      if (loadedProfileUserId !== owner) {
+        void readProfile(client, ownSession, signal)
+          .then((profile) => {
+            if (signal.aborted || actor.value !== owner) return
+            loadedProfileUserId = owner
+            if (profile.time_zone && validZone(profile.time_zone)) {
+              profileTimeZone.value = profile.time_zone
+            }
+          })
+          .catch(() => {
+            // Keep browser time zone fallback if profile read is unavailable.
+          })
+      }
       const [rawRoles, access] = await Promise.all([
         sessionRequest(client, ownSession, 'session_directory', { p_lookup: 'roles', user: owner }, signal),
         sessionRequest(client, ownSession, 'commercial_access', {}, signal),
@@ -284,7 +351,10 @@ export function useFinanceWorkspace() {
     modes,
     mode,
     failure,
+    historyFailure,
     overview,
+    todayIso,
+    profileTimeZone,
     invoices: history.invoices,
     cursor: history.cursor,
     loading: history.loading,
@@ -318,7 +388,7 @@ export function useFinanceWorkspace() {
     showPayments: payments.showPayments,
     loadEarnings: earnings.loadEarnings,
     openReconciliation: earnings.openReconciliation,
-    loadHistory: history.loadHistory,
+    loadHistory,
     refresh,
     switchMode,
     clearClaim,

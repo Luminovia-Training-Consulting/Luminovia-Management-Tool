@@ -1,8 +1,30 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { reviewFields, type Attempt, type Change } from '~/lib/course-assignments'
 import { courseTime } from '~/lib/course-library'
+
+type ReviewDraft = ReturnType<typeof reviewFields>
+
+function cloneDraft(draft: ReviewDraft): ReviewDraft {
+  return {
+    feedback: draft.feedback,
+    private_note: draft.private_note,
+    scores: [...draft.scores],
+    state: draft.state,
+  }
+}
+
+function sameReviewDraft(a: ReviewDraft, b: ReviewDraft): boolean {
+  return (
+    a.feedback === b.feedback &&
+    a.private_note === b.private_note &&
+    a.state === b.state &&
+    a.scores.length === b.scores.length &&
+    a.scores.every((score, index) => score === b.scores[index])
+  )
+}
+
 const props = withDefaults(
   defineProps<{
     row: Attempt
@@ -15,6 +37,14 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ change: [item: Change]; download: [] }>()
 const form = ref(reviewFields(props.row))
+const baseline = ref<ReviewDraft>(cloneDraft(form.value))
+const remoteUpdated = ref(false)
+let lastAttemptId = props.row.id
+let lastReviewVersion = props.row.review?.version ?? 0
+let submittedDraft: ReviewDraft | null = null
+
+const isDirty = computed(() => !sameReviewDraft(form.value, baseline.value))
+
 const states = {
   draft: 'Entwurf',
   revision_requested: 'Überarbeitung erbeten',
@@ -25,10 +55,58 @@ const stateItems = (Object.entries(states) as Array<[keyof typeof states, string
   value,
 }))
 
+function applyServerRow(next: Attempt) {
+  const nextFields = reviewFields(next)
+  form.value = nextFields
+  baseline.value = cloneDraft(nextFields)
+  lastAttemptId = next.id
+  lastReviewVersion = next.review?.version ?? 0
+  remoteUpdated.value = false
+  submittedDraft = null
+}
+
+function discardAndReloadReview() {
+  applyServerRow(props.row)
+}
+
+function submitReview() {
+  const snapshot = cloneDraft(form.value)
+  submittedDraft = snapshot
+  emit('change', { action: 'review', attempt: props.row.id, fields: snapshot })
+}
+
+watch(
+  form,
+  (next) => {
+    if (submittedDraft && !sameReviewDraft(next, submittedDraft)) {
+      submittedDraft = null
+    }
+  },
+  { deep: true },
+)
+
 watch(
   () => props.row,
   (next) => {
-    form.value = reviewFields(next)
+    const nextFields = reviewFields(next)
+    const nextVersion = next.review?.version ?? 0
+    if (next.id !== lastAttemptId) {
+      applyServerRow(next)
+      return
+    }
+    if (submittedDraft && sameReviewDraft(submittedDraft, nextFields)) {
+      applyServerRow(next)
+      return
+    }
+    if (!isDirty.value) {
+      applyServerRow(next)
+      return
+    }
+    if (nextVersion !== lastReviewVersion) {
+      baseline.value = cloneDraft(nextFields)
+      lastReviewVersion = nextVersion
+      remoteUpdated.value = true
+    }
   },
 )
 </script>
@@ -76,10 +154,26 @@ watch(
     </template>
     <p v-else class="text-muted">Noch nicht bewertet</p>
     <PortalDisclosure v-if="review" trigger-class="font-medium" label="Abgabe bewerten">
-      <form
-        class="mt-2 grid min-w-0 gap-2"
-        @submit.prevent="emit('change', { action: 'review', attempt: row.id, fields: form })"
-      >
+      <form class="mt-2 grid min-w-0 gap-2" @submit.prevent="submitReview">
+        <UAlert
+          v-if="remoteUpdated"
+          color="warning"
+          variant="subtle"
+          role="status"
+          description="Die Bewertung wurde im Hintergrund aktualisiert. Deine ungespeicherten Änderungen bleiben erhalten."
+        />
+        <UButton
+          v-if="remoteUpdated"
+          type="button"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          class="justify-self-start"
+          :disabled="disabled"
+          @click="discardAndReloadReview"
+        >
+          Aktuellen Stand übernehmen
+        </UButton>
         <fieldset :disabled="disabled" class="grid min-w-0 gap-2">
           <label v-for="(criterion, index) in row.rubric" :key="criterion.label" class="grid gap-1">
             {{ criterion.label }}

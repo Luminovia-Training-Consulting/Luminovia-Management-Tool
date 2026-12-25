@@ -7,6 +7,7 @@ import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseExchangeImport from '~/components/templates/CourseExchangeImport.vue'
 import { portalCardClass } from '~/lib/tones'
+import { abortSignalAny } from '~/lib/abort-signal'
 const ExchangeExport = defineAsyncComponent(() => import('~/components/templates/ExchangeExport.vue'))
 const CourseCatalogueExportDialog = defineAsyncComponent(
   () => import('~/components/templates/CourseCatalogueExportDialog.vue'),
@@ -34,7 +35,7 @@ function context(signal?: AbortSignal): ExchangeContext {
     client: portal,
     session: session.value,
     permissions: permissions.value,
-    signal: signal ? AbortSignal.any([scope.signal, signal]) : scope.signal,
+    signal: signal ? abortSignalAny([scope.signal, signal]) : scope.signal,
     config,
   }
 }

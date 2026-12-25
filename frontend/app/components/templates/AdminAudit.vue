@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, onUnmounted, ref, shallowRef } from 'vue'
+import { addCalendarDays } from '../../../shared/courses/instants'
+import { abortSignalAny } from '~/lib/abort-signal'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import {
   auditPage,
@@ -22,12 +24,17 @@ import ExportButton from '~/components/atoms/ExportButton.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+const PAGE_SIZE = 40
 const props = defineProps<{ ctx: AdminContext }>()
 const defaults = initialFilter(props.ctx.zone)
 const draft = ref({ ...defaults })
 const applied = shallowRef({ ...defaults })
 const actorFilter = ref('')
 const resourceKindFilter = ref('')
+const fullRangeItems = shallowRef<AuditPage['items']>()
+const fullRangeCapped = ref(false)
+const fullRangeBusy = ref(false)
+const rangePage = ref(0)
 const copiedResourceId = ref('')
 const stack = shallowRef<DocumentCursor[]>([])
 const data = shallowRef<AuditPage>()
@@ -43,7 +50,15 @@ const clearing = ref(false)
 const clearError = ref('')
 let activeController: AbortController | undefined
 let activeKind: 'silent' | 'user' | 'export' | undefined
+let rangeController: AbortController | undefined
 let copyResourceTimer: ReturnType<typeof setTimeout> | undefined
+
+const DATE_PRESETS = [
+  { label: 'Heute', days: 1, title: 'Nur heute' },
+  { label: '7 Tage', days: 7, title: 'Letzte 7 Kalendertage inkl. heute' },
+  { label: '30 Tage', days: 30, title: 'Letzte 30 Kalendertage inkl. heute' },
+  { label: '90 Tage', days: 90, title: 'Letzte 90 Kalendertage inkl. heute' },
+] as const
 
 const CHANGED_FIELD_LABELS: Record<string, string> = {
   title: 'Titel',
@@ -87,20 +102,41 @@ function formatChangedField(field: string): string {
   return CHANGED_FIELD_LABELS[field] ?? field.replaceAll('_', ' ')
 }
 
-function isoDateInZone(offsetDays: number): string {
-  const target = new Date(Date.now() + offsetDays * 86_400_000)
-  return new Intl.DateTimeFormat('en-CA', {
+function todayInZone(): string {
+  const parts = getDateTimeFormatter('en-US', {
     timeZone: props.ctx.zone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(target)
+  }).formatToParts(Date.now())
+  let year = ''
+  let month = ''
+  let day = ''
+  for (const part of parts) {
+    if (part.type === 'year') year = part.value
+    else if (part.type === 'month') month = part.value
+    else if (part.type === 'day') day = part.value
+  }
+  return `${year}-${month}-${day}`
+}
+
+function presetRange(days: number): { from: string; to: string } {
+  const today = todayInZone()
+  return {
+    from: days <= 1 ? today : addCalendarDays(today, -(days - 1)),
+    to: today,
+  }
+}
+
+function isPresetActive(days: number): boolean {
+  const range = presetRange(days)
+  return draft.value.from === range.from && draft.value.to === range.to
 }
 
 function applyPreset(days: number) {
-  const today = isoDateInZone(0)
-  draft.value.from = days <= 1 ? today : isoDateInZone(-(days - 1))
-  draft.value.to = today
+  const range = presetRange(days)
+  draft.value.from = range.from
+  draft.value.to = range.to
   void load([], true)
 }
 
@@ -122,8 +158,14 @@ function abortActive() {
   activeController = undefined
   activeKind = undefined
 }
+function abortRange() {
+  rangeController?.abort()
+  rangeController = undefined
+  fullRangeBusy.value = false
+}
 onScopeDispose(() => {
   abortActive()
+  abortRange()
   clearTimeout(copyResourceTimer)
 })
 
@@ -140,30 +182,45 @@ function formatTimestamp(iso: string): string {
   return Number.isNaN(ms) ? iso : auditTimeFormatter.value.format(new Date(ms))
 }
 
+const hasLocalFilter = computed(() => Boolean(actorFilter.value || resourceKindFilter.value))
+const usingFullRange = computed(() => Boolean(fullRangeItems.value && hasLocalFilter.value))
+const filterSourceItems = computed(() => fullRangeItems.value ?? data.value?.items ?? [])
+
 const actorOptions = computed(() => {
   const names = new Set<string>()
-  for (const item of data.value?.items ?? []) {
+  for (const item of filterSourceItems.value) {
     if (item.actor_name) names.add(item.actor_name)
   }
+  if (actorFilter.value) names.add(actorFilter.value)
   return [...names].sort((a, b) => deCollator.compare(a, b))
 })
 
 const resourceKindOptions = computed(() => {
   const kinds = new Set<string>()
-  for (const item of data.value?.items ?? []) {
+  for (const item of filterSourceItems.value) {
     if (item.resource_kind) kinds.add(item.resource_kind)
   }
+  if (resourceKindFilter.value) kinds.add(resourceKindFilter.value)
   return [...kinds]
     .map((value) => ({ value, label: formatResourceKind(value) }))
     .sort((a, b) => deCollator.compare(a.label, b.label))
 })
 
-const visibleItems = computed(() =>
-  (data.value?.items ?? []).filter((item) => {
+const filteredRangeItems = computed(() =>
+  filterSourceItems.value.filter((item) => {
     if (actorFilter.value && (item.actor_name || '') !== actorFilter.value) return false
     if (resourceKindFilter.value && (item.resource_kind || '') !== resourceKindFilter.value) return false
     return true
   }),
+)
+
+const visibleItems = computed(() => {
+  if (!usingFullRange.value) return filteredRangeItems.value
+  const start = rangePage.value * PAGE_SIZE
+  return filteredRangeItems.value.slice(start, start + PAGE_SIZE)
+})
+const rangeHasNext = computed(
+  () => usingFullRange.value && (rangePage.value + 1) * PAGE_SIZE < filteredRangeItems.value.length,
 )
 
 const activeFilterCount = computed(() => {
@@ -227,10 +284,61 @@ function mergeActions(incoming: string[]) {
   knownActions.value = [...merged].sort((a, b) => deCollator.compare(a, b))
 }
 
+async function ensureFullRangeForFilter() {
+  if (!hasLocalFilter.value || !data.value) return
+  if (!data.value.has_more && !stack.value.length) return
+  if (fullRangeItems.value || fullRangeCapped.value || fullRangeBusy.value || clearing.value) return
+  abortRange()
+  const ctrl = new AbortController()
+  rangeController = ctrl
+  const signal = abortSignalAny([props.ctx.signal, ctrl.signal])
+  fullRangeBusy.value = true
+  try {
+    const result = await auditExport({ ...props.ctx, signal }, auditRange(applied.value))
+    if (signal.aborted) return
+    fullRangeItems.value = result.items
+    fullRangeCapped.value = false
+    rangePage.value = 0
+  } catch (cause) {
+    if (signal.aborted) return
+    if (adminFailure(cause) === 'denied') {
+      data.value = undefined
+      fullRangeItems.value = undefined
+      knownActions.value = []
+      canClear.value = false
+      error.value = 'denied'
+    } else if ((cause as { code?: string })?.code === '54000') {
+      fullRangeCapped.value = true
+    } else {
+      warning.value =
+        'Gesamter Zeitraum konnte für den Filter nicht geladen werden. Es wird nur die aktuelle Seite gefiltert.'
+    }
+  } finally {
+    if (rangeController === ctrl) {
+      rangeController = undefined
+      fullRangeBusy.value = false
+    }
+  }
+}
+
+function onLocalFilterChange(kind: 'actor' | 'resource', raw: unknown) {
+  const next = fromSelectValue(raw)
+  if (kind === 'actor') actorFilter.value = next
+  else resourceKindFilter.value = next
+  rangePage.value = 0
+  if (hasLocalFilter.value) {
+    void ensureFullRangeForFilter()
+  }
+}
+
 function resetFilters() {
+  abortRange()
   draft.value = { ...defaults }
   actorFilter.value = ''
   resourceKindFilter.value = ''
+  fullRangeItems.value = undefined
+  fullRangeCapped.value = false
+  rangePage.value = 0
   void load([], true)
 }
 
@@ -247,10 +355,16 @@ async function load(cursors: DocumentCursor[] = stack.value, change = false, sil
     return
   }
   abortActive()
+  if (change) {
+    abortRange()
+    fullRangeItems.value = undefined
+    fullRangeCapped.value = false
+    rangePage.value = 0
+  }
   const ctrl = new AbortController()
   activeController = ctrl
   activeKind = silent ? 'silent' : 'user'
-  const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
+  const signal = abortSignalAny([props.ctx.signal, ctrl.signal])
   busy.value = true
   if (!silent) {
     error.value = undefined
@@ -263,11 +377,15 @@ async function load(cursors: DocumentCursor[] = stack.value, change = false, sil
     canClear.value = result.can_clear
     applied.value = filter
     stack.value = cursors
+    if (hasLocalFilter.value && (result.has_more || cursors.length) && (change || !fullRangeItems.value)) {
+      void ensureFullRangeForFilter()
+    }
   } catch (cause) {
     if (signal.aborted) return
     const kind = adminFailure(cause)
     if (kind === 'denied') {
       data.value = undefined
+      fullRangeItems.value = undefined
       knownActions.value = []
       canClear.value = false
       error.value = 'denied'
@@ -300,6 +418,7 @@ function openClearDialog() {
 async function confirmClear() {
   if (clearing.value || !canClear.value || !clearConfirmed.value) return
   abortActive()
+  abortRange()
   clearing.value = true
   clearError.value = ''
   notice.value = ''
@@ -315,12 +434,16 @@ async function confirmClear() {
         ? '1 Eintrag im Verwaltungsprotokoll wurde bereinigt.'
         : `${result.removed} Einträge im Verwaltungsprotokoll wurden bereinigt.`
     stack.value = []
+    fullRangeItems.value = undefined
+    fullRangeCapped.value = false
+    rangePage.value = 0
     shouldReload = true
   } catch (cause) {
     if (props.ctx.signal.aborted) return
     if (adminFailure(cause) === 'denied') {
       clearOpen.value = false
       data.value = undefined
+      fullRangeItems.value = undefined
       knownActions.value = []
       canClear.value = false
       error.value = 'denied'
@@ -345,7 +468,7 @@ async function download(format: 'json' | 'csv') {
   const ctrl = new AbortController()
   activeController = ctrl
   activeKind = 'export'
-  const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
+  const signal = abortSignalAny([props.ctx.signal, ctrl.signal])
   busy.value = true
   warning.value = ''
   try {
@@ -402,6 +525,7 @@ async function download(format: 'json' | 'csv') {
     if (signal.aborted) return
     if (adminFailure(cause) === 'denied') {
       data.value = undefined
+      fullRangeItems.value = undefined
       knownActions.value = []
       canClear.value = false
       error.value = 'denied'
@@ -445,17 +569,13 @@ async function download(format: 'json' | 'csv') {
         <div class="flex flex-wrap items-center gap-1.5 sm:col-span-2 xl:col-span-4">
           <span class="me-1 text-xs font-medium text-muted">Zeitraum:</span>
           <UButton
-            v-for="preset in [
-              { label: 'Heute', days: 1 },
-              { label: '7T', days: 7 },
-              { label: '30T', days: 30 },
-              { label: '90T', days: 90 },
-            ]"
+            v-for="preset in DATE_PRESETS"
             :key="preset.days"
             type="button"
             size="sm"
-            color="neutral"
-            variant="outline"
+            :color="isPresetActive(preset.days) ? 'primary' : 'neutral'"
+            :variant="isPresetActive(preset.days) ? 'soft' : 'outline'"
+            :title="preset.title"
             class="rounded-full"
             :disabled="busy || clearing"
             @click="applyPreset(preset.days)"
@@ -493,20 +613,24 @@ async function download(format: 'json' | 'csv') {
             placeholder="Person oder Vorgang"
         /></label>
         <label v-if="actorOptions.length" class="grid gap-1 text-sm font-medium"
-          >Akteur (Seite)<USelect
+          >{{ fullRangeCapped ? 'Akteur (nur Seite)' : 'Akteur'
+          }}<USelect
             :model-value="toSelectValue(actorFilter)"
             :items="actorSelectItems"
             value-key="value"
             label-key="label"
-            @update:model-value="actorFilter = fromSelectValue($event)"
+            :disabled="fullRangeBusy"
+            @update:model-value="onLocalFilterChange('actor', $event)"
         /></label>
         <label v-if="resourceKindOptions.length" class="grid gap-1 text-sm font-medium"
-          >Ressourcentyp (Seite)<USelect
+          >{{ fullRangeCapped ? 'Ressourcentyp (nur Seite)' : 'Ressourcentyp'
+          }}<USelect
             :model-value="toSelectValue(resourceKindFilter)"
             :items="resourceKindSelectItems"
             value-key="value"
             label-key="label"
-            @update:model-value="resourceKindFilter = fromSelectValue($event)"
+            :disabled="fullRangeBusy"
+            @update:model-value="onLocalFilterChange('resource', $event)"
         /></label>
         <div class="flex flex-wrap items-center gap-2 sm:col-span-2 xl:col-span-4">
           <UButton type="submit" color="primary" class="rounded-full" :disabled="busy || clearing">
@@ -529,13 +653,23 @@ async function download(format: 'json' | 'csv') {
           </UBadge>
           <ExportButton
             format="json"
-            :disabled="busy || clearing || !visibleItems.length"
+            :disabled="
+              busy ||
+              clearing ||
+              fullRangeBusy ||
+              (!visibleItems.length && (usingFullRange || !data?.has_more || fullRangeCapped))
+            "
             @click="download('json')"
             >Gefiltertes JSON laden</ExportButton
           >
           <ExportButton
             format="csv"
-            :disabled="busy || clearing || !visibleItems.length"
+            :disabled="
+              busy ||
+              clearing ||
+              fullRangeBusy ||
+              (!visibleItems.length && (usingFullRange || !data?.has_more || fullRangeCapped))
+            "
             @click="download('csv')"
             >CSV exportieren</ExportButton
           >
@@ -546,12 +680,23 @@ async function download(format: 'json' | 'csv') {
       <span>
         {{ applied.from }} – {{ applied.to }} · {{ applied.zone }} ·
         {{ applied.action ? formatAuditAction(applied.action).label : 'Alle Aktionen' }}
-        {{ applied.search ? `· „${applied.search}“` : '' }} · Seite {{ stack.length + 1 }}
+        {{ applied.search ? `· „${applied.search}“` : '' }}
+        <template v-if="usingFullRange">
+          · {{ filteredRangeItems.length }} Treffer im Zeitraum · Seite {{ rangePage + 1 }}
+        </template>
+        <template v-else> · Seite {{ stack.length + 1 }}</template>
       </span>
-      <span v-if="busy && data" class="text-xs">Wird aktualisiert…</span>
+      <span v-if="(busy || fullRangeBusy) && data" class="text-xs">Wird aktualisiert…</span>
     </p>
     <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
     <UAlert v-if="warning" color="error" variant="subtle" role="alert" :description="warning" />
+    <UAlert
+      v-if="fullRangeCapped && hasLocalFilter"
+      color="warning"
+      variant="subtle"
+      role="status"
+      description="Mehr als 1.000 Einträge im Zeitraum – Akteur- und Ressourcentyp-Filter gelten daher nur für die aktuelle Seite (max. 40 Einträge). Bitte Zeitraum einschränken."
+    />
     <AsyncState v-if="error && !data" :state="error" @retry="load(stack)" />
     <AsyncState v-else-if="!data" state="loading" />
     <template v-else>
@@ -568,7 +713,7 @@ async function download(format: 'json' | 'csv') {
         message="Keine sichtbaren Einträge für diesen Filter."
       />
       <UCard v-else :class="[portalCardClass({ accent: 'lilac' }), 'overflow-hidden']" :ui="{ body: 'p-0' }">
-        <ol class="divide-y divide-hairline/80" :aria-busy="busy">
+        <ol class="divide-y divide-hairline/80" :aria-busy="busy || fullRangeBusy">
           <li
             v-for="item in visibleItems"
             :key="item.id"
@@ -628,15 +773,19 @@ async function download(format: 'json' | 'csv') {
         color="neutral"
         variant="outline"
         class="rounded-full"
-        :disabled="!stack.length || busy || clearing"
-        @click="load(stack.slice(0, -1))"
+        :disabled="
+          usingFullRange
+            ? rangePage === 0 || busy || clearing || fullRangeBusy
+            : !stack.length || busy || clearing
+        "
+        @click="usingFullRange ? (rangePage = Math.max(0, rangePage - 1)) : load(stack.slice(0, -1))"
         >Zurück</UButton
       >
       <UButton
         color="primary"
         variant="soft"
         class="rounded-full"
-        :disabled="busy || clearing"
+        :disabled="busy || clearing || fullRangeBusy"
         @click="load(stack, false, false)"
         >Aktualisieren</UButton
       >
@@ -644,8 +793,12 @@ async function download(format: 'json' | 'csv') {
         color="neutral"
         variant="outline"
         class="rounded-full"
-        :disabled="busy || clearing || !data.next_cursor"
-        @click="data.next_cursor && load([...stack, data.next_cursor])"
+        :disabled="
+          usingFullRange
+            ? !rangeHasNext || busy || clearing || fullRangeBusy
+            : busy || clearing || !data.next_cursor
+        "
+        @click="usingFullRange ? rangePage++ : data.next_cursor && load([...stack, data.next_cursor])"
         >Weiter</UButton
       >
     </div>

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { taskFields, taskPayload, type Task, type Change } from '~/lib/course-assignments'
 import AssignmentRubric from '~/components/molecules/AssignmentRubric.vue'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const props = defineProps<{
   task?: Task
@@ -14,7 +15,7 @@ const emit = defineEmits<{ change: [item: Change]; cancel: []; reload: [] }>()
 const form = ref(taskFields(props.zone, props.task))
 const baseline = ref(JSON.stringify(form.value))
 const failed = ref(false)
-const id = ref(props.task?.assignment_id ?? crypto.randomUUID())
+const id = ref(props.task?.assignment_id ?? safeRandomUuid())
 const loadedVersion = ref(props.task?.version ?? 0)
 const dirty = computed(() => JSON.stringify(form.value) !== baseline.value)
 const versionMismatch = computed(
@@ -26,7 +27,7 @@ function resetForm(task?: Task, zone = props.zone) {
   const next = taskFields(zone, task)
   form.value = next
   baseline.value = JSON.stringify(next)
-  id.value = task?.assignment_id ?? crypto.randomUUID()
+  id.value = task?.assignment_id ?? safeRandomUuid()
   loadedVersion.value = task?.version ?? 0
   failed.value = false
 }

@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 
 /** Same public configuration contract as the existing browser client. */
 export function portalClient(url: unknown, key: unknown): SupabaseClient | null {
@@ -23,11 +24,53 @@ export function portalClient(url: unknown, key: unknown): SupabaseClient | null 
     const timeoutMs = 45_000
     const endpointBasePath = endpoint.pathname.replace(/\/+$/, '')
     const logoutPath = `${endpointBasePath}/auth/v1/logout`
+    const refreshTokenPath = `${endpointBasePath}/auth/v1/token`
     const currentSessionPath = `${endpointBasePath}/functions/v1/accounts/v1/sessions/current`
+    const refreshLockName = `luminovia-auth-refresh:${endpoint.origin}${endpointBasePath}`
+    let pendingRefresh: Promise<void> = Promise.resolve()
+
+    const withSingleTabRefreshLock = async <T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> => {
+      const waitForPrevious = pendingRefresh
+      let release!: () => void
+      pendingRefresh = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      await waitForPrevious
+      try {
+        signal.throwIfAborted()
+        return await fn()
+      } finally {
+        release()
+      }
+    }
+
+    const withRefreshLock = async <T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> => {
+      const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
+      if (locks && typeof locks.request === 'function') {
+        let started = false
+        try {
+          return await locks.request(refreshLockName, { mode: 'exclusive', signal }, async () => {
+            started = true
+            return await fn()
+          })
+        } catch (error) {
+          const name =
+            typeof error === 'object' && error !== null && 'name' in error
+              ? String((error as { name?: unknown }).name)
+              : ''
+          if (!started && !signal.aborted && (name === 'SecurityError' || name === 'NotSupportedError')) {
+            return await withSingleTabRefreshLock(signal, fn)
+          }
+          throw error
+        }
+      }
+      return await withSingleTabRefreshLock(signal, fn)
+    }
+
     const timedFetch: typeof fetch = async (input, init) => {
-      const timeout = AbortSignal.timeout(timeoutMs)
+      const timeout = abortSignalTimeout(timeoutMs)
       const callerSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
-      const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout
+      const signal = callerSignal ? abortSignalAny([callerSignal, timeout]) : timeout
       const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
       if (method === 'POST') {
         let parsed: URL | null = null
@@ -56,6 +99,14 @@ export function portalClient(url: unknown, key: unknown): SupabaseClient | null 
             return fetch(input, { ...init, signal })
           }
           return response
+        }
+        if (
+          parsed &&
+          parsed.origin === endpoint.origin &&
+          parsed.pathname === refreshTokenPath &&
+          parsed.searchParams.get('grant_type') === 'refresh_token'
+        ) {
+          return withRefreshLock(signal, () => fetch(input, { ...init, signal }))
         }
       }
       return fetch(input, { ...init, signal })

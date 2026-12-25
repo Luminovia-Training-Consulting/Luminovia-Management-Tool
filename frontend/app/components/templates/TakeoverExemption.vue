@@ -3,6 +3,7 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { accessDenied, type RequestContext } from '~/lib/scoped-rpc'
 import { takeover, type TakeoverKind } from '~/lib/takeover'
 import { portalCardClass } from '~/lib/tones'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 const props = withDefaults(
   defineProps<{
@@ -93,7 +94,7 @@ function nextRequest() {
   const seq = ++requestSeq
   const reqCtx: RequestContext = {
     ...props.ctx,
-    signal: AbortSignal.any([controller.signal, props.ctx.signal]),
+    signal: abortSignalAny([controller.signal, props.ctx.signal]),
   }
   return { seq, controller, reqCtx }
 }

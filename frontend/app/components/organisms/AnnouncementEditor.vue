@@ -48,6 +48,7 @@ function toggle(role: (typeof audienceRoles)[number]) {
           <UButton
             v-for="role in audienceRoles"
             :key="role"
+            type="button"
             :color="fields.audience_roles.includes(role) ? 'primary' : 'neutral'"
             :variant="fields.audience_roles.includes(role) ? 'solid' : 'outline'"
             :aria-pressed="fields.audience_roles.includes(role)"
@@ -58,6 +59,7 @@ function toggle(role: (typeof audienceRoles)[number]) {
         <template v-if="legacy"
           ><p>Die frühere Eigentümerrolle entfällt. Bitte die neue Zielgruppe prüfen.</p>
           <UButton
+            type="button"
             color="neutral"
             variant="outline"
             :aria-pressed="confirmed"
@@ -67,6 +69,7 @@ function toggle(role: (typeof audienceRoles)[number]) {
         >
       </fieldset>
       <UButton
+        type="button"
         :color="fields.important ? 'primary' : 'neutral'"
         :variant="fields.important ? 'solid' : 'outline'"
         :aria-pressed="fields.important"

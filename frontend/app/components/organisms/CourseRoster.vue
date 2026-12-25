@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import { validZone } from '../../../shared/courses/dates'
+import { instant, localMinute } from '~/lib/agenda-command'
 import {
   type AttendanceRegister,
   type AttendanceRow,
@@ -17,6 +19,12 @@ const emit = defineEmits<{
   bulkMarkPresent: [rows: AttendanceRow[]]
 }>()
 type StatusFilter = 'all' | 'open' | 'present' | 'excused' | 'absent'
+const courseZone = computed(() =>
+  props.data.time_zone && validZone(props.data.time_zone) ? props.data.time_zone : 'UTC',
+)
+function formatInCourseZone(iso: string | null): string {
+  return iso ? localMinute(new Date(iso), courseZone.value) : ''
+}
 const labels = { present: 'Anwesend', absent: 'Abwesend', excused: 'Entschuldigt' }
 const statusItems: PortalSelectItem[] = Object.entries(labels).map(([value, label]) =>
   selectItem(label, value),
@@ -83,8 +91,8 @@ function start(row: AttendanceRow) {
   invalid.value = false
   edit.value = {
     status: row.status ?? '',
-    arrival: localTime(row.arrival_at),
-    departure: localTime(row.departure_at),
+    arrival: formatInCourseZone(row.arrival_at),
+    departure: formatInCourseZone(row.departure_at),
     note: row.note,
     reason: '',
   }
@@ -106,16 +114,50 @@ function quickMark(row: AttendanceRow, status: 'present' | 'excused' | 'absent')
   }
   emit('save', row, payload)
 }
+function bridgeTimestamp(value: string, original: string | null): string {
+  if (!value) return ''
+  if (value === formatInCourseZone(original)) return localTime(original)
+  // course-attendance.ts/course-clock.ts still parse emitted strings in browser local TZ.
+  return localMinute(new Date(instant(value, courseZone.value)))
+}
 function save(row: AttendanceRow) {
   if (!edit.value) return
+  let bridged: RegisterEdit
   try {
-    registerChange(props.data, row, edit.value)
+    const present = edit.value.status === 'present'
+    if (present) {
+      const startMs = Date.parse(props.data.starts_at)
+      const endMs = Date.parse(props.data.ends_at)
+      const resolveInstant = (value: string, original: string | null): string | null =>
+        !value ? null : value === formatInCourseZone(original) ? original : instant(value, courseZone.value)
+      const arrivalIso = resolveInstant(edit.value.arrival, row.arrival_at)
+      const departureIso = resolveInstant(edit.value.departure, row.departure_at)
+      const arrivalMs = arrivalIso ? Date.parse(arrivalIso) : startMs
+      const departureMs = departureIso ? Date.parse(departureIso) : endMs
+      if (
+        startMs > Date.now() ||
+        arrivalMs < startMs - 3_600_000 ||
+        departureMs > endMs + 3_600_000 ||
+        arrivalMs > endMs ||
+        departureMs < startMs ||
+        departureMs < arrivalMs
+      ) {
+        invalid.value = true
+        return
+      }
+    }
+    bridged = {
+      ...edit.value,
+      arrival: present ? bridgeTimestamp(edit.value.arrival, row.arrival_at) : '',
+      departure: present ? bridgeTimestamp(edit.value.departure, row.departure_at) : '',
+    }
+    registerChange(props.data, row, bridged)
   } catch {
     invalid.value = true
     return
   }
   invalid.value = false
-  emit('save', row, { ...edit.value })
+  emit('save', row, bridged)
 }
 </script>
 <template>
@@ -217,7 +259,7 @@ function save(row: AttendanceRow) {
         </label>
         <template v-if="edit.status === 'present'">
           <p class="text-xs text-muted">
-            Ortszeit dieses Geräts. Leere Felder übernehmen Beginn und Ende des Termins.
+            Ortszeit · {{ courseZone }}. Leere Felder übernehmen Beginn und Ende des Termins.
           </p>
           <label class="grid gap-1 text-sm">
             <span class="font-medium">Ankunft</span>
@@ -251,7 +293,7 @@ function save(row: AttendanceRow) {
     </div>
     <PortalDisclosure v-if="data.history.length" label="Korrekturen">
       <p v-for="entry in data.history" :key="entry.id" class="wrap-anywhere">
-        {{ courseTime(entry.created_at, data.time_zone) }} ·
+        {{ courseTime(entry.created_at, courseZone) }} ·
         {{ data.rows.find((row) => row.user_id === entry.user_id)?.name }} · {{ entry.reason }}
       </p>
     </PortalDisclosure>

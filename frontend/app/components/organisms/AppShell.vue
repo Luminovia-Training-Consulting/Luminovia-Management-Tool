@@ -79,6 +79,8 @@ const emit = defineEmits<{
   signOut: []
 }>()
 
+const shellRoot = ref<HTMLElement>()
+const headerEl = ref<HTMLElement>()
 const main = ref<HTMLElement>()
 const paletteOpen = ref(false)
 const paletteLoaded = ref(false)
@@ -87,6 +89,22 @@ const shortcutsLoaded = ref(false)
 const isOnline = ref(true)
 const reconnected = ref(false)
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined
+let headerObserver: ResizeObserver | undefined
+
+function syncHeaderHeight() {
+  const root = shellRoot.value
+  const el = headerEl.value
+  if (!root || !el) return
+  const height = Math.ceil(el.getBoundingClientRect().height)
+  if (height > 0) root.style.setProperty('--shell-header-h', `${height}px`)
+}
+
+watch(
+  () => [props.title, props.parentLink?.to, props.parentLink?.label, props.currentPath],
+  () => {
+    void nextTick(syncHeaderHeight)
+  },
+)
 
 watch(
   paletteOpen,
@@ -231,6 +249,13 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT'
 }
 
+function hasOpenOverlay(): boolean {
+  if (typeof document === 'undefined') return false
+  return Boolean(
+    document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open], [aria-modal="true"]'),
+  )
+}
+
 /** Used when RouterLink already performs the route transition (avoids duplicate router.push). */
 function onFollow(to?: string) {
   clearChord()
@@ -288,8 +313,9 @@ function onGlobalKeydown(event: KeyboardEvent) {
     if (
       target?.isContentEditable ||
       target?.tagName === 'TEXTAREA' ||
-      (!paletteOpen.value &&
-        (shortcutsOpen.value || props.mobileOpen || document.querySelector('[role="dialog"]')))
+      props.mobileOpen ||
+      shortcutsOpen.value ||
+      (!paletteOpen.value && hasOpenOverlay())
     ) {
       return
     }
@@ -309,7 +335,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
       paletteOpen.value ||
       shortcutsOpen.value ||
       props.mobileOpen ||
-      document.querySelector('[role="dialog"]')
+      hasOpenOverlay()
     ) {
       return
     }
@@ -328,12 +354,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
     !event.metaKey &&
     (!event.ctrlKey || event.altKey)
   ) {
-    if (
-      paletteOpen.value ||
-      shortcutsOpen.value ||
-      props.mobileOpen ||
-      document.querySelector('[role="dialog"]')
-    ) {
+    if (paletteOpen.value || shortcutsOpen.value || props.mobileOpen || hasOpenOverlay()) {
       return
     }
     clearChord()
@@ -346,10 +367,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
     return
   }
   if (event.key === '?') {
-    if (
-      !shortcutsOpen.value &&
-      (paletteOpen.value || props.mobileOpen || document.querySelector('[role="dialog"]'))
-    ) {
+    if (!shortcutsOpen.value && (paletteOpen.value || props.mobileOpen || hasOpenOverlay())) {
       return
     }
     clearChord()
@@ -357,13 +375,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
     toggleShortcuts()
     return
   }
-  if (
-    event.shiftKey ||
-    paletteOpen.value ||
-    shortcutsOpen.value ||
-    props.mobileOpen ||
-    document.querySelector('[role="dialog"]')
-  ) {
+  if (event.shiftKey || paletteOpen.value || shortcutsOpen.value || props.mobileOpen || hasOpenOverlay()) {
     clearChord()
     return
   }
@@ -407,7 +419,13 @@ onMounted(() => {
   isOnline.value = typeof navigator === 'undefined' ? true : navigator.onLine
   desktop = window.matchMedia('(min-width: 64rem)')
   closeMobileOnDesktop()
+  syncHeaderHeight()
+  if (typeof ResizeObserver !== 'undefined' && headerEl.value) {
+    headerObserver = new ResizeObserver(syncHeaderHeight)
+    headerObserver.observe(headerEl.value)
+  }
   desktop.addEventListener('change', closeMobileOnDesktop)
+  window.addEventListener('resize', syncHeaderHeight)
   window.addEventListener('keydown', onGlobalKeydown)
   window.addEventListener('blur', clearChord)
   window.addEventListener('online', handleOnline)
@@ -415,7 +433,10 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   clearChord()
+  headerObserver?.disconnect()
+  headerObserver = undefined
   if (reconnectTimer !== undefined) clearTimeout(reconnectTimer)
+  window.removeEventListener('resize', syncHeaderHeight)
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('blur', clearChord)
   window.removeEventListener('online', handleOnline)
@@ -425,7 +446,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
 </script>
 
 <template>
-  <div class="flex min-h-dvh overflow-x-clip bg-canvas text-default">
+  <div ref="shellRoot" class="flex min-h-dvh overflow-x-clip bg-canvas text-default">
     <UButton
       href="#main-content"
       color="primary"
@@ -440,7 +461,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       :aria-label="pickText(locale, 'Seitenleiste', 'Sidebar')"
       :class="
         cn(
-          'portal-shell-chrome dark sidebar-surface sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-hairline/60 text-default motion-safe:transition-[width] duration-200 lg:flex',
+          'portal-shell-chrome dark sidebar-surface sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-hairline/60 text-default lg:flex',
           collapsed ? 'w-20' : 'w-66',
         )
       "
@@ -537,7 +558,8 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
 
     <div class="min-w-0 flex-1">
       <header
-        class="portal-shell-chrome sticky top-0 z-30 border-b border-hairline bg-surface/90 px-3 pt-[env(safe-area-inset-top)] shadow-2xs backdrop-blur-md sm:px-5 lg:px-6"
+        ref="headerEl"
+        class="portal-shell-chrome sticky top-0 z-30 border-b border-hairline bg-surface px-3 pt-[env(safe-area-inset-top)] shadow-2xs sm:px-5 lg:px-6"
       >
         <div class="flex min-h-16 flex-wrap items-center gap-1.5 py-2 sm:flex-nowrap sm:gap-3">
           <UButton
@@ -645,7 +667,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       <Transition name="portal-banner">
         <div
           v-if="!isOnline || reconnected || authNotice"
-          class="portal-shell-chrome sticky top-16 z-20 space-y-2 border-b border-hairline bg-canvas/95 px-3 py-2 backdrop-blur-sm sm:px-5 lg:px-6"
+          class="portal-shell-chrome sticky top-[var(--shell-header-h,4rem)] z-20 space-y-2 border-b border-hairline bg-canvas px-3 py-2 sm:px-5 lg:px-6"
         >
           <Transition name="portal-banner" mode="out-in">
             <div
@@ -694,7 +716,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           ref="main"
           id="main-content"
           tabindex="-1"
-          class="min-w-0 flex-1 scroll-mt-20 pb-[calc(5rem+env(safe-area-inset-bottom))] focus:outline-none lg:pb-8 [&_:focus-visible]:scroll-mt-20"
+          class="min-w-0 flex-1 scroll-mt-[calc(var(--shell-header-h,4rem)+1rem)] pb-[calc(5rem+env(safe-area-inset-bottom))] focus:outline-none lg:pb-8 [&_:focus-visible]:scroll-mt-[calc(var(--shell-header-h,4rem)+1rem)]"
         >
           <slot />
         </main>
@@ -705,7 +727,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
     <nav
       v-if="mobileBottomItems.length"
       :aria-label="pickText(locale, 'Schnellnavigation', 'Quick navigation')"
-      class="portal-shell-chrome fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-surface/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
+      class="portal-shell-chrome fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-surface px-1 pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
       <ul class="grid auto-cols-fr grid-flow-col">
         <li v-for="item in mobileBottomItems" :key="item.to" class="min-w-0">

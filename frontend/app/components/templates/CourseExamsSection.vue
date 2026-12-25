@@ -8,6 +8,7 @@ import { useCourseExams } from '~/composables/courses/useCourseExams'
 import { filterExamDocuments, type ExamAudience } from '~/lib/course-exams'
 import type { CourseWorkspace, WorkspaceContext } from '~/lib/course-workspace'
 import { portalCardClass } from '~/lib/tones'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const CourseTimedExam = defineAsyncComponent(() => import('~/components/templates/CourseTimedExam.vue'))
 const CourseTextExam = defineAsyncComponent(() => import('~/components/templates/CourseTextExam.vue'))
@@ -99,7 +100,7 @@ const paperBlocked = computed(() => audience.value === 'students' && !hasStudent
 
 function onExamFileSelected(file: File) {
   scannedVersionId.value = undefined
-  examFile.value = { file, clientId: crypto.randomUUID() }
+  examFile.value = { file, clientId: safeRandomUuid() }
 }
 
 async function uploadSelectedExam() {

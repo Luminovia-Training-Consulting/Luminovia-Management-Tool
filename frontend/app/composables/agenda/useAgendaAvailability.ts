@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
+import { zonedInstant } from '../../../shared/courses/dates'
 import {
   addCalendarDays,
   parseCivilDate,
@@ -55,6 +56,7 @@ function isoDateInZone(value: Date, zone: string): string {
   if (!Number.isFinite(ms)) return ''
   const parts = getDateTimeFormatter('en-US', {
     timeZone: safeZone,
+    calendar: 'iso8601',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -67,7 +69,16 @@ function isoDateInZone(value: Date, zone: string): string {
     else if (part.type === 'month') month = part.value
     else if (part.type === 'day') day = part.value
   }
-  return `${year}-${month}-${day}`
+  return `${year.padStart(4, '0')}-${month}-${day}`
+}
+
+function inclusiveEndDateInZone(from: Date, to: Date, zone: string): string {
+  const fromMs = from.getTime()
+  const toMs = to.getTime()
+  if (!Number.isFinite(toMs)) return ''
+  // options.getTo() is an exclusive upper bound (00:00 of the day after the last visible day).
+  const adjusted = Number.isFinite(fromMs) && toMs > fromMs ? new Date(toMs - 1) : to
+  return isoDateInZone(adjusted, zone)
 }
 
 function isoToLocalInput(iso: string, zone: string): string {
@@ -80,6 +91,7 @@ function isoToLocalInput(iso: string, zone: string): string {
   if (!Number.isFinite(ms)) return ''
   const parts = getDateTimeFormatter('en-US', {
     timeZone: safeZone,
+    calendar: 'iso8601',
     hourCycle: 'h23',
     year: 'numeric',
     month: '2-digit',
@@ -99,30 +111,41 @@ function isoToLocalInput(iso: string, zone: string): string {
     else if (part.type === 'hour') hour = part.value
     else if (part.type === 'minute') minute = part.value
   }
-  return `${year}-${month}-${day}T${hour === '24' ? '00' : hour}:${minute}`
+  return `${year.padStart(4, '0')}-${month}-${day}T${hour === '24' ? '00' : hour}:${minute}`
 }
 
-function localInputToIso(value: string, zone: string): { iso: string; ms: number } | null {
+type ParsedLocalInput = { ok: true; iso: string; ms: number } | { ok: false; reason: 'invalid' | 'ambiguous' }
+
+function localInputToIso(
+  value: string,
+  zone: string,
+  original?: { iso: string; input: string; zone: string } | null,
+): ParsedLocalInput {
   const trimmed = value.trim()
-  if (!trimmed || !validZone(zone)) return null
+  if (!trimmed || !validZone(zone)) return { ok: false, reason: 'invalid' }
+  if (original && original.zone === zone && trimmed === original.input && original.iso) {
+    const origMs =
+      parseIsoOffsetEpochMs(original.iso) ??
+      (/[zZ]|[+-]\d{2}:\d{2}$/.test(original.iso) ? Number.NaN : Date.parse(original.iso))
+    if (Number.isFinite(origMs)) return { ok: true, iso: original.iso, ms: origMs }
+  }
   const offsetMs = parseIsoOffsetEpochMs(trimmed)
-  if (offsetMs !== null) return { iso: new Date(offsetMs).toISOString(), ms: offsetMs }
+  if (offsetMs !== null) return { ok: true, iso: new Date(offsetMs).toISOString(), ms: offsetMs }
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(trimmed)
-  if (!match) return null
-  const ms = zonedWallClockToFirstEpochMs(
-    {
-      year: Number(match[1]),
-      month: Number(match[2]),
-      day: Number(match[3]),
-      hour: Number(match[4]),
-      minute: Number(match[5]),
-      second: match[6] ? Number(match[6]) : 0,
-    },
-    zone,
-  )
-  if (ms === null) return null
-  const totalMs = ms + (match[7] ? Number(match[7].padEnd(3, '0')) : 0)
-  return { iso: new Date(totalMs).toISOString(), ms: totalMs }
+  if (!match) return { ok: false, reason: 'invalid' }
+  const datePart = `${match[1]}-${match[2]}-${match[3]}`
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = match[6] ? Number(match[6]) : 0
+  const fracMs = match[7] ? Number(match[7].padEnd(3, '0')) : 0
+  if (!parseCivilDate(datePart) || hour > 23 || minute > 59 || second > 59) {
+    return { ok: false, reason: 'invalid' }
+  }
+  const minuteIso = zonedInstant(`${datePart}T${match[4]}:${match[5]}`, zone)
+  if (minuteIso === null) return { ok: false, reason: 'ambiguous' }
+  const totalMs = Date.parse(minuteIso) + second * 1000 + fracMs
+  if (!Number.isFinite(totalMs)) return { ok: false, reason: 'invalid' }
+  return { ok: true, iso: new Date(totalMs).toISOString(), ms: totalMs }
 }
 
 function defaultStartEnd(base: Date, zone: string): { starts_at: string; ends_at: string } {
@@ -235,7 +258,9 @@ export function useAgendaAvailability(options: UseAgendaAvailabilityOptions) {
   let mineController: AbortController | null = null
   let writeController: AbortController | null = null
 
-  const selectedEntries = computed(() => myEntries.value.filter((entry) => selectedIds.value.has(entry.id)))
+  const selectedEntries = computed(() =>
+    sortedMyEntries.value.filter((entry) => selectedIds.value.has(entry.id)),
+  )
   watch(bulkSelectMode, (enabled) => {
     if (!enabled) {
       selectedIds.value = new Set()
@@ -245,8 +270,13 @@ export function useAgendaAvailability(options: UseAgendaAvailabilityOptions) {
 
   function toggleSelectEntry(id: string) {
     const next = new Set(selectedIds.value)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
+    if (next.has(id)) {
+      next.delete(id)
+    } else if (sortedMyEntries.value.some((entry) => entry.id === id)) {
+      next.add(id)
+    } else {
+      return
+    }
     selectedIds.value = next
     bulkDeleteConfirm.value = false
   }
@@ -451,6 +481,24 @@ export function useAgendaAvailability(options: UseAgendaAvailabilityOptions) {
       })
       .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
   })
+  watch(sortedMyEntries, (visible) => {
+    if (!selectedIds.value.size) return
+    const visibleIds = new Set(visible.map((entry) => entry.id))
+    let stale = false
+    for (const id of selectedIds.value) {
+      if (!visibleIds.has(id)) {
+        stale = true
+        break
+      }
+    }
+    if (!stale) return
+    const next = new Set<string>()
+    for (const id of selectedIds.value) {
+      if (visibleIds.has(id)) next.add(id)
+    }
+    selectedIds.value = next
+    bulkDeleteConfirm.value = false
+  })
   const mineActiveFilters = computed(() => {
     const pills: Array<{ key: AvailabilityMineFilterKey; label: string }> = []
     if (mineSearch.value.trim()) pills.push({ key: 'search', label: `Suche: „${mineSearch.value.trim()}“` })
@@ -492,9 +540,19 @@ export function useAgendaAvailability(options: UseAgendaAvailabilityOptions) {
     selectedEntries.value.filter((entry) => entry.kind === 'unavailable'),
   )
 
+  let editingOriginal: {
+    id: string
+    starts_at: string
+    ends_at: string
+    time_zone: string
+    startInput: string
+    endInput: string
+  } | null = null
+
   function resetForm() {
     const zone = options.getZone()
     const window = defaultStartEnd(options.getFrom(), zone)
+    editingOriginal = null
     form.id = ''
     form.version = 0
     form.kind = 'available'
@@ -509,11 +567,21 @@ export function useAgendaAvailability(options: UseAgendaAvailabilityOptions) {
     myError.value = ''
     myNotice.value = ''
     confirmDeleteId.value = ''
+    const startInput = isoToLocalInput(entry.starts_at, entry.time_zone)
+    const endInput = isoToLocalInput(entry.ends_at, entry.time_zone)
+    editingOriginal = {
+      id: entry.id,
+      starts_at: entry.starts_at,
+      ends_at: entry.ends_at,
+      time_zone: entry.time_zone,
+      startInput,
+      endInput,
+    }
     form.id = entry.id
     form.version = entry.version
     form.kind = entry.kind
-    form.starts_at = isoToLocalInput(entry.starts_at, entry.time_zone)
-    form.ends_at = isoToLocalInput(entry.ends_at, entry.time_zone)
+    form.starts_at = startInput
+    form.ends_at = endInput
     form.time_zone = entry.time_zone
     form.notes = entry.notes
     form.share_with_management = entry.share_with_management
@@ -575,10 +643,35 @@ export function useAgendaAvailability(options: UseAgendaAvailabilityOptions) {
       myError.value = 'Bitte melde dich erneut an.'
       return
     }
-    const startDt = localInputToIso(form.starts_at, form.time_zone)
-    const endDt = localInputToIso(form.ends_at, form.time_zone)
-    if (!startDt || !endDt) {
-      myError.value = 'Bitte gib gültige Start- und Endzeiten sowie eine gültige Zeitzone an.'
+    const originalMatch = editingOriginal && editingOriginal.id === form.id ? editingOriginal : null
+    const startDt = localInputToIso(
+      form.starts_at,
+      form.time_zone,
+      originalMatch
+        ? {
+            iso: originalMatch.starts_at,
+            input: originalMatch.startInput,
+            zone: originalMatch.time_zone,
+          }
+        : null,
+    )
+    const endDt = localInputToIso(
+      form.ends_at,
+      form.time_zone,
+      originalMatch
+        ? {
+            iso: originalMatch.ends_at,
+            input: originalMatch.endInput,
+            zone: originalMatch.time_zone,
+          }
+        : null,
+    )
+    if (!startDt.ok || !endDt.ok) {
+      const hasAmbiguous =
+        (!startDt.ok && startDt.reason === 'ambiguous') || (!endDt.ok && endDt.reason === 'ambiguous')
+      myError.value = hasAmbiguous
+        ? 'Die angegebene Uhrzeit ist wegen der Zeitumstellung nicht eindeutig oder existiert nicht. Bitte wähle eine eindeutige Ortszeit.'
+        : 'Bitte gib gültige Start- und Endzeiten sowie eine gültige Zeitzone an.'
       return
     }
     const startsIso = startDt.iso
@@ -651,6 +744,12 @@ export function useAgendaAvailability(options: UseAgendaAvailabilityOptions) {
       )
       if (controller.signal.aborted) return
       if (form.id === entry.id) resetForm()
+      if (selectedIds.value.has(entry.id)) {
+        const next = new Set(selectedIds.value)
+        next.delete(entry.id)
+        selectedIds.value = next
+        bulkDeleteConfirm.value = false
+      }
       confirmDeleteId.value = ''
       myNotice.value = 'Verfügbarkeit gelöscht.'
       options.onChanged()
@@ -702,7 +801,9 @@ export function useAgendaAvailability(options: UseAgendaAvailabilityOptions) {
   let teamController: AbortController | null = null
 
   const teamFromDate = ref(isoDateInZone(options.getFrom(), options.getZone() || 'UTC'))
-  const teamToDate = ref(isoDateInZone(options.getTo(), options.getZone() || 'UTC'))
+  const teamToDate = ref(
+    inclusiveEndDateInZone(options.getFrom(), options.getTo(), options.getZone() || 'UTC'),
+  )
   const teamStart = computed(() => {
     const safeZone = options.getZone() || 'UTC'
     const ms = startOfLocalDayEpochMs(teamFromDate.value, safeZone)
@@ -822,7 +923,7 @@ export function useAgendaAvailability(options: UseAgendaAvailabilityOptions) {
       if (propChanged) {
         const zone = options.getZone() || 'UTC'
         teamFromDate.value = isoDateInZone(options.getFrom(), zone)
-        teamToDate.value = isoDateInZone(options.getTo(), zone)
+        teamToDate.value = inclusiveEndDateInZone(options.getFrom(), options.getTo(), zone)
       }
       if (prevUser !== undefined && nextUser !== prevUser) {
         resetForm()

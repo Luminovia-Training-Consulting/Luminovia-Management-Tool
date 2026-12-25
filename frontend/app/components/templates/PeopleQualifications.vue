@@ -20,6 +20,8 @@ import type { Person } from '~/lib/people-directory'
 import type { Qualification } from '~/lib/profile'
 import type { Review } from '~/lib/profile-evidence'
 import { scopedRpc } from '~/lib/scoped-rpc'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const historyItemSchema = z.object({
   id: z.uuid(),
@@ -110,7 +112,7 @@ function setReview(result: Review) {
 
 async function save() {
   if (!controller || !review.value || !decision.value || saving.value) return
-  const signal = AbortSignal.any([controller.signal, props.ctx.signal])
+  const signal = abortSignalAny([controller.signal, props.ctx.signal])
   saving.value = true
   error.value = notice.value = ''
   try {
@@ -122,7 +124,7 @@ async function save() {
           ? expiry.value + ':00Z'
           : ''
     const key = JSON.stringify([topic.value, review.value.version, decision.value, until])
-    const request = keys.get(key) ?? crypto.randomUUID()
+    const request = keys.get(key) ?? safeRandomUuid()
     keys.set(key, request)
     const result = await attestQualification(
       { ...props.ctx, signal },
@@ -162,7 +164,7 @@ async function loadHistory(append = false) {
   historyController?.abort()
   const ctrl = new AbortController()
   historyController = ctrl
-  const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
+  const signal = abortSignalAny([props.ctx.signal, ctrl.signal])
   historyLoading.value = true
   historyError.value = undefined
   if (!append) {
@@ -208,7 +210,7 @@ watch(
       ctrl.abort()
       historyController?.abort()
     })
-    const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
+    const signal = abortSignalAny([props.ctx.signal, ctrl.signal])
     topic.value = ''
     proposal.value = ''
     topics.value = undefined
@@ -231,7 +233,7 @@ watch(topic, async (value, _, cleanup) => {
   const ctrl = new AbortController()
   controller = ctrl
   cleanup(() => ctrl.abort())
-  const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
+  const signal = abortSignalAny([props.ctx.signal, ctrl.signal])
   review.value = undefined
   decision.value = undefined
   notice.value = ''
@@ -258,7 +260,7 @@ async function download() {
     review.value.user_id !== props.person.id
   )
     return
-  const signal = AbortSignal.any([controller.signal, props.ctx.signal])
+  const signal = abortSignalAny([controller.signal, props.ctx.signal])
   downloading.value = true
   error.value = ''
   try {

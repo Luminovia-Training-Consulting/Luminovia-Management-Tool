@@ -18,6 +18,7 @@ const { isEnglish } = useLocale()
 const overrideEnglish = ref<boolean>()
 const english = computed(() => overrideEnglish.value ?? isEnglish.value)
 const active = ref(false)
+const windowState = ref<'active' | 'expired' | 'upcoming'>('expired')
 const copied = ref(false)
 let copyTimer: ReturnType<typeof setTimeout> | undefined
 onScopeDispose(() => clearTimeout(copyTimer))
@@ -25,10 +26,13 @@ watch(
   [() => props.item, () => props.forceVisible],
   ([item, force], _, cleanup) => {
     const tick = () => {
-      active.value = Boolean(force) || visible(item)
-      if (force) return
-      const next = [Date.parse(item.starts_at), Date.parse(item.ends_at)].find((t) => t > Date.now())
-      if (next) timer = setTimeout(tick, Math.min(2147483647, Math.max(1, next - Date.now())))
+      const now = Date.now()
+      const isVisible = visible(item, now)
+      const isExpired = Date.parse(item.ends_at) <= now
+      windowState.value = isVisible ? 'active' : isExpired ? 'expired' : 'upcoming'
+      active.value = Boolean(force) || isVisible
+      const next = [Date.parse(item.starts_at), Date.parse(item.ends_at)].find((t) => t > now)
+      if (next) timer = setTimeout(tick, Math.min(2147483647, Math.max(1, next - now)))
     }
     let timer: ReturnType<typeof setTimeout> | undefined
     tick()
@@ -108,12 +112,20 @@ async function copyLink() {
     <footer class="flex flex-wrap items-center justify-between gap-2">
       <p class="text-sm text-muted tabular-nums">{{ displayRange(item) }}</p>
       <UButton
-        :color="item.acknowledged_at ? 'neutral' : 'primary'"
+        :color="item.acknowledged_at || windowState !== 'active' ? 'neutral' : 'primary'"
         variant="soft"
         class="rounded-full"
-        :disabled="busy || !!item.acknowledged_at"
+        :disabled="busy || !!item.acknowledged_at || windowState !== 'active'"
         @click="$emit('acknowledge', item)"
-        >{{ item.acknowledged_at ? 'Bestätigt' : 'Gelesen bestätigen' }}</UButton
+        >{{
+          item.acknowledged_at
+            ? 'Bestätigt'
+            : windowState === 'active'
+              ? 'Gelesen bestätigen'
+              : windowState === 'expired'
+                ? 'Abgelaufen'
+                : 'Noch nicht aktiv'
+        }}</UButton
       >
     </footer>
   </UCard>

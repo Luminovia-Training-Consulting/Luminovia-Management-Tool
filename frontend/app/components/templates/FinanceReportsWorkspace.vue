@@ -35,8 +35,10 @@ const current = shallowRef<{
   route: NonNullable<ReturnType<typeof financeRoute>>
   request: FinanceRequest
 }>()
+const isAcademy = computed(() => installation.capabilities.value?.academy === true)
 const lecturerView = computed(
   () =>
+    !isAcademy.value &&
     route.query.view === 'lecturer' &&
     current.value?.route.scope === 'staff' &&
     current.value.route.section === 'analytics',
@@ -51,12 +53,21 @@ const sectionTitles = {
   analytics: 'Auswertung',
   learning: 'Lernbericht',
 } as const
+function retryWorkspace() {
+  if (installation.state.value === 'unavailable') {
+    installation.refresh()
+    return
+  }
+  retry.value++
+}
 watch(
   [
     () => session.value?.user.id,
     authenticated,
     () => JSON.stringify(permissions.value),
     () => route.path,
+    () => installation.state.value,
+    () => installation.capabilities.value?.academy,
     retry,
   ],
   async (_, __, cleanup) => {
@@ -64,6 +75,15 @@ watch(
     failure.value = undefined
     const auth = session.value
     if (!client || !authenticated.value || !auth) {
+      failure.value = 'denied'
+      return
+    }
+    if (installation.state.value === 'loading') return
+    if (installation.state.value === 'unavailable') {
+      failure.value = 'unavailable'
+      return
+    }
+    if (installation.state.value !== 'ready' || !installation.capabilities.value) {
       failure.value = 'denied'
       return
     }
@@ -77,7 +97,7 @@ watch(
         .parse(await request('session_directory', { p_lookup: 'roles', user: auth.user.id }))
       if (controller.signal.aborted) return
       const target = financeRoute(route.path.replace(/\/$/, ''), roles, permissions.value, route.query.scope)
-      if (!target) {
+      if (!target || (installation.capabilities.value.academy && target.section !== 'learning')) {
         failure.value = 'denied'
         return
       }
@@ -94,9 +114,9 @@ watch(
 )
 </script>
 <template>
-  <div v-if="current" class="space-y-5">
+  <div v-if="current && (!isAcademy || current.route.section === 'learning')" class="space-y-5">
     <FinanceNavigation
-      v-if="!(installation.capabilities.value?.academy && current.route.section === 'learning')"
+      v-if="!isAcademy"
       :learning="lms"
       :scope="current.route.scope"
       :roles="current.roles"
@@ -108,21 +128,22 @@ watch(
       :level="2"
       accent="yellow"
       :eyebrow="
-        installation.capabilities.value?.academy && current.route.section === 'learning'
-          ? 'Lernen'
-          : scopeLabels[current.route.scope]
+        isAcademy && current.route.section === 'learning' ? 'Lernen' : scopeLabels[current.route.scope]
       "
       :title="
         lecturerView
           ? 'Abrechnung je Lehrkraft'
-          : installation.capabilities.value?.academy && current.route.section === 'learning'
+          : isAcademy && current.route.section === 'learning'
             ? 'Lernfortschritt'
             : sectionTitles[current.route.section]
       "
     >
       <template
         v-if="
-          current.route.scope === 'staff' && section === 'analytics' && permissions.includes('finance.manage')
+          !isAcademy &&
+          current.route.scope === 'staff' &&
+          section === 'analytics' &&
+          permissions.includes('finance.manage')
         "
         #actions
       >
@@ -139,13 +160,14 @@ watch(
     </PageHeader>
     <FinanceAssignmentExports
       v-if="
+        !isAcademy &&
         section === 'exports' &&
         (current.route.scope === 'personal' ||
           (current.route.scope === 'staff' && permissions.includes('finance.manage')))
       "
       :mode="current.route.scope"
     />
-    <template v-if="lecturerView">
+    <template v-if="!isAcademy && lecturerView">
       <FinanceLecturer
         v-if="permissions.includes('finance.manage')"
         :request="current.request"
@@ -169,20 +191,21 @@ watch(
       "
       :request="current.request"
     />
-    <FinanceIncoming v-else-if="section === 'incoming'" :request="current.request" />
+    <FinanceIncoming v-else-if="!isAcademy && section === 'incoming'" :request="current.request" />
     <FinanceLedger
-      v-else
+      v-else-if="!isAcademy"
       :scope="current.route.scope"
       :exports-only="section === 'exports'"
       :request="current.request"
     />
+    <AsyncState v-else state="denied" />
     <FinanceAnalyticsExports
-      v-if="section === 'exports'"
+      v-if="!isAcademy && section === 'exports'"
       :scope="current.route.scope"
       :roles="current.roles"
       :permissions="permissions"
       :request="current.request"
     />
   </div>
-  <AsyncState v-else :state="failure ?? 'loading'" @retry="retry++" />
+  <AsyncState v-else :state="failure ?? 'loading'" @retry="retryWorkspace" />
 </template>

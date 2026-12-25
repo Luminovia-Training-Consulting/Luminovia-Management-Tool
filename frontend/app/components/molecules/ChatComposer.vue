@@ -125,6 +125,7 @@ function onPaste(event: ClipboardEvent) {
     <div v-if="reply" class="flex items-center justify-between gap-2 rounded-md bg-muted px-2 text-xs">
       <p class="truncate">Antwort an {{ reply.sender_name }} · {{ formatChatBodyPreview(reply.body) }}</p>
       <UButton
+        type="button"
         size="sm"
         square
         color="neutral"
@@ -138,6 +139,7 @@ function onPaste(event: ClipboardEvent) {
     <div v-if="attachment" class="flex items-center justify-between gap-2 rounded-md bg-muted px-2 text-sm">
       <span class="truncate">{{ attachment.name }}</span
       ><UButton
+        type="button"
         color="neutral"
         variant="ghost"
         size="sm"
@@ -157,6 +159,7 @@ function onPaste(event: ClipboardEvent) {
     />
     <UButton
       v-if="retryFile && !attachment"
+      type="button"
       color="neutral"
       variant="outline"
       size="sm"
@@ -171,6 +174,7 @@ function onPaste(event: ClipboardEvent) {
     <div class="grid grid-cols-[1fr_auto] items-end gap-1.5 sm:flex sm:gap-1">
       <div class="col-span-2 flex items-center gap-0.5 sm:col-span-1 sm:shrink-0">
         <UButton
+          type="button"
           color="neutral"
           variant="ghost"
           size="sm"
@@ -182,6 +186,7 @@ function onPaste(event: ClipboardEvent) {
         />
         <UButton
           v-if="!attachment"
+          type="button"
           size="sm"
           square
           color="neutral"
@@ -201,6 +206,7 @@ function onPaste(event: ClipboardEvent) {
         />
         <UButton
           v-else
+          type="button"
           color="neutral"
           variant="ghost"
           size="sm"

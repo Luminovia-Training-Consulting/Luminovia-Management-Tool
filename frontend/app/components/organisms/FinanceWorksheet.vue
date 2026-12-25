@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, toRaw, watch } from 'vue'
 import {
   maximumSettlementUnits,
   settlementReasons,
@@ -14,6 +14,17 @@ import { type financeCurrencies, invoiceDate } from '~/lib/finance'
 import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 const props = defineProps<{ currency: (typeof financeCurrencies)[number]; disabled: boolean }>()
 const attachment = defineModel<WorksheetSummary>()
+const rowKeys = new WeakMap<object, number>()
+let nextRowKey = 1
+function rowKey(item: object): number {
+  const raw = toRaw(item)
+  let key = rowKeys.get(raw)
+  if (key === undefined) {
+    key = nextRowKey++
+    rowKeys.set(raw, key)
+  }
+  return key
+}
 const zone = ref(''),
   units = ref([emptyUnit()]),
   verified = ref(false)
@@ -64,7 +75,7 @@ const unitLabel = (i: number) => t('unit').replace('{{count}}', String(i + 1))
     <fieldset class="space-y-3" :disabled="disabled">
       <p>{{ t('scope') }}</p>
       <label class="block">{{ t('zone') }}<UInput v-model="zone" placeholder="Europe/Berlin" /></label>
-      <fieldset v-for="(unit, i) in units" :key="i" class="space-y-2 border-t pt-2">
+      <fieldset v-for="(unit, i) in units" :key="rowKey(unit)" class="space-y-2 border-t pt-2">
         <legend class="font-medium">{{ unitLabel(i) }}</legend>
         <label class="block"
           >{{ t('kind')

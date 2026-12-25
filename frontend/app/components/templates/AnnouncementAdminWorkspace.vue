@@ -23,6 +23,7 @@ import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AnnouncementAdminFilterBar from '~/components/molecules/AnnouncementAdminFilterBar.vue'
 import AnnouncementAdminCard from '~/components/molecules/AnnouncementAdminCard.vue'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const AnnouncementEditor = defineAsyncComponent(() => import('~/components/organisms/AnnouncementEditor.vue'))
 const PermanentDeletionDialog = defineAsyncComponent(
@@ -296,7 +297,7 @@ async function confirmBulkAction() {
         const detail = await noticeDetail(rpc, allowed.value, row)
         if (run !== id) return
         const args = noticeCommand(allowed.value, { action: mode }, detail)
-        await sendNotice(rpc, args, crypto.randomUUID())
+        await sendNotice(rpc, args, safeRandomUuid())
         done++
       } catch (reason) {
         if (

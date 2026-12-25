@@ -4,8 +4,8 @@ export const READ_RETRY_DELAYS_MS = [120, 350, 750] as const
 
 const ZERO_RETRY_DELAYS_MS = [0, 0, 0] as const
 
-const TRANSIENT_READ_HTTP_STATUSES = new Set([408, 429, 502, 503, 504, 520, 522, 523, 524])
-const NON_RETRYABLE_HTTP_STATUSES = new Set([400, 401, 403, 404, 409, 410, 412, 422, 500])
+const TRANSIENT_READ_HTTP_STATUSES = new Set([429, 502, 503, 504, 520, 522, 523, 524])
+const NON_RETRYABLE_HTTP_STATUSES = new Set([400, 401, 403, 404, 408, 409, 410, 412, 422, 500])
 const TRANSIENT_READ_ERROR_CODES = new Set([
   'finance_busy',
   'import_busy',
@@ -123,7 +123,7 @@ export function isTransientReadError(error: unknown, status?: number): boolean {
   if (isAbortError(error)) return false
   const name = errorName(error)
   if (name === 'ZodError') return false
-  if (name === 'TimeoutError') return true
+  if (name === 'TimeoutError') return false
   if (name === 'FunctionsFetchError' || name === 'FunctionsRelayError') return true
 
   const effectiveStatus = httpStatus(error, status)
@@ -235,6 +235,11 @@ export async function refreshSessionOnAuthError(
   return record.promise
 }
 
+function jitteredRetryDelayMs(baseMs: number): number {
+  if (baseMs <= 0) return 0
+  return Math.round(baseMs * (0.75 + Math.random() * 0.5))
+}
+
 /**
  * Run an idempotent read with bounded transient retries and a WeakSet guard
  * so nested wrappers never multiply retry counts.
@@ -254,11 +259,12 @@ export async function withReadRetry<T>(
       if (signal?.aborted) throw error
       if (isReadErrorExhausted(error)) throw error
       if (!isTransientReadError(error)) throw error
-      const delay = delaysMs[attempt]
-      if (delay === undefined) {
+      const baseDelay = delaysMs[attempt]
+      if (baseDelay === undefined) {
         markReadErrorExhausted(error)
         throw error
       }
+      const delay = jitteredRetryDelayMs(baseDelay)
       onRetry?.(error, attempt, delay)
       await sleepWithSignal(delay, signal)
     }

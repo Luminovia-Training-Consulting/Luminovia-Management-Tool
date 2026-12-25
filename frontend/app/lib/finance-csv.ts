@@ -240,10 +240,32 @@ const DATEV_EXTF_COLUMNS: readonly string[] = [
   'Abw. Skontokonto',
 ]
 
-function datevAmount(value: string | number): string {
-  const num = typeof value === 'number' ? value : Number(String(value).trim().replace(',', '.'))
+function parseDatevNumber(value: string | number): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
+  const trimmed = value.trim().replace(/\s+/g, '')
+  if (!trimmed) return 0
+  const lastComma = trimmed.lastIndexOf(',')
+  const lastDot = trimmed.lastIndexOf('.')
+  let normalized = trimmed
+  if (lastComma !== -1 && lastDot !== -1) {
+    normalized =
+      lastComma > lastDot ? trimmed.replace(/\./g, '').replace(',', '.') : trimmed.replace(/,/g, '')
+  } else if (lastComma !== -1) {
+    normalized = trimmed.replace(',', '.')
+  }
+  const num = Number(normalized)
+  return Number.isFinite(num) ? num : 0
+}
+
+function datevAmount(num: number): string {
   if (!Number.isFinite(num)) return '0,00'
   return Math.abs(num).toFixed(2).replace('.', ',')
+}
+
+function datevDebitCredit(explicit: 'S' | 'H' | undefined, parsedAmount: number): 'S' | 'H' {
+  if (explicit === 'H') return 'H'
+  if (parsedAmount < 0) return 'H'
+  return explicit ?? 'S'
 }
 
 function datevDayMonth(isoDate: string): string {
@@ -339,16 +361,17 @@ export function datevCsv(rows: readonly DatevEntry[], meta: DatevMeta = {}): str
   const lines = [
     headerMeta.map(datevCell).join(';'),
     DATEV_EXTF_COLUMNS.map(datevCell).join(';'),
-    ...rows.map((row) =>
-      [
-        datevAmount(row.amount),
-        row.debitCredit ?? 'S',
+    ...rows.map((row) => {
+      const parsedAmount = parseDatevNumber(row.amount)
+      return [
+        datevAmount(parsedAmount),
+        datevDebitCredit(row.debitCredit, parsedAmount),
         (row.currency?.trim() || batchCurrency).toUpperCase(),
         '',
         '',
         '',
-        row.account ?? '8400',
-        row.contraAccount ?? '10000',
+        row.account ?? '10000',
+        row.contraAccount ?? '8400',
         '',
         datevDayMonth(row.documentDate),
         (row.reference ?? '').slice(0, 36),
@@ -358,8 +381,8 @@ export function datevCsv(rows: readonly DatevEntry[], meta: DatevMeta = {}): str
         ...trailingEmpty,
       ]
         .map(datevCell)
-        .join(';'),
-    ),
+        .join(';')
+    }),
   ]
   return `\uFEFF${lines.join('\r\n')}\r\n`
 }

@@ -1,5 +1,6 @@
 /** Standalone schemas shared by the browser and the API explorer generator. */
 import { z } from 'zod'
+import { safeRandomUuid } from './random-uuid'
 
 const time = z.iso.datetime({ offset: true })
 export const signedLessonSchema = z.object({
@@ -102,7 +103,7 @@ export async function signLesson(
     p_expected_end: item.scheduled_end,
     p_topic: z.string().trim().min(1).max(200).parse(topic),
     p_description: z.string().trim().min(1).max(4000).parse(description),
-    p_request_id: crypto.randomUUID(),
+    p_request_id: safeRandomUuid(),
   }
   const receipt = signedLessonSchema.parse(await courseRpc(ctx, 'sign_course_lesson_log', args))
   if (

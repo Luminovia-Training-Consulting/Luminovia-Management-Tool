@@ -25,6 +25,7 @@ import {
 import { shortInstant } from '~/lib/review-command'
 import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 import { portalCardClass } from '~/lib/tones'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const EnquiryDetail = defineAsyncComponent(() => import('~/components/templates/EnquiryDetail.vue'))
 
@@ -171,7 +172,7 @@ async function quickAssignSelf(row: { id: string; version: number }) {
       p_action: 'assign',
       p_payload: { user_id: uid },
       p_expected_version: row.version,
-      p_request_id: crypto.randomUUID(),
+      p_request_id: safeRandomUuid(),
     })
     bulkNotice.value = 'Anfrage dir zugewiesen.'
     reload()
@@ -333,7 +334,7 @@ async function submitBulkTriage() {
             p_action: 'assign',
             p_payload: { user_id: bulkAssignee.value },
             p_expected_version: row.version,
-            p_request_id: crypto.randomUUID(),
+            p_request_id: safeRandomUuid(),
           })
         } else if (mode === 'note') {
           await rpc('manage_enquiry', {
@@ -341,7 +342,7 @@ async function submitBulkTriage() {
             p_action: 'note',
             p_payload: { note: bulkNote.value.trim() },
             p_expected_version: row.version,
-            p_request_id: crypto.randomUUID(),
+            p_request_id: safeRandomUuid(),
           })
         } else {
           await rpc('manage_enquiry', {
@@ -349,7 +350,7 @@ async function submitBulkTriage() {
             p_action: 'status',
             p_payload: { status: bulkStatus.value, reason: bulkReason.value.trim() },
             p_expected_version: row.version,
-            p_request_id: crypto.randomUUID(),
+            p_request_id: safeRandomUuid(),
           })
         }
         ok++

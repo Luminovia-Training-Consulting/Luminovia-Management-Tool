@@ -19,6 +19,7 @@ import {
 } from '~/lib/course-planning'
 import { adoptTime, readClasses, type Adoption, type Selection } from '~/lib/course-presets'
 import { readTemplates, templateLimit, type CourseTemplate } from '~/lib/template-library'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 export interface CoursePlannerOptions {
   mode: 'single' | 'series'
@@ -169,7 +170,7 @@ export function useCoursePlanner(opts: CoursePlannerOptions) {
       const result = await planSeries(ctx, body, reviewed?.request ?? null)
       if (signal.aborted) return
       if (result.run_ids.length) opts.onSaved(result.run_ids)
-      else review.value = { body, result, request: reviewed?.request ?? crypto.randomUUID() }
+      else review.value = { body, result, request: reviewed?.request ?? safeRandomUuid() }
     } catch (error) {
       if (signal.aborted) return
       failure.value = planningFailure(error)

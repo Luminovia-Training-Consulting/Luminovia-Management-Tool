@@ -40,10 +40,12 @@ describe('read-retry', () => {
   it('defines [120, 350, 750]ms production delays and classifies transient vs non-retryable errors', () => {
     expect(READ_RETRY_DELAYS_MS).toEqual([120, 350, 750])
 
-    for (const status of [408, 429, 502, 503, 504, 520, 522, 523, 524]) {
+    for (const status of [429, 502, 503, 504, 520, 522, 523, 524]) {
       expect(isTransientReadError({ message: 'temp' }, status)).toBe(true)
       expect(isTransientReadError({ status })).toBe(true)
     }
+    expect(isTransientReadError({ message: 'timeout' }, 408)).toBe(false)
+    expect(isTransientReadError({ status: 408 })).toBe(false)
     expect(isTransientReadError({ message: 'gateway dropped' }, 0)).toBe(true)
     expect(isTransientReadError({ status: 0, message: 'network' })).toBe(true)
     expect(isTransientReadError(null, 0)).toBe(false)
@@ -59,7 +61,7 @@ describe('read-retry', () => {
       expect(isTransientReadError({ code })).toBe(true)
     }
 
-    expect(isTransientReadError(new DOMException('timed out', 'TimeoutError'))).toBe(true)
+    expect(isTransientReadError(new DOMException('timed out', 'TimeoutError'))).toBe(false)
     expect(isTransientReadError(new TypeError('Failed to fetch'))).toBe(true)
     expect(isTransientReadError(new TypeError('Load failed'))).toBe(true)
     expect(isTransientReadError(new TypeError('Cannot read properties of undefined'))).toBe(false)
@@ -119,8 +121,9 @@ describe('read-retry', () => {
     expect(classifyRpcError(new Error('boom'))).toBe('fatal')
   })
 
-  it('retries up to 3 times with explicit backoff delays and respects abort signals', async () => {
+  it('retries up to 3 times with jittered backoff delays and respects abort signals', async () => {
     vi.useFakeTimers()
+    const observedDelays: number[] = []
     const fn = vi
       .fn<() => Promise<string>>()
       .mockRejectedValueOnce(Object.assign(new Error('temp1'), { status: 502 }))
@@ -128,21 +131,24 @@ describe('read-retry', () => {
       .mockRejectedValueOnce(Object.assign(new Error('temp3'), { status: 504 }))
       .mockResolvedValueOnce('ok')
 
-    const pending = withReadRetry(fn, { delaysMs: READ_RETRY_DELAYS_MS })
+    const pending = withReadRetry(fn, {
+      delaysMs: READ_RETRY_DELAYS_MS,
+      onRetry: (_error, _attempt, delayMs) => {
+        observedDelays.push(delayMs)
+      },
+    })
     expect(fn).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(119)
-    expect(fn).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(1)
-    expect(fn).toHaveBeenCalledTimes(2)
-    await vi.advanceTimersByTimeAsync(349)
-    expect(fn).toHaveBeenCalledTimes(2)
-    await vi.advanceTimersByTimeAsync(1)
-    expect(fn).toHaveBeenCalledTimes(3)
-    await vi.advanceTimersByTimeAsync(749)
-    expect(fn).toHaveBeenCalledTimes(3)
-    await vi.advanceTimersByTimeAsync(1)
+    for (const base of READ_RETRY_DELAYS_MS) {
+      await vi.advanceTimersByTimeAsync(Math.ceil(base * 1.25))
+    }
     await expect(pending).resolves.toBe('ok')
     expect(fn).toHaveBeenCalledTimes(4)
+    expect(observedDelays).toHaveLength(3)
+    for (let i = 0; i < READ_RETRY_DELAYS_MS.length; i += 1) {
+      const base = READ_RETRY_DELAYS_MS[i]!
+      expect(observedDelays[i]).toBeGreaterThanOrEqual(base * 0.75)
+      expect(observedDelays[i]).toBeLessThanOrEqual(base * 1.25)
+    }
 
     const controller = new AbortController()
     const sleeper = sleepWithSignal(500, controller.signal)
@@ -233,7 +239,7 @@ describe('read-retry', () => {
         setHeader: () => chain,
         abortSignal: async () => {
           readAttempt++
-          if (readAttempt === 1) return { data: null, error: { message: 'timeout' }, status: 408 }
+          if (readAttempt === 1) return { data: null, error: { message: 'busy' }, status: 503 }
           return { data: [1, 2], error: null, status: 200 }
         },
       }

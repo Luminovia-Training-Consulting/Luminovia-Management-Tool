@@ -2,8 +2,10 @@
 import { computed } from 'vue'
 
 export type AsyncStateVariant =
+  | 'default'
   | 'spinner'
   | 'rows'
+  | 'card'
   | 'cards'
   | 'table'
   | 'grid'
@@ -19,14 +21,29 @@ const states = {
 } as const
 
 const defaultCounts: Record<AsyncStateVariant, number> = {
+  default: 4,
   spinner: 1,
   rows: 4,
+  card: 1,
   cards: 3,
   table: 5,
   grid: 6,
   kanban: 3,
   detail: 3,
   inline: 1,
+}
+
+const variantMinHeight: Record<AsyncStateVariant, string> = {
+  default: 'min-h-56',
+  spinner: 'min-h-32',
+  rows: 'min-h-56',
+  card: 'min-h-48',
+  cards: 'min-h-48',
+  table: 'min-h-64',
+  grid: 'min-h-40',
+  kanban: 'min-h-72',
+  detail: 'min-h-64',
+  inline: 'min-h-5',
 }
 
 const props = withDefaults(
@@ -45,12 +62,17 @@ defineEmits<{ retry: [] }>()
 const itemCount = computed(() => Math.max(1, Math.floor(props.count ?? defaultCounts[props.variant])))
 const loadingLabel = computed(() => props.message || states.loading[0])
 const emptyDescription = computed(() => props.message ?? (props.title ? undefined : states.empty[0]))
+const rootClass = computed(() =>
+  props.state === 'loading' && props.variant === 'inline'
+    ? 'inline-flex min-h-5 items-center'
+    : `w-full min-w-0 ${variantMinHeight[props.variant]}`,
+)
 </script>
 <template>
   <div
     :role="state === 'unavailable' ? 'alert' : 'status'"
     :aria-busy="state === 'loading' || undefined"
-    :class="state === 'loading' && variant === 'inline' ? 'inline-flex items-center' : 'w-full min-w-0'"
+    :class="rootClass"
   >
     <Transition name="portal-fade" mode="out-in">
       <UEmpty
@@ -60,7 +82,7 @@ const emptyDescription = computed(() => props.message ?? (props.title ? undefine
         :icon="icon || states.empty[1]"
         :title="title"
         :description="emptyDescription"
-        class="border-0 bg-transparent"
+        :class="['border-0 bg-transparent', variantMinHeight[variant]]"
       >
         <template v-if="$slots.actions" #actions>
           <slot name="actions" />
@@ -69,11 +91,11 @@ const emptyDescription = computed(() => props.message ?? (props.title ? undefine
       <div
         v-else-if="state === 'loading' && variant !== 'spinner'"
         :key="`loading-${variant}`"
-        :class="variant === 'inline' ? 'inline-flex items-center gap-2' : 'w-full min-w-0'"
+        :class="variant === 'inline' ? 'inline-flex min-h-5 items-center gap-2' : 'w-full min-w-0'"
       >
         <span class="sr-only">{{ loadingLabel }}</span>
         <USkeleton v-if="variant === 'inline'" class="h-4 w-24 rounded-md" />
-        <div v-else-if="variant === 'rows'" class="grid gap-2.5">
+        <div v-else-if="variant === 'rows' || variant === 'default'" class="grid gap-2.5">
           <div
             v-for="index in itemCount"
             :key="index"
@@ -85,6 +107,19 @@ const emptyDescription = computed(() => props.message ?? (props.title ? undefine
               <USkeleton class="h-3 w-3/5 max-w-72" />
             </div>
             <USkeleton class="h-6 w-16 shrink-0 rounded-full" />
+          </div>
+        </div>
+        <div
+          v-else-if="variant === 'card'"
+          class="min-h-48 min-w-0 space-y-3 rounded-2xl border border-hairline bg-default p-5"
+        >
+          <USkeleton class="h-3 w-20" />
+          <USkeleton class="h-5 w-3/4" />
+          <USkeleton class="h-3.5 w-full" />
+          <USkeleton class="h-3.5 w-2/3" />
+          <div class="flex gap-2 pt-1">
+            <USkeleton class="h-6 w-16 rounded-full" />
+            <USkeleton class="h-6 w-20 rounded-full" />
           </div>
         </div>
         <div v-else-if="variant === 'cards'" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -105,7 +140,7 @@ const emptyDescription = computed(() => props.message ?? (props.title ? undefine
         </div>
         <div
           v-else-if="variant === 'table'"
-          class="overflow-hidden rounded-2xl border border-hairline bg-default"
+          class="min-h-64 overflow-hidden rounded-2xl border border-hairline bg-default"
         >
           <div class="grid grid-cols-4 gap-3 border-b border-hairline bg-surface-muted/50 px-4 py-3">
             <USkeleton class="h-3 w-3/5" />
@@ -167,7 +202,14 @@ const emptyDescription = computed(() => props.message ?? (props.title ? undefine
           </div>
         </div>
       </div>
-      <div v-else :key="state" class="flex flex-col items-center gap-3 p-6 text-center text-muted">
+      <div
+        v-else
+        :key="state"
+        :class="[
+          'flex flex-col items-center justify-center gap-3 p-6 text-center text-muted',
+          variantMinHeight[variant],
+        ]"
+      >
         <UIcon
           :name="icon || states[state][1]"
           class="size-5 shrink-0"

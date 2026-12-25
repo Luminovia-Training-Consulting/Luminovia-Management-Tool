@@ -18,6 +18,7 @@ import {
   type InternalCourseItem,
   type PricePeriod,
 } from '~/lib/internal-course-prices'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const emit = defineEmits<{ saved: [count: number] }>()
 
@@ -36,7 +37,7 @@ const saveNotice = ref('')
 const courses = shallowRef<InternalCourseItem[]>([])
 const nextCursor = shallowRef<CourseCursor | null>(null)
 const hasMore = ref(false)
-const rows = shallowRef<PricePeriod[]>([{ id: crypto.randomUUID(), from: '', to: '', amount: '' }])
+const rows = shallowRef<PricePeriod[]>([{ id: safeRandomUuid(), from: '', to: '', amount: '' }])
 const jsonText = ref('')
 let controller: AbortController | undefined
 
@@ -111,7 +112,7 @@ function handleToggle(isOpen: boolean) {
 }
 
 function addPeriod() {
-  rows.value = [...rows.value, { id: crypto.randomUUID(), from: '', to: '', amount: '' }]
+  rows.value = [...rows.value, { id: safeRandomUuid(), from: '', to: '', amount: '' }]
 }
 
 function updateRow(id: string, patch: Partial<Omit<PricePeriod, 'id'>>) {
@@ -120,7 +121,7 @@ function updateRow(id: string, patch: Partial<Omit<PricePeriod, 'id'>>) {
 
 function removeRow(id: string) {
   if (rows.value.length <= 1) {
-    rows.value = [{ id: crypto.randomUUID(), from: '', to: '', amount: '' }]
+    rows.value = [{ id: safeRandomUuid(), from: '', to: '', amount: '' }]
     return
   }
   rows.value = rows.value.filter((row) => row.id !== id)

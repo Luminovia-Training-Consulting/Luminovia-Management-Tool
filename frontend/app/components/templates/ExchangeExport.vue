@@ -18,6 +18,7 @@ import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } fro
 import { portalCardClass } from '~/lib/tones'
 import { courseJsonExample } from '../../../shared/courses/course-json-package'
 import { assertCurrent } from '~/lib/portal-setup'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 async function saveSchema() {
   const { courseJsonPortableSchema } = await import('../../../shared/courses/course-json-schema')
@@ -46,7 +47,7 @@ function context() {
   request = new AbortController()
   return {
     ...props.context,
-    signal: AbortSignal.any([request.signal, props.context.signal]),
+    signal: abortSignalAny([request.signal, props.context.signal]),
   }
 }
 onScopeDispose(() => request?.abort())

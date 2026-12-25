@@ -13,7 +13,7 @@ import {
 import { portalCardClass } from '~/lib/tones'
 const props = defineProps<{ ctx: AdminContext; config: MailConfig }>()
 const protocols = availableProtocols(props.ctx)
-const emit = defineEmits<{ close: []; saved: [] }>()
+const emit = defineEmits<{ close: []; saved: []; busy: [active: boolean] }>()
 const securityItems: Array<{ label: string; value: 'implicit_tls' | 'starttls' }> = [
   { label: 'TLS', value: 'implicit_tls' },
   { label: 'STARTTLS', value: 'starttls' },
@@ -54,6 +54,7 @@ async function save() {
     return
   }
   busy.value = true
+  emit('busy', true)
   try {
     await saveMail(props.ctx, props.config, draft.value)
     for (const name of protocols) {
@@ -65,6 +66,7 @@ async function save() {
     message.value = 'Speichern nicht bestätigt. Bitte Einstellungen und aktuellen Versionsstand prüfen.'
   } finally {
     busy.value = review.value = false
+    emit('busy', false)
   }
 }
 </script>
@@ -167,16 +169,21 @@ async function save() {
       description="Die Änderung gilt für den gesamten E-Mail-Verkehr der Installation."
     />
     <div class="flex flex-wrap gap-2">
-      <UButton type="submit" color="primary" variant="solid" class="rounded-full" :disabled="busy">{{
-        review ? 'Änderung bestätigen' : 'Einstellungen prüfen'
-      }}</UButton
+      <UButton
+        type="submit"
+        color="primary"
+        variant="solid"
+        class="rounded-full"
+        :loading="busy"
+        :disabled="busy"
+        >{{ review ? 'Änderung bestätigen' : 'Einstellungen prüfen' }}</UButton
       ><UButton
         type="button"
         color="neutral"
         variant="outline"
         class="rounded-full"
         :disabled="busy"
-        @click="review ? (review = false) : emit('close')"
+        @click="!busy && (review ? (review = false) : emit('close'))"
         >Abbrechen</UButton
       >
     </div>

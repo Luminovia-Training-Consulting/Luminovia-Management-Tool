@@ -9,6 +9,7 @@ import {
   type Projection,
 } from '~/lib/course-assignments'
 import type { CourseWorkspace, WorkspaceContext } from '~/lib/course-workspace'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 export interface CourseAssignmentsOptions {
   ctx: ComputedRef<WorkspaceContext>
@@ -83,7 +84,7 @@ export function useCourseAssignments(opts: CourseAssignmentsOptions) {
   function scopedContext(signal: AbortSignal): WorkspaceContext {
     return {
       ...opts.ctx.value,
-      signal: AbortSignal.any([opts.ctx.value.signal, signal]),
+      signal: abortSignalAny([opts.ctx.value.signal, signal]),
     }
   }
 

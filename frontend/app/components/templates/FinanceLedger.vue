@@ -61,7 +61,7 @@ function onExportSelect(format: FinanceExportOption) {
       </h3>
       <FinanceExportMenu class="print:hidden" :options="exportOptions" @select="onExportSelect" />
     </div>
-    <AsyncState v-if="linked && busy" state="loading" />
+    <AsyncState v-if="linked && (busy || !panel) && !failure" state="loading" />
     <AsyncState v-else-if="failure" :state="failure" @retry="load()" />
     <template v-else>
       <FinanceSettlement

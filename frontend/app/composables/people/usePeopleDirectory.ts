@@ -227,9 +227,15 @@ export function usePeopleDirectory() {
       })
   }
 
-  async function load(options?: { keepEditing?: boolean; keepNotice?: boolean; keepStatus?: boolean }) {
+  async function load(options?: {
+    keepEditing?: boolean
+    keepNotice?: boolean
+    keepStatus?: boolean
+    keepRows?: boolean
+  }) {
     const keepEditing = Boolean(options?.keepEditing)
     const keepStatus = Boolean(options?.keepStatus)
+    const keepRows = Boolean(options?.keepRows)
     cancel({ keepEditing, keepStatus })
     if (!options?.keepNotice) {
       notice.value = ''
@@ -240,14 +246,18 @@ export function usePeopleDirectory() {
     const { signal } = requestController
     const activeSession = ensureSessionController()
     loading.value = !keepEditing
-    if (!keepEditing) {
+    if (!keepEditing && !keepRows) {
       rows.value = []
+      allLoaded.value = false
+      scanCapped.value = false
+    } else if (keepRows) {
       allLoaded.value = false
       scanCapped.value = false
     }
     failure.value = undefined
     try {
       if (!client || !actor.value || !session.value) {
+        rows.value = []
         failure.value = 'denied'
         return
       }
@@ -257,6 +267,7 @@ export function usePeopleDirectory() {
         roles.value = current
         if (!canManage.value) {
           if (route.path === '/admin/accounts') {
+            rows.value = []
             failure.value = 'denied'
             return
           }
@@ -324,8 +335,11 @@ export function usePeopleDirectory() {
         }
       }
     } catch (error) {
-      if (!signal.aborted)
-        failure.value = (error as { code?: string })?.code === '42501' ? 'denied' : 'unavailable'
+      if (!signal.aborted) {
+        const nextFailure = (error as { code?: string })?.code === '42501' ? 'denied' : 'unavailable'
+        if (nextFailure === 'denied') rows.value = []
+        failure.value = nextFailure
+      }
     } finally {
       if (!signal.aborted) loading.value = false
     }
@@ -402,9 +416,8 @@ export function usePeopleDirectory() {
     offset.value = 0
     allLoaded.value = false
     cancel({ keepStatus: true })
-    rows.value = []
-    loading.value = true
-    timer = setTimeout(() => void load(), 300)
+    if (!rows.value.length) loading.value = true
+    timer = setTimeout(() => void load({ keepRows: true }), 300)
   })
   onScopeDispose(() => {
     resetSessionScope()

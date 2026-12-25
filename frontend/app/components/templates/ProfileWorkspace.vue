@@ -65,7 +65,7 @@ const error = ref('')
 let controller: AbortController | undefined
 
 const isOperational = computed(() => Boolean(roles.value && hasProfileDocuments(roles.value)))
-const isNameOnly = computed(() => Boolean(roles.value && !hasProfileDocuments(roles.value)))
+const isNameOnly = computed(() => !isOperational.value)
 const isRealLecturer = computed(() => hasRealTeachingRole(roles.value))
 const hasQualificationRole = computed(() =>
   Boolean(
@@ -291,9 +291,12 @@ watch(tabItems, (items) => {
           <div class="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <div class="grid min-w-0 gap-5">
               <UCard :class="portalCardClass({ accent: 'blue' })">
+                <AsyncState v-if="rolesFailed" state="unavailable" @retry="load" />
+                <AsyncState v-else-if="!roles" state="loading" />
                 <ProfileEditor
+                  v-else
                   :profile="profile"
-                  :busy="saving || !roles"
+                  :busy="saving"
                   :name-only="isNameOnly"
                   :notice="notice"
                   :error="error"
@@ -310,7 +313,8 @@ watch(tabItems, (items) => {
               />
               <ProfilePrivacy
                 v-if="isOperational && client && session && controller"
-                :key="profile.id + '-' + profile.phone"
+                :key="profile.id"
+                :phone="profile.phone"
                 :ctx="{ client, session, permissions, signal: controller.signal }"
               />
             </div>

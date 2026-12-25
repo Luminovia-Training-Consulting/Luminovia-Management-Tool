@@ -4,6 +4,7 @@ import type { SaveInternalCoursePricesInput } from '../../shared/generated/rust'
 import { coursePageSize, courseRequest, type CourseCursor } from './course-library'
 import { getDateTimeFormatter } from './format-cache'
 import { sessionRequest } from './order-request'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 
 export type PricePeriod = {
   id: string
@@ -237,7 +238,7 @@ export async function loadInternalCourses(
   own = false,
   cursor?: CourseCursor,
 ): Promise<InternalCoursePage> {
-  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+  const requestSignal = abortSignalAny([signal, abortSignalTimeout(15_000)])
   const request = {
     ...courseRequest(session.user.id, cursor, false),
     metadata: false,

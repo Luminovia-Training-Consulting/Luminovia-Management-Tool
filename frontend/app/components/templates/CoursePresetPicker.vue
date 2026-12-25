@@ -34,7 +34,12 @@ function apply() {
 </script>
 <template>
   <div class="grid gap-2 rounded-lg border p-3 text-sm">
-    <UButton color="neutral" variant="outline" :aria-expanded="expanded" @click="expanded = !expanded"
+    <UButton
+      type="button"
+      color="neutral"
+      variant="outline"
+      :aria-expanded="expanded"
+      @click="expanded = !expanded"
       >Firmenvorgaben</UButton
     >
     <template v-if="applied"
@@ -43,7 +48,7 @@ function apply() {
     <p v-else-if="applied === undefined && props.applied && value" role="alert">
       Die gewählte Vorgabe ist veraltet. Bitte erneut auswählen.
     </p>
-    <UButton v-if="props.applied" color="neutral" variant="ghost" @click="emit('clear')"
+    <UButton v-if="props.applied" type="button" color="neutral" variant="ghost" @click="emit('clear')"
       >Verknüpfung lösen</UButton
     >
     <AsyncState v-if="!value && (expanded || props.applied)" :state="status" @retry="reload" />
@@ -79,7 +84,7 @@ function apply() {
           :label="`Uhrzeiten bestehender Termine ersetzen · ${row.config.starts_at} – ${row.config.ends_at}`"
           @update:model-value="times = $event === true"
         />
-        <UButton color="neutral" variant="soft" @click="apply">Vorgaben übernehmen</UButton>
+        <UButton type="button" color="neutral" variant="soft" @click="apply">Vorgaben übernehmen</UButton>
       </template></template
     >
   </div>

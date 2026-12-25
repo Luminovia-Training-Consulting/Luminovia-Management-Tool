@@ -20,6 +20,7 @@ import {
 import { ensureProgress } from './profile'
 import { documentEndpoint } from './document-download'
 import { fetchPortalQuery, invalidatePortalQueries } from './query-client'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 
 export type { ContractRecordsInput, RegisterExecutedContractInput }
 
@@ -57,7 +58,7 @@ async function pagedRpc(
   for (;;) {
     const { data, error, status } = await build()
       .setHeader('Authorization', 'Bearer ' + activeSession.access_token)
-      .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)]))
+      .abortSignal(abortSignalAny([signal, abortSignalTimeout(RPC_TIMEOUT_MS)]))
     signal.throwIfAborted()
     if (!error) {
       await resolveCurrentSession(client, activeSession)
@@ -337,7 +338,7 @@ export async function readContractPdf(
   row: Contract,
 ): Promise<Blob> {
   const auth = await authorizedPdf(ctx, row)
-  const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(120_000)])
+  const signal = abortSignalAny([ctx.signal, abortSignalTimeout(120_000)])
   const active = (await resolveCurrentSession(ctx.client, ctx.session)).session
   signal.throwIfAborted()
   const response = await fetch(documentEndpoint(config.supabaseUrl), {

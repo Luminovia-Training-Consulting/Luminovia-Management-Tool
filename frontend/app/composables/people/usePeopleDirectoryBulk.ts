@@ -11,6 +11,7 @@ import {
   type AccountCompany,
 } from '~/lib/people-management'
 import { fromSelectValue, selectItem } from '~/lib/select-items'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 type PeopleDirCtx = NonNullable<
   ReturnType<typeof import('~/composables/people/usePeopleDirectory').usePeopleDirectory>['ctx']['value']
@@ -113,7 +114,7 @@ export function usePeopleDirectoryBulk(opts: {
         currentCtx.session,
         target.id,
         0,
-        AbortSignal.any([currentCtx.signal, controller.signal]),
+        abortSignalAny([currentCtx.signal, controller.signal]),
       )
       if (controller.signal.aborted || currentCtx.signal.aborted) return
       const account = pageData.rows.find((row) => row.id === target.id)

@@ -26,7 +26,6 @@ import { uploadDocument } from '~/lib/document-upload'
 import { invoiceDate, type FinanceMode } from '~/lib/finance'
 import { financeGuard, runBounded } from '~/lib/finance-actions'
 import { downloadDatevCsv } from '~/lib/finance-csv'
-import { accountingCents } from '~/lib/finance-ledger-schema'
 import { invalidateDomainQueries, portalDomainKey, swrPortalQuery } from '~/lib/query-client'
 import {
   expenseActions,
@@ -85,16 +84,38 @@ const period = (unit: 'month' | 'last_month' | 'quarter' | 'year') => {
     p_through: format(endOfYear(now), 'yyyy-MM-dd'),
   }
 }
+function parseDecimalToCents(value: string): bigint {
+  const cleaned = value.trim().replace(',', '.')
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(cleaned)
+  if (!match) return 0n
+  const sign = match[1] === '-' ? -1n : 1n
+  const whole = BigInt(match[2]!)
+  const frac = BigInt((match[3] ?? '').padEnd(2, '0').slice(0, 2))
+  return sign * (whole * 100n + frac)
+}
+function expenseFilterKey(f: ExpenseFilters): string {
+  return JSON.stringify([
+    f.p_from,
+    f.p_through,
+    f.p_state,
+    f.p_currency,
+    f.p_assignment,
+    f.p_lecturer,
+    f.p_customer,
+    f.p_course,
+  ])
+}
 const form = reactive<ExpenseFilters>({ ...period('year'), ...filters() })
 const applied = shallowRef({ ...form })
 const selectedExportRows = shallowRef<Expense[]>([])
 const { run, state, error, busy, data, retry } = useScopedAction(
-  () => (isOpen.value ? JSON.stringify([props.mode, applied.value]) : undefined),
+  () => (isOpen.value ? JSON.stringify([props.mode, expenseFilterKey(applied.value)]) : undefined),
   async (rpc, ctx) => {
     const mode = props.mode
     const actor = ctx.session.user.id
     const f = applied.value
-    const cacheKey = portalDomainKey(actor, `finance:expenses:${mode}:${JSON.stringify(f)}`)
+    const fKey = expenseFilterKey(f)
+    const cacheKey = portalDomainKey(actor, `finance:expenses:${mode}:${fKey}`)
     const report = await swrPortalQuery(
       cacheKey,
       30_000,
@@ -103,13 +124,18 @@ const { run, state, error, busy, data, retry } = useScopedAction(
         return expenses(rpc, mode, actor, f)
       },
       (fresh) => {
-        if (data.value && data.value.actor === actor && data.value.mode === mode) {
-          data.value = { ...data.value, report: fresh }
+        if (
+          data.value &&
+          data.value.actor === actor &&
+          data.value.mode === mode &&
+          expenseFilterKey(data.value.f) === fKey
+        ) {
+          data.value = { ...data.value, report: fresh, fromSwr: true }
         }
       },
       ctx.signal,
     )
-    return { ctx, actor, mode, f, report }
+    return { ctx, actor, mode, f, report, fromSwr: false }
   },
 )
 
@@ -119,7 +145,15 @@ const dimensions = shallowRef<Expense[]>([])
 watch(
   data,
   (current, previous) => {
+    if (current?.fromSwr) {
+      dimensions.value = current.report.items
+      const validIds = new Set(current.report.items.map((row) => row.id))
+      const pruned = selectedExportRows.value.filter((row) => validIds.has(row.id))
+      if (pruned.length !== selectedExportRows.value.length) selectedExportRows.value = pruned
+      return
+    }
     editor.value = undefined
+    correctionOpen.value = false
     limit.value = 25
     selectedExportRows.value = []
     if (!current) {
@@ -191,7 +225,7 @@ const valid = computed(() => {
     return false
   }
 })
-const filtersMatchApplied = computed(() => JSON.stringify(form) === JSON.stringify(applied.value))
+const filtersMatchApplied = computed(() => expenseFilterKey(form) === expenseFilterKey(applied.value))
 const exportTargets = computed(() =>
   selectedExportRows.value.length ? selectedExportRows.value : (data.value?.report.items ?? []),
 )
@@ -203,7 +237,7 @@ const sortedItems = computed(() => {
   return [...list].sort((a, b) => {
     if (sortBy.value === 'date_asc') return a.spent_on.localeCompare(b.spent_on)
     if (sortBy.value === 'amount_desc') {
-      const diff = accountingCents(b.requested_amount) - accountingCents(a.requested_amount)
+      const diff = parseDecimalToCents(b.requested_amount) - parseDecimalToCents(a.requested_amount)
       return diff > 0n ? 1 : diff < 0n ? -1 : 0
     }
     if (sortBy.value === 'title_asc') return a.title.localeCompare(b.title, 'de')
@@ -221,7 +255,7 @@ function apply() {
   saved.value = ''
   actionError.value = ''
   invalidateDomainQueries('finance:expenses:')
-  if (JSON.stringify(applied.value) === JSON.stringify(form)) retry.value++
+  if (expenseFilterKey(applied.value) === expenseFilterKey(form)) retry.value++
   else applied.value = { ...form }
 }
 function reset(unit: 'month' | 'last_month' | 'quarter' | 'year' = 'year') {

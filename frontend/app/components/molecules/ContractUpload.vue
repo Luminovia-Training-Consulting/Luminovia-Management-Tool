@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { shallowRef, watch } from 'vue'
 import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
+import { safeRandomUuid } from '~/lib/random-uuid'
 const props = defineProps<{ busy: boolean; resetKey?: number }>()
 defineEmits<{ upload: [file: File, request: string] }>()
 const pick = shallowRef<{ file: File; request: string }>()
@@ -11,7 +12,7 @@ watch(
   },
 )
 function select(file: File) {
-  pick.value = { file, request: crypto.randomUUID() }
+  pick.value = { file, request: safeRandomUuid() }
 }
 </script>
 <template>

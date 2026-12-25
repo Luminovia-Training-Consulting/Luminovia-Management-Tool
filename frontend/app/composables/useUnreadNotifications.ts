@@ -2,6 +2,7 @@ import { useState, useToast } from '#imports'
 import { computed, onScopeDispose, readonly, ref, shallowRef, watch } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { abortSignalTimeout } from '~/lib/abort-signal'
 import { appendNotifications, type NotificationItem } from '~/lib/notifications'
 import { assertCurrent } from '~/lib/portal-setup'
 import { registerPortalCacheClearHook } from '~/lib/query-client'
@@ -98,6 +99,7 @@ export function useUnreadNotifications() {
     if (
       subscribers <= 0 ||
       !authenticated.value ||
+      !activeActorId ||
       typeof document === 'undefined' ||
       document.hidden ||
       (typeof navigator !== 'undefined' && !navigator.onLine)
@@ -184,6 +186,13 @@ export function useUnreadNotifications() {
         activeController = undefined
         loading.value = false
         scheduleNext()
+      } else if (
+        !activeController &&
+        controller.signal.aborted &&
+        activeActorId === actor.user.id &&
+        session.value?.user.id === actor.user.id
+      ) {
+        scheduleNext()
       }
     }
   }
@@ -216,7 +225,7 @@ export function useUnreadNotifications() {
       const { error } = await client
         .rpc('mark_notifications', { p_ids: [id], p_all_before: null, p_read: read })
         .setHeader('Authorization', 'Bearer ' + actor.access_token)
-        .abortSignal(AbortSignal.timeout(15_000))
+        .abortSignal(abortSignalTimeout(15_000))
       if (error) throw error
       if (session.value?.user.id === actorId && activeActorId === actorId) {
         lastFetchedAt.value = Date.now()
@@ -263,7 +272,7 @@ export function useUnreadNotifications() {
       const { error } = await client
         .rpc('mark_notifications', { p_ids: null, p_all_before: cutoff, p_read: true })
         .setHeader('Authorization', 'Bearer ' + actor.access_token)
-        .abortSignal(AbortSignal.timeout(15_000))
+        .abortSignal(abortSignalTimeout(15_000))
       if (error) throw error
       if (session.value?.user.id === actorId && activeActorId === actorId) {
         lastFetchedAt.value = Date.now()

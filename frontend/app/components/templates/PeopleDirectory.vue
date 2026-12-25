@@ -207,8 +207,22 @@ const bulk = usePeopleDirectoryBulk({
         :bulk-error="bulkError"
         :scan-capped="scanCapped"
       />
-      <AsyncState v-if="loading" state="loading" variant="rows" class="p-5" />
-      <AsyncState v-else-if="failure" :state="failure" @retry="load" />
+      <div
+        v-if="loading && rows.length && !(ctx && access.feedback && !accounts)"
+        role="status"
+        aria-live="polite"
+        class="flex items-center gap-2 border-b border-default bg-elevated/40 px-5 py-2 text-xs text-muted"
+      >
+        <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin text-primary" aria-hidden="true" />
+        <span>Wird aktualisiert …</span>
+      </div>
+      <AsyncState
+        v-if="loading && (!rows.length || Boolean(ctx && access.feedback && !accounts))"
+        state="loading"
+        variant="rows"
+        class="p-5"
+      />
+      <AsyncState v-else-if="failure && (!loading || !rows.length)" :state="failure" @retry="load" />
       <PeopleFeedback v-else-if="ctx && access.feedback && !accounts" :ctx="ctx" :search="search" />
       <AsyncState v-else-if="!rows.length" state="empty" />
       <AsyncState
@@ -218,6 +232,7 @@ const bulk = usePeopleDirectoryBulk({
       />
       <PeopleResultsList
         v-else
+        :class="loading ? 'opacity-70 transition-opacity' : undefined"
         :rows="displayedRows"
         :ctx="ctx"
         :inspect="inspect"
@@ -353,7 +368,7 @@ const bulk = usePeopleDirectoryBulk({
       </UModal>
     </UCard>
     <PeopleDirectorySelectionBar
-      v-if="(!access.feedback || (accounts && canManage)) && !loading && !failure && sortedRows.length"
+      v-if="(!access.feedback || (accounts && canManage)) && !failure && sortedRows.length"
       :count="selectedIds.length"
       :total="selectableCount"
       :busy="blocked"

@@ -74,29 +74,28 @@ const { data, state, retry, busy, error, run } = useScopedAction(
   async (rpc, ctx) => {
     const activeTab = tab.value!
     const linked = props.linked
-    const cacheKey = portalDomainKey(
-      ctx.session.user.id,
-      `finance:reviews:${activeTab}:${JSON.stringify(linked ?? null)}`,
-    )
+    const linkedKey = JSON.stringify(linked ?? null)
+    const cacheKey = portalDomainKey(ctx.session.user.id, `finance:reviews:${activeTab}:${linkedKey}`)
     const queue = await swrPortalQuery(
       cacheKey,
       30_000,
       () => financeReviews(ctx, rpc, activeTab, linked),
       (fresh) => {
-        if (data.value && tab.value === activeTab) {
-          data.value = { ...data.value, queue: fresh }
+        if (data.value && tab.value === activeTab && data.value.linkedKey === linkedKey) {
+          data.value = { ...data.value, queue: fresh, fromSwr: true }
         }
       },
       ctx.signal,
     )
-    return { queue, ctx }
+    return { queue, ctx, linkedKey, fromSwr: false }
   },
 )
 watch([decision, busy], () => emit('editing', !!decision.value || busy.value))
 const queue = computed(() => data.value?.queue)
 watch(
   data,
-  () => {
+  (current) => {
+    if (current?.fromSwr) return
     decision.value = undefined
   },
   { flush: 'sync' },

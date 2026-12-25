@@ -24,6 +24,7 @@ import ExportButton from '~/components/atoms/ExportButton.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import { abortSignalAny } from '~/lib/abort-signal'
 const props = withDefaults(
   defineProps<{ ctx: AdminContext; period: Period; embedded?: boolean; refreshTick?: number }>(),
   { embedded: false, refreshTick: 0 },
@@ -128,7 +129,7 @@ async function load(change?: (ctx: AdminContext) => Promise<unknown>) {
   activeController?.abort()
   const controller = new AbortController()
   activeController = controller
-  const ctx = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
+  const ctx = { ...props.ctx, signal: abortSignalAny([controller.signal, props.ctx.signal]) }
   busy.value = true
   error.value = false
   actionError.value = ''
@@ -164,7 +165,7 @@ async function start(issue: TrainingIssue) {
   activeController?.abort()
   const controller = new AbortController()
   activeController = controller
-  const ctx = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
+  const ctx = { ...props.ctx, signal: abortSignalAny([controller.signal, props.ctx.signal]) }
   busy.value = true
   actionError.value = ''
   try {

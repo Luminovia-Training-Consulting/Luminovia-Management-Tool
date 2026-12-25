@@ -1,6 +1,7 @@
 /** Readiness wire shapes shared by the browser and the internal OpenAPI contract. */
 import { z } from 'zod'
 import { hasControlChars } from '../../shared/text/control-chars.ts'
+import { safeRandomUuid } from './random-uuid'
 
 const instant = z.string().datetime({ offset: true })
 export const readinessReceiptSchema = z.string().uuid()
@@ -287,7 +288,7 @@ export type ReadinessChange =
   | { kind: 'assign'; task: TaskInput }
 export async function changeReadiness(ctx: TemplateContext, row: CourseReadiness, action: ReadinessChange) {
   const actor = ctx.session.user.id
-  const common = { p_course_run_id: row.id, p_request_id: crypto.randomUUID() }
+  const common = { p_course_run_id: row.id, p_request_id: safeRandomUuid() }
   const versioned = { ...common, p_expected_version: row.settings.version }
   const sendReadinessRpc = async (name: string, args: Record<string, unknown>) =>
     uuid.parse(await courseRpc(ctx, name, args))

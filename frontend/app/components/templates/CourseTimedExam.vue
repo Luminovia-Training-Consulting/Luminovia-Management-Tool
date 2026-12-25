@@ -10,6 +10,7 @@ import {
 import { acceptedFiles } from '~/lib/document-upload'
 import { portalCardClass } from '~/lib/tones'
 import { dateTime } from '../../../shared/courses/dates'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const CourseTimedExamSchedule = defineAsyncComponent(
   () => import('~/components/organisms/CourseTimedExamSchedule.vue'),
@@ -86,7 +87,7 @@ const waitingReason = computed(() => {
 })
 
 function onFileSelected(file: File) {
-  selectedFile.value = { file, clientId: crypto.randomUUID() }
+  selectedFile.value = { file, clientId: safeRandomUuid() }
 }
 
 function submitFile() {

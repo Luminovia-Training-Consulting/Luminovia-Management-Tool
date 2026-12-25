@@ -24,6 +24,8 @@ import {
   type Inbox,
 } from '~/lib/support'
 import type { ActiveFilterChip } from '~/components/molecules/ActiveFilterChips.vue'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 export type SupportInboxItem = Inbox['items'][number]
 export type SupportInboxSort = 'updated' | 'priority' | 'title'
@@ -441,11 +443,11 @@ export function useSupportInbox(props: SupportInboxProps, options: SupportInboxO
     override = false,
   ) {
     if (!canBulkManage.value || triageBusyId.value || bulkBusy.value) return false
-    const signal = AbortSignal.any([scopeCtrl.signal, props.ctx.signal])
+    const signal = abortSignalAny([scopeCtrl.signal, props.ctx.signal])
     const signature = JSON.stringify(
       override ? [item.id, item.version, action, payload, true] : [item.id, item.version, action, payload],
     )
-    const reqId = requestKeys.get(signature) ?? crypto.randomUUID()
+    const reqId = requestKeys.get(signature) ?? safeRandomUuid()
     requestKeys.set(signature, reqId)
     triageBusyId.value = item.id
     bulkError.value = ''
@@ -532,7 +534,7 @@ export function useSupportInbox(props: SupportInboxProps, options: SupportInboxO
     const resetToFirstPage =
       mode === 'delete' ||
       (mode === 'status' && (bulkStatus.value === 'resolved' || bulkStatus.value === 'closed'))
-    const signal = AbortSignal.any([scopeCtrl.signal, props.ctx.signal])
+    const signal = abortSignalAny([scopeCtrl.signal, props.ctx.signal])
     bulkMode.value = undefined
     bulkBusy.value = true
     bulkError.value = ''
@@ -560,7 +562,7 @@ export function useSupportInbox(props: SupportInboxProps, options: SupportInboxO
         const signature = JSON.stringify(
           useOverride ? [row.id, row.version, mode, payload, true] : [row.id, row.version, mode, payload],
         )
-        const reqId = requestKeys.get(signature) ?? crypto.randomUUID()
+        const reqId = requestKeys.get(signature) ?? safeRandomUuid()
         requestKeys.set(signature, reqId)
         try {
           const result = await scopedRpc({ ...props.ctx, signal }, 'update_support_ticket', {
@@ -603,7 +605,7 @@ export function useSupportInbox(props: SupportInboxProps, options: SupportInboxO
     const requestCtrl = new AbortController()
     activeRequest = requestCtrl
     const id = ++run
-    const signal = AbortSignal.any([scopeCtrl.signal, props.ctx.signal, requestCtrl.signal])
+    const signal = abortSignalAny([scopeCtrl.signal, props.ctx.signal, requestCtrl.signal])
     const { search, status } = applied.value
     const logicalKey = inboxLogicalKey(search, status, cursors)
     const entryKey = portalDomainKey(props.ctx.session.user.id, logicalKey)

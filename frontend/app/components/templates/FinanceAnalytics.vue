@@ -65,7 +65,12 @@ const page = ref(1)
 const active = ref('')
 const report = shallowRef<Awaited<ReturnType<typeof fetchReport>>>()
 const valid = computed(() => !!reportUntil(filter.from, filter.through))
-const modified = computed(() => active.value !== JSON.stringify(filter))
+function analyticsFilterKey(
+  f: Pick<typeof filter, 'from' | 'through' | 'organisation' | 'status' | 'search'>,
+): string {
+  return JSON.stringify([f.from, f.through, f.organisation, f.status, f.search])
+}
+const modified = computed(() => active.value !== analyticsFilterKey(filter))
 const months = computed(
   () =>
     report.value?.analytics?.months.map((month) => ({
@@ -80,6 +85,24 @@ onScopeDispose(() => controller.abort())
 const downloadFailed = ref(false)
 const ACCESS_TTL_MS = 60_000
 const REPORT_TTL_MS = 60_000
+
+function ensureCurrencyAvailable(nextReport: Awaited<ReturnType<typeof fetchReport>>) {
+  const analyticsMonths = nextReport?.analytics?.months
+  if (!analyticsMonths?.length) return
+  if (!analyticsMonths.some((month) => month.currencies[currency.value] !== undefined)) {
+    currency.value = 'EUR'
+  }
+}
+
+async function waitForPrintPaint(): Promise<void> {
+  await nextTick()
+  if (typeof requestAnimationFrame !== 'function') return
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => resolve())
+    })
+  })
+}
 
 async function getCachedAccess(
   request: FinanceRequest,
@@ -123,13 +146,21 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
     )
     if (controller.signal.aborted) return
     orgs.value = reportOrganisations(props.scope, props.learning, access)
-    if (props.scope === 'company' && !filter.organisation) filter.organisation = orgs.value[0]!.id
+    if (props.scope === 'company' && !filter.organisation) {
+      const firstOrg = orgs.value[0]
+      if (!firstOrg) {
+        failure.value = 'denied'
+        return
+      }
+      filter.organisation = firstOrg.id
+    }
     if (filter.organisation && !orgs.value.some((o) => o.id === filter.organisation)) {
       filter.organisation = ''
       failure.value = 'denied'
       return
     }
     const filterSnapshot = { ...filter }
+    const filterKey = analyticsFilterKey(filterSnapshot)
     const orgIds = orgs.value.map((o) => o.id)
     const userId = session.value?.user.id
     const reportLoader = () =>
@@ -137,16 +168,14 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
     const nextReport =
       !format && userId
         ? await swrPortalQuery(
-            portalDomainKey(
-              userId,
-              `finance:report:${props.scope}:${props.learning}:${JSON.stringify(filterSnapshot)}:${next}`,
-            ),
+            portalDomainKey(userId, `finance:report:${props.scope}:${props.learning}:${filterKey}:${next}`),
             REPORT_TTL_MS,
             reportLoader,
             (fresh) => {
               if (controller.signal.aborted) return
-              if (active.value === JSON.stringify(filterSnapshot) && page.value === next) {
+              if (active.value === filterKey && page.value === next) {
                 report.value = fresh
+                ensureCurrencyAvailable(fresh)
               }
             },
             controller.signal,
@@ -154,7 +183,8 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
         : await reportLoader()
     if (controller.signal.aborted) return
     report.value = nextReport
-    active.value = JSON.stringify(filterSnapshot)
+    ensureCurrencyAvailable(nextReport)
+    active.value = filterKey
     page.value = next
     if (format) {
       try {
@@ -203,16 +233,16 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
             }
           }
           if (controller.signal.aborted) return
-          if (!book) {
-            exporting.value = false
-            await nextTick()
-            if (controller.signal.aborted) return
-          }
           await assertCurrent(client, owner)
           if (controller.signal.aborted) return
           if (!navigator.onLine || modified.value) throw new Error('report_changed')
           if (book) saveBlob(book, filename)
-          else window.print()
+          else {
+            exporting.value = false
+            await waitForPrintPaint()
+            if (controller.signal.aborted || !navigator.onLine || modified.value) return
+            window.print()
+          }
         } else
           downloadReport(
             report.value,

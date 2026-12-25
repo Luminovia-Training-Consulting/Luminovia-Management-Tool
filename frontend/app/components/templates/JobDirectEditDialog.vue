@@ -15,6 +15,7 @@ import {
 import { invalidateDomainQueries } from '~/lib/query-client'
 import { accessDenied } from '~/lib/scoped-rpc'
 import { selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const props = defineProps<{
   open: boolean
@@ -166,7 +167,7 @@ async function submit() {
   if (!currentSnapshot || !currentDraft || !portal || !session.value || saving.value) return
   error.value = ''
   const sig = JSON.stringify([currentSnapshot.jobId, currentSnapshot.version, currentDraft])
-  if (attempt?.sig !== sig) attempt = { sig, key: crypto.randomUUID() }
+  if (attempt?.sig !== sig) attempt = { sig, key: safeRandomUuid() }
   const active = new AbortController()
   controller?.abort()
   controller = active

@@ -10,6 +10,7 @@ import { jobError, jobId, readJob, type JobDetail, type JobError } from '~/lib/j
 import { inspectOrder, requestWithdrawal, withdrawalLabels } from '~/lib/order-inspector'
 import { sessionRequest } from '~/lib/order-request'
 import { fetchPortalQuery, invalidateDomainQueries } from '~/lib/query-client'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import {
   assignmentHistory,
   orderDownload,
@@ -26,9 +27,13 @@ import {
 
 export type OrderView = 'mine' | 'all'
 
+export interface UseOrdersWorkspaceOptions {
+  defaultManagerView?: OrderView
+}
+
 const relatedCourseSchema = z.object({ course_id: z.uuid().nullable() })
 
-export function useOrdersWorkspace() {
+export function useOrdersWorkspace(options?: UseOrdersWorkspaceOptions) {
   const client = usePortal()
   const route = useRoute()
   const router = useRouter()
@@ -39,7 +44,8 @@ export function useOrdersWorkspace() {
   const debouncedQuery = ref('')
   const lecturerFilter = ref('all')
   const boardLecturers = shallowRef<BoardLecturer[]>([])
-  const orderView = ref<OrderView>('mine')
+  const explicitOrderView = ref<OrderView>()
+  const lockedInitialView = ref(Boolean(jobId(route.query.job)))
   const userPickedView = ref(false)
   const rows = shallowRef<Order[]>([])
   const allHasMore = ref(false)
@@ -81,11 +87,25 @@ export function useOrdersWorkspace() {
   function choose(id?: string) {
     void router.replace({ query: { ...route.query, job: id } })
   }
+  const canManageJobs = computed(() => permissions.value.includes('jobs.manage'))
+  const orderView = computed<OrderView>(() => {
+    if (explicitOrderView.value) return explicitOrderView.value
+    if (
+      options?.defaultManagerView === 'all' &&
+      !lockedInitialView.value &&
+      ready.value &&
+      authenticated.value &&
+      canManageJobs.value
+    ) {
+      return 'all'
+    }
+    return 'mine'
+  })
   function setOrderView(next: OrderView) {
     if (orderView.value === next) return
     userPickedView.value = true
     choose()
-    orderView.value = next
+    explicitOrderView.value = next
   }
 
   const historyOpen = ref(false)
@@ -107,7 +127,8 @@ export function useOrdersWorkspace() {
     ([userId], [previousUserId]) => {
       receipt.value = ''
       if (userId !== previousUserId) {
-        orderView.value = 'mine'
+        explicitOrderView.value = undefined
+        lockedInitialView.value = Boolean(jobId(route.query.job))
         userPickedView.value = false
         lecturerFilter.value = 'all'
         boardLecturers.value = []
@@ -129,7 +150,6 @@ export function useOrdersWorkspace() {
   let listController: AbortController | undefined
   const formatter = getDateTimeFormatter('de-DE', { month: 'long', year: 'numeric' })
   const monthLabel = computed(() => (month.value ? formatter.format(month.value) : ''))
-  const canManageJobs = computed(() => permissions.value.includes('jobs.manage'))
   const allFilterKey = computed(() =>
     orderView.value === 'all' ? JSON.stringify([debouncedQuery.value, lecturerFilter.value]) : '',
   )
@@ -296,7 +316,7 @@ export function useOrdersWorkspace() {
         )
         if (controller.signal.aborted) return
         if (view === 'mine' && manages && !userPickedView.value && !currentMonth && result.length === 0) {
-          orderView.value = 'all'
+          explicitOrderView.value = 'all'
           return
         }
         rows.value = result
@@ -304,7 +324,7 @@ export function useOrdersWorkspace() {
       } catch (error) {
         if (!controller.signal.aborted) {
           if (view === 'mine' && manages && jobError(error) === 'denied') {
-            orderView.value = 'all'
+            explicitOrderView.value = 'all'
             return
           }
           if (sameScope) {
@@ -467,7 +487,7 @@ export function useOrdersWorkspace() {
       return
     pending.value = 'withdraw'
     withdrawalError.value = false
-    if (prior?.reason !== reason) prior = { reason, key: crypto.randomUUID() }
+    if (prior?.reason !== reason) prior = { reason, key: safeRandomUuid() }
     try {
       const result = await requestWithdrawal(
         { client, session: session.value, signal },

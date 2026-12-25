@@ -48,11 +48,17 @@ function change(value: DeliveryConfig | null) {
         :company-platform="companyPlatform"
         @change="draft = { ...draft, defaults: $event }"
       />
-      <UButton v-if="view.organisation_id" color="neutral" variant="outline" @click="$emit('venue')"
+      <UButton
+        v-if="view.organisation_id"
+        type="button"
+        color="neutral"
+        variant="outline"
+        @click="$emit('venue')"
         >Veranstaltungsort anlegen</UButton
       >
       <template v-if="view.sessions.length">
         <UButton
+          type="button"
           color="neutral"
           variant="outline"
           class="whitespace-normal"
@@ -83,6 +89,7 @@ function change(value: DeliveryConfig | null) {
           />
           <UButton
             v-if="override"
+            type="button"
             color="neutral"
             variant="ghost"
             class="whitespace-normal"
@@ -96,7 +103,9 @@ function change(value: DeliveryConfig | null) {
       <UButton type="submit" color="primary" variant="solid" :disabled="busy || locked">{{
         busy ? 'Wird gespeichert …' : 'Durchführung speichern'
       }}</UButton>
-      <UButton color="neutral" variant="ghost" :disabled="busy" @click="$emit('cancel')">Abbrechen</UButton>
+      <UButton type="button" color="neutral" variant="ghost" :disabled="busy" @click="$emit('cancel')"
+        >Abbrechen</UButton
+      >
     </div>
   </form>
 </template>

@@ -60,6 +60,14 @@ function start(row: AssignmentChange, decision?: Decision) {
   failure.value = undefined
   consent.value = false
 }
+function closeEditor() {
+  editing.value = undefined
+  draft.value = undefined
+  action.value = undefined
+  note.value = ''
+  consent.value = false
+  failure.value = undefined
+}
 async function submit() {
   const row = editing.value,
     rpc = request.value
@@ -80,11 +88,13 @@ async function submit() {
         ? await decideChange(rpc, row, action.value, note.value, consent.value, requestId)
         : undefined
     if (rpc !== request.value || row !== editing.value || !id) return
+    closeEditor()
     invalidatePortalQueries('sr:')
     invalidatePortalQueries('agenda')
     invalidatePortalQueries('course-')
     if (id !== props.id) await router.replace('/changes/' + id)
     else {
+      item.value = undefined
       refresh()
       notice.value = 'Änderung bestätigt.'
     }
@@ -134,7 +144,7 @@ async function submit() {
         :manage="manage"
         :busy="busy"
         :failure="failure"
-        @close="editing = undefined"
+        @close="closeEditor"
         @save="submit"
         @refresh="refresh"
       />
@@ -147,7 +157,7 @@ async function submit() {
         :stale="item.version !== editing.version"
         :busy="busy"
         :failure="failure"
-        @close="editing = undefined"
+        @close="closeEditor"
         @save="submit"
         @refresh="refresh"
       />

@@ -3,6 +3,7 @@ import type { AdminContext } from './admin'
 import { kinds as documentKinds, statuses as documentStatuses } from './files'
 import { assertCurrent } from './portal-setup'
 import { scopedRpc } from './scoped-rpc'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 
 export const SYSTEM_OVERVIEW_TIMEOUT_MS = 20_000
 
@@ -93,10 +94,10 @@ export async function readPlatformSystemOverview(
   if (ctx.academy || !(ctx.roles.includes('admin') || ctx.roles.includes('owner'))) {
     throw new Error('denied')
   }
-  const timeout = AbortSignal.timeout(SYSTEM_OVERVIEW_TIMEOUT_MS)
+  const timeout = abortSignalTimeout(SYSTEM_OVERVIEW_TIMEOUT_MS)
   const combined = signal
-    ? AbortSignal.any([ctx.signal, signal, timeout])
-    : AbortSignal.any([ctx.signal, timeout])
+    ? abortSignalAny([ctx.signal, signal, timeout])
+    : abortSignalAny([ctx.signal, timeout])
   const scoped: AdminContext = { ...ctx, signal: combined }
   const raw = await scopedRpc(scoped, 'platform_system_overview')
   const parsed = platformSystemOverviewSchema.parse(raw)

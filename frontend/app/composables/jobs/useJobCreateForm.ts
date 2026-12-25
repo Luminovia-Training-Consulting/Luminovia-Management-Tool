@@ -38,6 +38,7 @@ import { retries } from '~/lib/request-key'
 import { accessDenied } from '~/lib/scoped-rpc'
 import { selectItem, type PortalSelectItem } from '~/lib/select-items'
 import { listPresets, type CommercialPreset } from '~/lib/training-price'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 export const deliveryItems: PortalSelectItem[] = [
   selectItem('Online', 'online'),
@@ -326,7 +327,7 @@ export function useJobCreateForm(options: {
     draftsBusy.value = true
     draftsError.value = ''
     draftsNotice.value = ''
-    const targetId = activeDraftId.value || crypto.randomUUID()
+    const targetId = activeDraftId.value || safeRandomUuid()
     const expectedRevision = activeDraftId.value ? activeDraftRevision.value : 0
     const rpc = createScopedSessionRpc(client, actor, controller.signal)
     try {
@@ -369,7 +370,7 @@ export function useJobCreateForm(options: {
         courseRunId: options.courseRunId() || null,
         draftId: activeDraftId.value,
         expectedRevision: activeDraftRevision.value,
-        newDraftId: crypto.randomUUID(),
+        newDraftId: safeRandomUuid(),
       })
       if (controller.signal.aborted) return
       activeDraftId.value = copied.id

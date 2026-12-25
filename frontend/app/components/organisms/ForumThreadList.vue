@@ -245,6 +245,7 @@ function onCategoryChange(value: string) {
     <UButton type="submit" color="neutral" variant="outline" class="rounded-full">Filtern</UButton>
     <UButton
       v-if="moderator"
+      type="button"
       :color="archive ? 'primary' : 'neutral'"
       variant="soft"
       :class="['rounded-full', archive && 'ring-1 ring-inset ring-primary/25']"

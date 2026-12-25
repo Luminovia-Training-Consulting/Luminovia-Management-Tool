@@ -19,6 +19,7 @@ import {
   readPlatformSystemOverview,
   type PlatformSystemOverview,
 } from '~/lib/platform-system'
+import { abortSignalAny, abortSignalTimeout } from '~/lib/abort-signal'
 
 const FinanceBarChart = defineAsyncComponent(() => import('~/components/atoms/FinanceBarChart.vue'))
 const FinanceDonut = defineAsyncComponent(() => import('~/components/atoms/FinanceDonut.vue'))
@@ -81,7 +82,7 @@ async function runHealthProbe(target: 'live' | 'ready') {
     const response = await fetch(path, {
       cache: 'no-store',
       credentials: 'omit',
-      signal: AbortSignal.any([current.signal, AbortSignal.timeout(10_000)]),
+      signal: abortSignalAny([current.signal, abortSignalTimeout(10_000)]),
     })
     const durationMs = Math.round(performance.now() - started)
     if (current.signal.aborted) return

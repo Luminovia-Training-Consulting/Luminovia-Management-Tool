@@ -7,6 +7,7 @@ import { saveBlob } from '~/lib/document-download'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import { calendarFile, globalEventCalendarFile } from '../../shared/calendar/ical'
 import { validZone } from '../../shared/courses/dates'
+import { safeRandomUuid } from './random-uuid'
 
 const sourceLabels: Record<AgendaSourceName, string> = {
   courses: 'Kurstermine',
@@ -88,7 +89,7 @@ export function exportAppointmentIcs(item: Appointment, zone: string): void {
     return
   }
   const rawId = item.id.replace(/^course-/, '')
-  const safeId = z.uuid().safeParse(rawId).success ? rawId : crypto.randomUUID()
+  const safeId = z.uuid().safeParse(rawId).success ? rawId : safeRandomUuid()
   const safeZone = zone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   const ics = calendarFile(
     [
@@ -114,7 +115,7 @@ export function exportVisibleAppointmentsIcs(items: readonly Appointment[], zone
     .filter((item) => Date.parse(item.end) > Date.parse(item.start))
     .map((item) => {
       const rawId = item.id.replace(/^course-/, '')
-      const safeId = z.uuid().safeParse(rawId).success ? rawId : crypto.randomUUID()
+      const safeId = z.uuid().safeParse(rawId).success ? rawId : safeRandomUuid()
       const eventZone = item.event?.time_zone
       return {
         id: safeId,

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { safeRandomUuid } from './random-uuid'
 
 export const deliveryOutcomes = ['completed', 'partial', 'interrupted', 'cancelled'] as const
 export const deliveryScopes = ['own', 'management', 'customer'] as const
@@ -154,7 +155,7 @@ export async function recordEvidence(ctx: TemplateContext, item: DeliverySession
   const common = {
     p_session_id: item.session_id,
     p_expected_version: item.version,
-    p_request_id: crypto.randomUUID(),
+    p_request_id: safeRandomUuid(),
   }
   let result: unknown
   if (action.kind === 'draft' && item.can_edit)

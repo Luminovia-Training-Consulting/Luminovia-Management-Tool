@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { useToast } from '#imports'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { addDays, addMonths, addQuarters, format, startOfMonth, startOfQuarter } from 'date-fns'
 import { validZone } from '../../../shared/courses/instants'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
+import { abortSignalAny } from '~/lib/abort-signal'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import {
   defaultPeriod,
@@ -55,8 +57,9 @@ function prefsKey(userId: string) {
 }
 
 function loadPrefs(userId: string): ControlPrefs | null {
-  if (typeof localStorage === 'undefined' || !userId) return null
+  if (!userId) return null
   try {
+    if (typeof localStorage === 'undefined') return null
     const raw = localStorage.getItem(prefsKey(userId))
     if (!raw) return null
     const parsed: unknown = JSON.parse(raw)
@@ -98,8 +101,9 @@ function loadPrefs(userId: string): ControlPrefs | null {
 }
 
 function savePrefs(userId: string, prefs: ControlPrefs) {
-  if (typeof localStorage === 'undefined' || !userId) return
+  if (!userId) return
   try {
+    if (typeof localStorage === 'undefined') return
     localStorage.setItem(prefsKey(userId), JSON.stringify(prefs))
   } catch {
     // Ignore storage quota or private browsing errors.
@@ -218,6 +222,7 @@ function toggleAllSections() {
   sectionOpen.value = updated
 }
 
+const toast = useToast()
 const draft = ref(defaultPeriod(props.ctx.zone)),
   period = shallowRef({ ...draft.value }),
   search = ref('')
@@ -226,8 +231,10 @@ const report = shallowRef<ControlCenter>(),
 const financePeriodKey = ref('')
 const startPlanCount = ref<number>()
 const refreshTick = ref(0)
+let hasRefreshedOnce = false
 const error = ref<'unavailable' | 'denied'>(),
   financeError = ref(false),
+  financeExportError = ref(''),
   refreshing = ref(false),
   exporting = ref(false)
 
@@ -291,40 +298,56 @@ const exportMenuItems = computed<DropdownMenuItem[][]>(() => [
 
 function exportOverviewCsv() {
   if (!report.value) return
-  const rows: string[][] = [
-    ...(showRequestsSection.value
-      ? requests.value.map((item) => ['Unternehmensanfragen', item.title, item.detail, item.to])
-      : []),
-    ...filteredGroups.value.flatMap(({ group }) =>
-      group.items.map((item) => [group.title, item.title, item.detail, item.to]),
-    ),
-  ]
-  downloadCsv('luminovia-leitstand.csv', ['Bereich', 'Eintrag', 'Detail', 'Link'], rows)
+  try {
+    const rows: string[][] = [
+      ...(showRequestsSection.value
+        ? requests.value.map((item) => ['Unternehmensanfragen', item.title, item.detail, item.to])
+        : []),
+      ...filteredGroups.value.flatMap(({ group }) =>
+        group.items.map((item) => [group.title, item.title, item.detail, item.to]),
+      ),
+    ]
+    downloadCsv('luminovia-leitstand.csv', ['Bereich', 'Eintrag', 'Detail', 'Link'], rows)
+  } catch {
+    toast.add({
+      title: 'CSV-Export fehlgeschlagen',
+      description: 'Der Export konnte nicht erstellt werden. Die Übersicht bleibt sichtbar.',
+      color: 'error',
+    })
+  }
 }
 function exportOverviewJson() {
   if (!report.value) return
-  saveBlob(
-    new Blob(
-      [
-        JSON.stringify(
-          {
-            exported_at: new Date().toISOString(),
-            period: period.value,
-            requests: showRequestsSection.value ? requests.value : [],
-            groups: filteredGroups.value.map(({ group }) => ({
-              title: group.title,
-              items: group.items,
-            })),
-            finance: finance.value ?? null,
-          },
-          null,
-          2,
-        ),
-      ],
-      { type: 'application/json' },
-    ),
-    'luminovia-leitstand.json',
-  )
+  try {
+    saveBlob(
+      new Blob(
+        [
+          JSON.stringify(
+            {
+              exported_at: new Date().toISOString(),
+              period: period.value,
+              requests: showRequestsSection.value ? requests.value : [],
+              groups: filteredGroups.value.map(({ group }) => ({
+                title: group.title,
+                items: group.items,
+              })),
+              finance: finance.value ?? null,
+            },
+            null,
+            2,
+          ),
+        ],
+        { type: 'application/json' },
+      ),
+      'luminovia-leitstand.json',
+    )
+  } catch {
+    toast.add({
+      title: 'JSON-Export fehlgeschlagen',
+      description: 'Der Export konnte nicht erstellt werden. Die Übersicht bleibt sichtbar.',
+      color: 'error',
+    })
+  }
 }
 function printOverview() {
   if (typeof window !== 'undefined') window.print()
@@ -357,14 +380,15 @@ async function loadFinance(
   financeController?.abort()
   const current = new AbortController()
   financeController = current
-  const combined = AbortSignal.any([current.signal, signal, props.ctx.signal])
+  const combined = abortSignalAny([current.signal, signal, props.ctx.signal])
   financeError.value = false
+  financeExportError.value = ''
   try {
     const nextFinance = await swrPortalQuery(
       cacheKey,
       CONTROL_SWR_TTL_MS,
       (reqSignal) =>
-        confirmedFinance({ ...props.ctx, signal: AbortSignal.any([combined, reqSignal]) }, targetPeriod),
+        confirmedFinance({ ...props.ctx, signal: abortSignalAny([combined, reqSignal]) }, targetPeriod),
       (fresh) => {
         if (!combined.aborted) {
           finance.value = fresh
@@ -408,14 +432,17 @@ async function refresh(force = false) {
   financeController?.abort()
   const current = new AbortController()
   controller = current
-  const ctx = { ...props.ctx, signal: AbortSignal.any([current.signal, props.ctx.signal]) }
+  const ctx = { ...props.ctx, signal: abortSignalAny([current.signal, props.ctx.signal]) }
   const nextPeriod = { ...draft.value }
   period.value = nextPeriod
   const periodKey = `${nextPeriod.from}:${nextPeriod.until}`
   const reportCacheKey = portalDomainKey(props.ctx.session.user.id, `control-center:report:${periodKey}`)
+  if (force || hasRefreshedOnce) {
+    refreshTick.value++
+  }
+  hasRefreshedOnce = true
   if (force) {
     invalidatePortalQueriesForUser(props.ctx.session.user.id, `control-center:report:${periodKey}`)
-    refreshTick.value++
   } else {
     const cached = peekPortalQuery<ControlCenter>(reportCacheKey)
     if (cached) {
@@ -431,6 +458,7 @@ async function refresh(force = false) {
   refreshing.value = true
   error.value = undefined
   financeError.value = false
+  financeExportError.value = ''
   if (financePeriodKey.value !== periodKey) {
     finance.value = undefined
     financePeriodKey.value = ''
@@ -448,7 +476,7 @@ async function refresh(force = false) {
   const reportTask = swrPortalQuery(
     reportCacheKey,
     CONTROL_SWR_TTL_MS,
-    (reqSignal) => controlReport({ ...ctx, signal: AbortSignal.any([ctx.signal, reqSignal]) }, nextPeriod),
+    (reqSignal) => controlReport({ ...ctx, signal: abortSignalAny([ctx.signal, reqSignal]) }, nextPeriod),
     applyReport,
     ctx.signal,
   ).then(applyReport)
@@ -465,13 +493,25 @@ async function refresh(force = false) {
 async function download() {
   if (exporting.value || !controller) return
   exporting.value = true
-  const signal = AbortSignal.any([controller.signal, props.ctx.signal])
+  financeExportError.value = ''
+  const signal = abortSignalAny([controller.signal, props.ctx.signal])
   try {
     const latest = await confirmedFinance({ ...props.ctx, signal }, period.value)
     signal.throwIfAborted()
     exportForecast(latest)
   } catch {
-    if (!signal.aborted) financeError.value = true
+    if (!signal.aborted) {
+      const offline = typeof navigator !== 'undefined' && !navigator.onLine
+      const description = offline
+        ? 'Keine Internetverbindung. Der CSV-Export konnte nicht erstellt werden.'
+        : 'Der CSV-Export konnte nicht erstellt werden. Die Tabelle bleibt sichtbar.'
+      financeExportError.value = description
+      toast.add({
+        title: 'CSV-Export fehlgeschlagen',
+        description,
+        color: 'error',
+      })
+    }
   } finally {
     exporting.value = false
   }
@@ -729,6 +769,13 @@ void refresh()
         </div>
       </template>
       <template v-if="sectionOpen.finance">
+        <UAlert
+          v-if="financeExportError"
+          color="error"
+          variant="subtle"
+          role="alert"
+          :description="financeExportError"
+        />
         <div v-if="finance?.months.length" class="flex justify-end">
           <ExportButton format="csv" :disabled="exporting" :loading="exporting" @click="download"
             >CSV exportieren</ExportButton

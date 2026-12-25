@@ -151,8 +151,9 @@ function removeOption(questionIndex: number, optionIndex: number) {
   const q = questions.value[questionIndex]
   if (!q || q.options.length <= 2) return
   q.options.splice(optionIndex, 1)
+  if (q.correct === optionIndex) q.correct = -1
+  else if (q.correct > optionIndex) q.correct -= 1
   if (q.correct >= q.options.length) q.correct = q.options.length - 1
-  else if (q.correct === optionIndex) q.correct = 0
 }
 
 function setCorrect(questionIndex: number, optionIndex: number) {

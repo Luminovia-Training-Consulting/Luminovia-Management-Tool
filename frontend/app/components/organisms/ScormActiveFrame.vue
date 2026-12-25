@@ -221,7 +221,11 @@ const hasError = computed(
         role="status"
         description="Fortschritt gespeichert."
       />
-      <div v-if="!hasError" class="w-full overflow-hidden rounded-xl border border-default bg-default">
+      <div
+        v-if="!hasError"
+        :key="launchId"
+        class="w-full overflow-hidden rounded-xl border border-default bg-default"
+      >
         <iframe
           ref="frame"
           :title="activeLesson?.title ?? summary.title"

@@ -11,8 +11,10 @@ const FileDetails = defineAsyncComponent(() => import('~/components/templates/Fi
 const FileTransfer = defineAsyncComponent(() => import('~/components/templates/FileTransfer.vue'))
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { abortSignalAny } from '~/lib/abort-signal'
 import { exactFile, linkedFile, type LibraryFile } from '~/lib/files'
 import { readProfileRoles } from '~/lib/profile'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import type { RequestContext } from '~/lib/scoped-rpc'
 
 const ADMIN_FILES_PERMISSIONS = new Set([
@@ -76,7 +78,7 @@ async function inspect(item?: LibraryFile) {
   if (!active) return
   detail?.abort()
   detail = new AbortController()
-  const signal = AbortSignal.any([detail.signal, active.signal])
+  const signal = abortSignalAny([detail.signal, active.signal])
   opening.value = true
   selected.value = undefined
   uploading.value = false
@@ -94,7 +96,7 @@ async function inspect(item?: LibraryFile) {
 }
 
 watch(
-  [() => session.value?.user.id, permissions, () => route.path],
+  [() => session.value?.user.id, () => permissions.value.join(','), () => route.path],
   (_, _previous, cleanup) => {
     const ctrl = new AbortController()
     cleanup(() => ctrl.abort())
@@ -144,8 +146,13 @@ watch(
 function saved(kind?: 'archive' | 'delete' | 'update') {
   close()
   message.value = 'Änderung gespeichert.'
+  invalidateDomainQueries('files:discovery')
   revision.value++
   if (kind === 'archive' || kind === 'delete') archiveRevision.value++
+}
+function onPartialUpload() {
+  invalidateDomainQueries('files:discovery')
+  revision.value++
 }
 function onFilesRemoved(ids: string[], archived: boolean) {
   if (selected.value && ids.includes(selected.value.id)) close()
@@ -239,7 +246,13 @@ function add() {
         :teaching="teaching"
         @saved="saved"
       />
-      <FileTransfer v-else-if="uploading" :ctx="ctx" :teaching="teaching" @saved="saved('update')" />
+      <FileTransfer
+        v-else-if="uploading"
+        :ctx="ctx"
+        :teaching="teaching"
+        @saved="saved('update')"
+        @partial="onPartialUpload"
+      />
     </DetailInspector>
   </div>
 </template>

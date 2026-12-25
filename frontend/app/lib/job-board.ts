@@ -11,6 +11,7 @@ import {
 import { readJob } from './jobs'
 import { sessionRequest } from './order-request'
 import { invalidatePortalQueriesForUser, portalDomainKey, swrPortalQuery } from './query-client'
+import { safeRandomUuid } from './random-uuid'
 
 export type BoardContext = {
   client: SupabaseClient
@@ -88,7 +89,7 @@ export function moveRequest(card: Offer, target: string, previous?: Move): Move 
     previous.offer.version === card.version &&
     previous.target === next
     ? previous
-    : { offer: card, target: next, key: crypto.randomUUID() }
+    : { offer: card, target: next, key: safeRandomUuid() }
 }
 async function requireManager(ctx: BoardContext) {
   if (!ctx.permissions.includes('jobs.manage')) {

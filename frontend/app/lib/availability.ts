@@ -2,6 +2,7 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { sessionRequest } from './order-request'
 import { fetchPortalQuery, invalidatePortalQueries } from './query-client'
+import { safeRandomUuid } from './random-uuid'
 
 export const availabilityKindSchema = z.enum(['available', 'unavailable'])
 export type AvailabilityKind = z.infer<typeof availabilityKindSchema>
@@ -137,7 +138,7 @@ export async function readSharedAvailability(
 
 export async function saveAvailability(ctx: AvailabilityContext, draft: AvailabilityDraft): Promise<string> {
   const isNew = !draft.id?.trim()
-  const p_id = isNew ? crypto.randomUUID() : z.uuid().parse(draft.id!.trim())
+  const p_id = isNew ? safeRandomUuid() : z.uuid().parse(draft.id!.trim())
   const p_version = isNew
     ? 0
     : z

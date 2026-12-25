@@ -1,4 +1,3 @@
-import { useRoute } from '#app'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -16,6 +15,7 @@ import { loadJobSubstitutions, type JobSubstitution } from '~/lib/job-substituti
 import { jobCustomer, jobError, jobTime, readJob, type JobDetail, type JobError } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
 import { invalidateDomainQueries } from '~/lib/query-client'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 export type OrderSortBy = 'default' | 'title-asc' | 'title-desc' | 'lecturer'
 export interface OrderFilterPill {
@@ -61,7 +61,6 @@ function summarizeJobHours(detail: JobDetail): string {
 export function useOrdersWorkspaceController() {
   const { capabilities } = useInstallation()
   const client = usePortal()
-  const route = useRoute()
   const { session, permissions } = usePortalAuth()
   const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const sickDayNotice = ref('')
@@ -186,7 +185,6 @@ export function useOrdersWorkspaceController() {
     retry.value++
   }
 
-  const defaultedManagerView = ref(false)
   watch(
     () => session.value?.user.id,
     (userId, previousUserId) => {
@@ -208,7 +206,6 @@ export function useOrdersWorkspaceController() {
       proposeOpen.value = false
       directEditTarget.value = undefined
       deleteTarget.value = undefined
-      defaultedManagerView.value = false
       if (userId) void loadSubstitutions()
     },
     { immediate: true, flush: 'sync' },
@@ -266,18 +263,7 @@ export function useOrdersWorkspaceController() {
     move,
     withdraw,
     download,
-  } = useOrdersWorkspace()
-
-  watch(
-    [canManageJobs, currentUserId],
-    ([manages, uid]) => {
-      if (manages && uid && !defaultedManagerView.value && !route.query.job) {
-        defaultedManagerView.value = true
-        setOrderView('all')
-      }
-    },
-    { immediate: true },
-  )
+  } = useOrdersWorkspace({ defaultManagerView: 'all' })
 
   watch(
     [currentUserId, canManageJobs, () => capabilities.value?.edition === 'internal'],
@@ -638,7 +624,7 @@ export function useOrdersWorkspaceController() {
     const requestSignature = JSON.stringify([item.id, action, acceptedTerms])
     let requestId = substitutionRequestKeys.get(requestSignature)
     if (!requestId) {
-      requestId = crypto.randomUUID()
+      requestId = safeRandomUuid()
       substitutionRequestKeys.set(requestSignature, requestId)
     }
     try {
@@ -695,7 +681,7 @@ export function useOrdersWorkspaceController() {
     proposeSelectedUserId.value = ''
     proposeReason.value = ''
     proposeError.value = ''
-    proposeRequestKey = crypto.randomUUID()
+    proposeRequestKey = safeRandomUuid()
     void searchCandidates()
   }
 
@@ -762,7 +748,7 @@ export function useOrdersWorkspaceController() {
         {
           p_claim_id: current.id,
           p_target_user_id: proposeSelectedUserId.value,
-          p_request_id: proposeRequestKey || crypto.randomUUID(),
+          p_request_id: proposeRequestKey || safeRandomUuid(),
           p_reason: reason,
         },
         controller.signal,

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { companyAccess, type ActiveCompany, type CompanyContext } from './company-directory'
 import { fetchPortalQuery, invalidatePortalQueries } from './query-client'
 import { scopedRpc } from './scoped-rpc'
+import { safeRandomUuid } from './random-uuid'
 
 const id = z.uuid()
 const instant = z.iso.datetime({ offset: true })
@@ -150,7 +151,7 @@ export async function requestParticipantLink(
   ctx: CompanyContext,
   company: ActiveCompany,
   luminoviaUserId: string,
-  requestId: string = crypto.randomUUID(),
+  requestId: string = safeRandomUuid(),
 ): Promise<{ status: string }> {
   const orgId = assertParticipantAccess(ctx, company)
   const code = z
@@ -254,7 +255,7 @@ export async function removeParticipant(
   ctx: CompanyContext,
   company: ActiveCompany,
   participant: Pick<ManagedParticipant, 'user_id' | 'version'>,
-  requestId: string = crypto.randomUUID(),
+  requestId: string = safeRandomUuid(),
 ): Promise<{ status: string; organisation_id: string; user_id: string; version: number }> {
   const orgId = assertParticipantAccess(ctx, company)
   const raw = await scopedRpc(ctx, 'remove_company_participant', {

@@ -80,11 +80,16 @@ const unitItems = [
   ...Object.entries(unitLabels).map(([value, label]) => selectItem(label, value)),
 ]
 const sortItems = Object.entries(sortLabels).map(([value, label]) => ({ value, label }))
-const validationMessage = computed(() => {
-  const parsed = jobFiltersSchema.safeParse({
-    ...filters.value,
-    customer: filters.value.customer.trim(),
+function validateFilters(candidate: JobFilters) {
+  return jobFiltersSchema.safeParse({
+    ...candidate,
+    customer: candidate.customer.trim(),
   })
+}
+const parsedFilters = computed(() => validateFilters(filters.value))
+const isInvalid = computed(() => props.invalid || !parsedFilters.value.success)
+const validationMessage = computed(() => {
+  const parsed = parsedFilters.value
   if (parsed.success) {
     return props.invalid
       ? 'Datumsbereich, Zeitzone und Grenzen prüfen. Beträge erfordern eine Währung, Sätze auch die Abrechnungseinheit.'
@@ -134,12 +139,9 @@ const activeChips = computed(() => {
   return chips
 })
 function triggerLoadIfValid(nextFilters: JobFilters) {
-  const valid = jobFiltersSchema.safeParse({
-    ...nextFilters,
-    customer: nextFilters.customer.trim(),
-  }).success
-  if (!valid) return
+  if (!validateFilters(nextFilters).success) return
   void nextTick(() => {
+    if (props.invalid || !validateFilters(filters.value).success) return
     emit('apply')
     const formEl = rootEl.value?.closest('form')
     if (formEl) formEl.requestSubmit()
@@ -154,7 +156,6 @@ function clearFilter(key: keyof JobFilters) {
 function handleReset() {
   filters.value = { ...defaultJobFilters, topic_ids: [] }
   emit('reset')
-  triggerLoadIfValid(filters.value)
 }
 function amount(key: keyof typeof bounds, raw: unknown) {
   filters.value = { ...filters.value, [key]: String(raw ?? '').trim() === '' ? null : Number(raw) }
@@ -188,7 +189,7 @@ function amount(key: keyof typeof bounds, raw: unknown) {
         Zurücksetzen
       </UButton>
     </div>
-    <UAlert v-if="invalid" color="error" variant="subtle" role="alert" :description="validationMessage" />
+    <UAlert v-if="isInvalid" color="error" variant="subtle" role="alert" :description="validationMessage" />
     <PortalDisclosure
       class="w-full min-w-0 text-sm"
       trigger-class="font-medium"
@@ -207,10 +208,10 @@ function amount(key: keyof typeof bounds, raw: unknown) {
           >Auftraggeber<UInput v-model="customer" maxlength="120" type="search" placeholder="Name"
         /></label>
         <label class="grid min-w-0 gap-1"
-          >Von<UInput type="date" v-model="from" :aria-invalid="invalid"
+          >Von<UInput type="date" v-model="from" :aria-invalid="isInvalid"
         /></label>
         <label class="grid min-w-0 gap-1"
-          >Bis<UInput type="date" v-model="to" :aria-invalid="invalid"
+          >Bis<UInput type="date" v-model="to" :aria-invalid="isInvalid"
         /></label>
         <label class="grid min-w-0 gap-1"
           >Durchführung<USelect
@@ -255,7 +256,7 @@ function amount(key: keyof typeof bounds, raw: unknown) {
             @update:model-value="amount(key, $event)"
         /></label>
         <label class="grid min-w-0 gap-1"
-          >Zeitzone<UInput v-model="zone" :aria-invalid="invalid" required
+          >Zeitzone<UInput v-model="zone" :aria-invalid="isInvalid" required
         /></label>
         <label class="grid min-w-0 gap-1"
           >Sortierung<USelect v-model="sort" :items="sortItems" value-key="value" label-key="label"

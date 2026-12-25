@@ -7,6 +7,7 @@ import { useSelection } from '~/composables/useSelection'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { deletionAccess } from '~/lib/entity-removal'
+import { abortSignalAny } from '~/lib/abort-signal'
 import { archivePage, restoreFile, type ArchivedFile } from '~/lib/files'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { invalidateDomainQueries } from '~/lib/query-client'
@@ -23,7 +24,7 @@ const emit = defineEmits<{ restored: []; deleted: [] }>()
 const controller = new AbortController()
 onScopeDispose(() => controller.abort())
 function activeCtx(): RequestContext {
-  return { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
+  return { ...props.ctx, signal: abortSignalAny([controller.signal, props.ctx.signal]) }
 }
 
 type ArchiveSort = 'archived_desc' | 'archived_asc' | 'name_asc' | 'name_desc'
@@ -43,6 +44,7 @@ const canDeleteDocs = ref(false)
 const deleteQueue = shallowRef<ArchivedFile[]>([])
 const deleteTotal = ref(0)
 const deleteDone = ref(0)
+const deleteSkipped = ref(0)
 let advancingDelete = false
 
 const filteredRows = computed(() => {
@@ -80,7 +82,7 @@ watch(
   () => props.ctx,
   (nextCtx) => {
     canDeleteDocs.value = false
-    const ctx = { ...nextCtx, signal: AbortSignal.any([controller.signal, nextCtx.signal]) }
+    const ctx = { ...nextCtx, signal: abortSignalAny([controller.signal, nextCtx.signal]) }
     void deletionAccess(ctx)
       .then((access) => {
         if (!ctx.signal.aborted && props.ctx === nextCtx) {
@@ -123,7 +125,7 @@ async function perform(item?: ArchivedFile) {
       if (ctx.signal.aborted) return
       rows.value = rows.value.filter((file) => file.id !== item.id)
       selected.value = ''
-      invalidateDomainQueries('files:')
+      invalidateDomainQueries('files:', 'files:discovery')
       notice.value = 'Material wiederhergestellt.'
       emit('restored')
     } else {
@@ -167,7 +169,7 @@ async function restoreSelected() {
     if (restoredIds.size) {
       rows.value = rows.value.filter((item) => !restoredIds.has(item.id))
       selection.setAll(selection.selected.value.filter((id) => !restoredIds.has(id)))
-      invalidateDomainQueries('files:')
+      invalidateDomainQueries('files:', 'files:discovery')
       emit('restored')
     }
     if (ok) notice.value = `${ok} Material(ien) wiederhergestellt.`
@@ -183,6 +185,7 @@ function requestPermanentDeleteSelected() {
   error.value = notice.value = ''
   deleteTotal.value = targets.length
   deleteDone.value = 0
+  deleteSkipped.value = 0
   advancingDelete = false
   deleteQueue.value = targets
 }
@@ -192,16 +195,26 @@ function requestSinglePermanentDelete(row: ArchivedFile) {
   error.value = notice.value = ''
   deleteTotal.value = 1
   deleteDone.value = 0
+  deleteSkipped.value = 0
   advancingDelete = false
   deleteQueue.value = [row]
 }
 
+function formatDeleteSummary(finished: number, skipped: number) {
+  if (!finished && !skipped) return ''
+  const parts = [`${finished} Datei(en) endgültig gelöscht`]
+  if (skipped) parts.push(`${skipped} übersprungen`)
+  return `${parts.join(', ')}.`
+}
+
 function finishDeleteQueue() {
-  const finished = deleteDone.value
+  const summary = formatDeleteSummary(deleteDone.value, deleteSkipped.value)
   deleteQueue.value = []
   deleteTotal.value = 0
   deleteDone.value = 0
-  if (finished) notice.value = `${finished} Datei(en) endgültig gelöscht.`
+  deleteSkipped.value = 0
+  advancingDelete = false
+  if (summary) notice.value = summary
 }
 
 function onItemDeleted() {
@@ -211,7 +224,7 @@ function onItemDeleted() {
   deleteDone.value++
   rows.value = rows.value.filter((item) => item.id !== current.id)
   selection.toggle(current.id, false)
-  invalidateDomainQueries('files:', 'deletion:access')
+  invalidateDomainQueries('files:', 'files:discovery', 'deletion:access')
   emit('deleted')
   const rest = deleteQueue.value.slice(1)
   deleteQueue.value = rest
@@ -219,8 +232,9 @@ function onItemDeleted() {
 }
 
 function skipDeleteItem() {
-  if (!deleteQueue.value.length) return
-  advancingDelete = true
+  if (deleteQueue.value.length <= 1) return
+  advancingDelete = false
+  deleteSkipped.value++
   const rest = deleteQueue.value.slice(1)
   if (!rest.length) {
     finishDeleteQueue()
@@ -457,7 +471,7 @@ void perform()
       :target-id="activeDeleteTarget.id"
       :target-label="
         deleteTotal > 1
-          ? `${deleteDone + 1} / ${deleteTotal}: ${activeDeleteTarget.original_name}`
+          ? `${deleteDone + deleteSkipped + 1} / ${deleteTotal}: ${activeDeleteTarget.original_name}`
           : activeDeleteTarget.original_name
       "
       :can-skip="deleteQueue.length > 1"

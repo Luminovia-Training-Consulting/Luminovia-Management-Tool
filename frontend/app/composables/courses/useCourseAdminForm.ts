@@ -1,9 +1,11 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { z } from 'zod'
+import { useDirtyGuard } from '~/composables/useDirtyGuard'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
+import { abortSignalAny, abortSignalTimeout } from '~/lib/abort-signal'
 import { instant as toInstant } from '~/lib/agenda-command'
 import { companyLimit } from '~/lib/company-directory'
 import { courseTitle, type CourseDetail } from '~/lib/course-library'
@@ -13,6 +15,7 @@ import { readJob, type JobDetail } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
 import { readTopics, type ProfileTopic } from '~/lib/profile'
 import { fetchPortalQuery, invalidateDomainQueries } from '~/lib/query-client'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import {
   BUSY_RETRY_DELAYS_MS,
   RPC_TIMEOUT_MS,
@@ -183,6 +186,109 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
   let jobActionController: AbortController | undefined
   let lastProposalOrg = ''
   let userTouchedTopics = false
+  const deletedJobIds = new Set<string>()
+
+  type TemplateBaseline = {
+    title: string
+    description: string
+    syllabus: string
+    prerequisites: string
+    examRequired: boolean
+    topicIds: readonly string[]
+  }
+  type RunBaseline = {
+    language: string
+    deliveryType: 'online' | 'onsite'
+    venue: string
+    timeZone: string
+    companyId: string
+    archived: boolean
+    slots: readonly { start: string; end: string }[]
+  }
+  type MatchingBaseline = {
+    languages: string
+    topics: readonly string[]
+    evidence: boolean
+  }
+
+  function snapshotTemplate(): TemplateBaseline {
+    return {
+      title: title.value,
+      description: description.value,
+      syllabus: syllabus.value,
+      prerequisites: prerequisites.value,
+      examRequired: examRequired.value,
+      topicIds: [...topicIds.value],
+    }
+  }
+  function snapshotRun(): RunBaseline {
+    return {
+      language: language.value,
+      deliveryType: deliveryType.value,
+      venue: venue.value,
+      timeZone: timeZone.value,
+      companyId: companyId.value,
+      archived: archived.value,
+      slots: slots.value.map((slot) => ({ start: slot.start, end: slot.end })),
+    }
+  }
+  function snapshotMatching(): MatchingBaseline {
+    return {
+      languages: matchingLanguages.value,
+      topics: [...matchingTopics.value],
+      evidence: matchingEvidence.value,
+    }
+  }
+  function sameStrings(a: readonly string[], b: readonly string[]) {
+    return a.length === b.length && a.every((item, idx) => item === b[idx])
+  }
+
+  const templateBaseline = shallowRef<TemplateBaseline>(snapshotTemplate())
+  const runBaseline = shallowRef<RunBaseline>(snapshotRun())
+  const matchingBaseline = shallowRef<MatchingBaseline | null>(null)
+
+  const isTemplateDirty = computed(() => {
+    const base = templateBaseline.value
+    return (
+      title.value !== base.title ||
+      description.value !== base.description ||
+      syllabus.value !== base.syllabus ||
+      prerequisites.value !== base.prerequisites ||
+      examRequired.value !== base.examRequired ||
+      !sameStrings(topicIds.value, base.topicIds)
+    )
+  })
+  const isRunDirty = computed(() => {
+    const base = runBaseline.value
+    if (
+      language.value !== base.language ||
+      deliveryType.value !== base.deliveryType ||
+      venue.value !== base.venue ||
+      timeZone.value !== base.timeZone ||
+      companyId.value !== base.companyId ||
+      archived.value !== base.archived ||
+      slots.value.length !== base.slots.length
+    ) {
+      return true
+    }
+    return slots.value.some((slot, idx) => {
+      const prev = base.slots[idx]
+      return !prev || slot.start !== prev.start || slot.end !== prev.end
+    })
+  })
+  const isMatchingDirty = computed(() => {
+    const base = matchingBaseline.value
+    if (!base) return false
+    return (
+      matchingLanguages.value !== base.languages ||
+      matchingEvidence.value !== base.evidence ||
+      !sameStrings(matchingTopics.value, base.topics)
+    )
+  })
+  const isDirty = computed(
+    () => open.value && (isTemplateDirty.value || isRunDirty.value || isMatchingDirty.value),
+  )
+  useDirtyGuard(isDirty)
 
   const canEditRunOverrides = computed(() => !course().jobs.length)
   const canEditMatching = computed(() =>
@@ -230,13 +336,30 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
     topicIds.value = topics.value.length
       ? resolveCourseTopicIds(nextCourse, topics.value)
       : (nextCourse.topics ?? []).map((t) => t.id).filter((id) => uuid.safeParse(id).success)
+    templateBaseline.value = snapshotTemplate()
+    runBaseline.value = snapshotRun()
+    matchingBaseline.value = null
+  }
+
+  function requestClose() {
+    if (saving.value || jobActionBusy.value) return
+    if (
+      isDirty.value &&
+      typeof window !== 'undefined' &&
+      typeof window.confirm === 'function' &&
+      !window.confirm('Es gibt ungespeicherte Änderungen. Möchten Sie das Fenster wirklich schließen?')
+    ) {
+      return
+    }
+    open.value = false
   }
 
   async function loadJobDetails(force = false) {
     jobsController?.abort()
     jobsError.value = ''
     const currentCourse = course()
-    if (!portal || !session.value || !currentCourse.jobs.length) {
+    const activeJobs = currentCourse.jobs.filter((job) => !deletedJobIds.has(job.id))
+    if (!portal || !session.value || !activeJobs.length) {
       jobsLoading.value = false
       jobDetails.value = []
       return
@@ -248,7 +371,7 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
     jobsLoading.value = true
     try {
       const results = await Promise.allSettled(
-        currentCourse.jobs.map((job) =>
+        activeJobs.map((job) =>
           fetchPortalQuery(
             { userId: current.user.id, key: `course-job-detail:${job.id}`, ttlMs: 30_000, force, signal },
             (sharedSignal) => readJob(portal, current, job.id, sharedSignal),
@@ -257,7 +380,7 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
       )
       if (signal.aborted) return
       const loaded = results.flatMap((res) => (res.status === 'fulfilled' ? [res.value] : []))
-      jobDetails.value = loaded
+      jobDetails.value = loaded.filter((job) => !deletedJobIds.has(job.id))
       if (results.some((res) => res.status === 'rejected')) {
         jobsError.value = loaded.length
           ? 'Einige Auftragsdetails konnten nicht geladen werden.'
@@ -290,6 +413,7 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
           topics.value = rows
           if (!userTouchedTopics) {
             topicIds.value = resolveCourseTopicIds(course(), rows)
+            templateBaseline.value = { ...templateBaseline.value, topicIds: [...topicIds.value] }
           }
         })
         .catch(() => {
@@ -340,6 +464,7 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
             matchingTopics.value = [...parsed.data.qualification_topics]
             matchingLanguages.value = parsed.data.teaching_languages.join(', ')
             matchingEvidence.value = parsed.data.document_evidence_required
+            matchingBaseline.value = snapshotMatching()
           })
           .catch(() => {
             // Optional matching panel.
@@ -372,7 +497,7 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
         .rpc(rpcName, args)
         .setHeader('Authorization', 'Bearer ' + activeSession.access_token)
         .setHeader('X-Luminovia-Editor', 'course-v1')
-        .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)]))
+        .abortSignal(abortSignalAny([signal, abortSignalTimeout(RPC_TIMEOUT_MS)]))
       signal.throwIfAborted()
       if (!err) {
         await resolveCurrentSession(portal, activeSession)
@@ -548,6 +673,7 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
       }
       await saveWithEditor('save_course_template', currentCourse.template_id, payload, active.signal)
       if (active.signal.aborted) return
+      templateBaseline.value = snapshotTemplate()
       invalidateEditedCourse()
       notice.value = isAdmin.value
         ? 'Titel, Inhalte und Themen gespeichert (Admin-Override).'
@@ -597,6 +723,7 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
       }
       await saveWithEditor('save_course_run', currentCourse.id, payload, active.signal)
       if (active.signal.aborted) return
+      runBaseline.value = snapshotRun()
       invalidateEditedCourse()
       notice.value = isAdmin.value
         ? 'Durchführung gespeichert (Admin-Override).'
@@ -647,6 +774,7 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
       )
       if (active.signal.aborted) return
       matching.value = matchingSchema.parse(raw)
+      matchingBaseline.value = snapshotMatching()
       invalidateEditedCourse(firstJob.id)
       notice.value = isMatchingOverride.value
         ? 'Qualifikationsanforderungen gespeichert (Admin-Override).'
@@ -730,11 +858,25 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
 
   function onJobDeleted() {
     const target = deleteTarget.value
+    const deletedId = target?.id
     deleteTarget.value = undefined
+    if (deletedId) {
+      deletedJobIds.add(deletedId)
+      jobDetails.value = jobDetails.value.filter((job) => job.id !== deletedId)
+      if (course().jobs[0]?.id === deletedId) {
+        matching.value = null
+        matchingBaseline.value = null
+      }
+    }
     notice.value = target ? `„${target.title}“ wurde endgültig gelöscht.` : 'Auftrag gelöscht.'
     error.value = ''
-    invalidateEditedCourse(target?.id)
-    void loadJobDetails(true)
+    invalidateEditedCourse()
+    if (course().jobs.some((job) => !deletedJobIds.has(job.id))) {
+      void loadJobDetails(true)
+    } else {
+      jobsLoading.value = false
+      jobsError.value = ''
+    }
     onSaved()
   }
 
@@ -772,7 +914,7 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
           p_expected_version: lifecycle.version,
           p_action: 'archived',
           p_payload: {},
-          p_request_id: crypto.randomUUID(),
+          p_request_id: safeRandomUuid(),
         },
         active.signal,
       )
@@ -823,6 +965,7 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
       error.value = ''
       notice.value = ''
       userTouchedTopics = false
+      deletedJobIds.clear()
       directEditTarget.value = undefined
       archiveTarget.value = undefined
       deleteTarget.value = undefined
@@ -897,6 +1040,7 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
     saving,
     error,
     notice,
+    isDirty,
     canEditRunOverrides,
     canEditMatching,
     isMatchingOverride,
@@ -917,5 +1061,6 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
     onJobEdited,
     onJobDeleted,
     confirmArchiveJob,
+    requestClose,
   }
 }

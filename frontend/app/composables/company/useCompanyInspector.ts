@@ -20,6 +20,7 @@ import type { AccountStatusMeta } from '~/lib/people-directory'
 import { invalidatePortalQueries } from '~/lib/query-client'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import type { Venue } from '../../../shared/courses/delivery-schema'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 export interface CompanyInspectorProps {
   detail?: CompanyContext
@@ -359,7 +360,7 @@ export function useCompanyInspector(props: CompanyInspectorProps, callbacks: Com
     if (!ctx || !canVenues.value) return
     venueController?.abort()
     venueController = new AbortController()
-    const signal = AbortSignal.any([venueController.signal, ctx.signal])
+    const signal = abortSignalAny([venueController.signal, ctx.signal])
     venuesLoading.value = true
     venuesError.value = undefined
     try {
@@ -416,7 +417,7 @@ export function useCompanyInspector(props: CompanyInspectorProps, callbacks: Com
     if (!ctx || venueBusy.value) return
     venueController?.abort()
     venueController = new AbortController()
-    const signal = AbortSignal.any([venueController.signal, ctx.signal])
+    const signal = abortSignalAny([venueController.signal, ctx.signal])
     venueBusy.value = true
     venueNotice.value = ''
     venueFormError.value = ''

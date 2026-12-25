@@ -1,4 +1,5 @@
 import type { Lesson } from './course-studio'
+import { safeRandomUuid } from './random-uuid'
 
 export type BlockKind = 'note' | 'practice' | 'checklist'
 export type LessonBlock = NonNullable<Lesson['blocks']>[number]
@@ -15,7 +16,7 @@ export const maxLessonMaterials = 12
 
 export function createLessonBlock(kind: BlockKind): LessonBlock {
   const base: LessonBlock = {
-    id: crypto.randomUUID().toLowerCase(),
+    id: safeRandomUuid().toLowerCase(),
     kind,
     title: blockKindLabels[kind],
     text: '',

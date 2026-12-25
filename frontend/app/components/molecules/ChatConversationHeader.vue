@@ -40,7 +40,7 @@ const kindBadge: Record<string, { label: string; color: 'primary' | 'success' | 
       size="sm"
       square
       icon="i-lucide-arrow-left"
-      class="rounded-full lg:hidden"
+      class="rounded-full md:hidden"
       aria-label="Zurück zur Chatliste"
       @click="$emit('close')"
     />

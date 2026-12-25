@@ -139,9 +139,11 @@ function installationState() {
         }
       }
       const handleOnline = () => {
+        if (state.value === 'denied') return
         if (capabilities.value === null || state.value !== 'ready') triggerRefresh()
       }
       const handleVisibility = () => {
+        if (state.value === 'denied') return
         if (typeof document !== 'undefined' && !document.hidden && capabilities.value === null) {
           triggerRefresh()
         }

@@ -13,8 +13,10 @@ import {
   type Desk,
 } from '~/lib/support'
 import { acceptedFiles, uploadDocument } from '~/lib/document-upload'
+import { abortSignalAny } from '~/lib/abort-signal'
 import { formatBytesDe } from '~/lib/format-cache'
 import { invalidateDomainQueries, registerPortalCacheClearHook } from '~/lib/query-client'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import { portalCardClass } from '~/lib/tones'
 import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
@@ -28,6 +30,7 @@ interface QueuedAttachment {
 }
 
 const DRAFT_KEY_PREFIX = 'luminovia.support-draft:'
+const DRAFT_PERSIST_DELAY_MS = 300
 
 function emptyDraft(): Draft {
   return {
@@ -77,7 +80,37 @@ const attachKeys = new Map<string, string>()
 const error = ref('')
 const busy = ref(false)
 const ctrl = new AbortController()
+let restoring = false
+let draftPersistTimer: ReturnType<typeof setTimeout> | undefined
+let pendingPersist: { key: string; value: Draft } | undefined
+
+function cancelDraftPersist() {
+  if (draftPersistTimer !== undefined) {
+    clearTimeout(draftPersistTimer)
+    draftPersistTimer = undefined
+  }
+  pendingPersist = undefined
+}
+
+function persistDraftNow(key: string, value: Draft) {
+  if (typeof window === 'undefined') return
+  try {
+    if (isEmptyDraft(value)) window.sessionStorage.removeItem(key)
+    else window.sessionStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    /* Storage may be unavailable or full in restricted contexts. */
+  }
+}
+
+function flushDraftPersist() {
+  if (!pendingPersist) return
+  const { key, value } = pendingPersist
+  cancelDraftPersist()
+  if (!restoring && !createdId.value) persistDraftNow(key, value)
+}
+
 const unregisterClear = registerPortalCacheClearHook(() => {
+  cancelDraftPersist()
   clearAllStoredDrafts()
   restoring = true
   draft.value = emptyDraft()
@@ -88,6 +121,7 @@ const unregisterClear = registerPortalCacheClearHook(() => {
   restoring = false
 })
 onScopeDispose(() => {
+  flushDraftPersist()
   ctrl.abort()
   unregisterClear()
 })
@@ -102,7 +136,6 @@ function relationItems(source: 'courses' | 'claims' | 'organisations') {
     ...props.ctx.context[source].map((row) => selectItem(row.label, row.id)),
   ]
 }
-let restoring = false
 
 function readStoredDraft(key: string): Draft | null {
   if (typeof window === 'undefined') return null
@@ -148,6 +181,7 @@ function clearStoredDraft(key: string) {
 
 function discardDraft() {
   if (busy.value || createdId.value) return
+  cancelDraftPersist()
   draft.value = emptyDraft()
   queue.value = []
   recoveredDraft.value = false
@@ -158,6 +192,7 @@ function discardDraft() {
 watch(
   storageKey,
   (key) => {
+    cancelDraftPersist()
     restoring = true
     const stored = readStoredDraft(key)
     draft.value = stored ?? emptyDraft()
@@ -171,12 +206,16 @@ watch(
   draft,
   (value) => {
     if (restoring || createdId.value || typeof window === 'undefined') return
-    try {
-      if (isEmptyDraft(value)) window.sessionStorage.removeItem(storageKey.value)
-      else window.sessionStorage.setItem(storageKey.value, JSON.stringify(value))
-    } catch {
-      /* Storage may be unavailable or full in restricted contexts. */
-    }
+    const key = storageKey.value
+    const snapshot: Draft = { ...value }
+    cancelDraftPersist()
+    pendingPersist = { key, value: snapshot }
+    draftPersistTimer = setTimeout(() => {
+      draftPersistTimer = undefined
+      pendingPersist = undefined
+      if (restoring || createdId.value) return
+      persistDraftNow(key, snapshot)
+    }, DRAFT_PERSIST_DELAY_MS)
   },
   { deep: true },
 )
@@ -191,7 +230,7 @@ function addFiles(files: File[]) {
     const key = fileKey(file)
     if (existing.has(key)) continue
     existing.add(key)
-    additions.push({ id: crypto.randomUUID(), key, file, status: 'ready' })
+    additions.push({ id: safeRandomUuid(), key, file, status: 'ready' })
   }
   if (additions.length) queue.value = [...queue.value, ...additions]
 }
@@ -244,20 +283,21 @@ async function uploadPending(id: string, signal: AbortSignal) {
 
 async function submit() {
   if (busy.value) return
-  const signal = AbortSignal.any([ctrl.signal, props.ctx.signal])
+  const signal = abortSignalAny([ctrl.signal, props.ctx.signal])
   busy.value = true
   error.value = ''
   try {
     let id = createdId.value
     if (!id) {
       const signature = JSON.stringify(draft.value)
-      const key = keys.get(signature) ?? crypto.randomUUID()
+      const key = keys.get(signature) ?? safeRandomUuid()
       keys.set(signature, key)
       id = await createTicket({ ...props.ctx, signal }, draft.value, key)
       if (signal.aborted) return
       invalidateDomainQueries('support:')
       createdId.value = id
       recoveredDraft.value = false
+      cancelDraftPersist()
       clearStoredDraft(storageKey.value)
     }
     if (!queue.value.length || (await uploadPending(id, signal))) {

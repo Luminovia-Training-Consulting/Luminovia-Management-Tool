@@ -29,6 +29,8 @@ import {
   type FilterPreset,
 } from '~/lib/saved-presets'
 import { scopedRpc } from '~/lib/scoped-rpc'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 export type ContractStatusFilter = 'all' | 'active' | 'expiring' | 'inactive' | 'expired'
 export type ContractKindFilter = 'all' | 'master' | 'addendum'
@@ -139,7 +141,7 @@ export function useContractsWorkspace(embedded: MaybeRefOrGetter<boolean>) {
     previewBusy.value = true
     previewOpen.value = true
     try {
-      const signal = AbortSignal.any([context.signal, ctrl.signal])
+      const signal = abortSignalAny([context.signal, ctrl.signal])
       const blob = await readContractPdf({ ...context, signal }, config, row)
       if (ctrl.signal.aborted) return
       if (typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false) {
@@ -507,7 +509,7 @@ export function useContractsWorkspace(embedded: MaybeRefOrGetter<boolean>) {
       if (!isRolesLoaded) return
       const ctrl = new AbortController()
       cleanup(() => ctrl.abort())
-      const scopedCtx = { ...context, signal: AbortSignal.any([ctrl.signal, context.signal]) }
+      const scopedCtx = { ...context, signal: abortSignalAny([ctrl.signal, context.signal]) }
       const roleList = roles.value
       const tasks: Promise<void>[] = []
       if (manager.value && roleList.some((role) => role === 'admin' || role === 'owner')) {
@@ -682,7 +684,7 @@ export function useContractsWorkspace(embedded: MaybeRefOrGetter<boolean>) {
         for (const row of targets) {
           if (context.signal.aborted) return
           try {
-            const request = receipts.get(row.id) ?? crypto.randomUUID()
+            const request = receipts.get(row.id) ?? safeRandomUuid()
             receipts.set(row.id, request)
             await acknowledge(context, row, request)
             ok++
@@ -747,7 +749,7 @@ export function useContractsWorkspace(embedded: MaybeRefOrGetter<boolean>) {
     void run(async (context) => {
       if (action === 'status') await setContractStatus(context, row)
       else {
-        const request = receipts.get(row.id) ?? crypto.randomUUID()
+        const request = receipts.get(row.id) ?? safeRandomUuid()
         receipts.set(row.id, request)
         await acknowledge(context, row, request)
       }

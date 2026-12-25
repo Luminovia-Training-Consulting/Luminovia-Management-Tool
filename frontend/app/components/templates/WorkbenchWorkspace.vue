@@ -28,6 +28,7 @@ import {
   type WorkTaskState,
 } from '~/lib/work-tasks'
 import type { WorkAssigneeOption } from '../../../shared/generated/rust'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const route = useRoute()
 const portal = usePortal()
@@ -372,7 +373,7 @@ async function submitTask() {
     await saveWorkTask(rpc, {
       id: existing?.id ?? null,
       expectedVersion: existing?.version ?? 0,
-      clientId: existing ? null : crypto.randomUUID(),
+      clientId: existing ? null : safeRandomUuid(),
       payload: {
         title,
         description: draftDescription.value.trim(),

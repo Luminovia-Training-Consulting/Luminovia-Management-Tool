@@ -363,7 +363,7 @@ function exportContactsJson() {
     <p v-else-if="!filteredRows.length" class="text-sm text-muted">
       Keine Ansprechpersonen für diesen Filter gefunden.
     </p>
-    <InfiniteSentinel v-else-if="more" @visible="emit('load')" />
+    <InfiniteSentinel v-if="!loading && !failure && more" @visible="emit('load')" />
 
     <CompanyContactArchiveModal
       :targets="archiveConfirmTargets"

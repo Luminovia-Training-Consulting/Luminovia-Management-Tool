@@ -23,6 +23,7 @@ import {
   registerCommand,
   writeCustomer,
 } from '~/lib/finance-settlement'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const props = defineProps<{ request: FinanceRequest; invoice?: SettlementInvoice }>()
 const emit = defineEmits<{ pending: [busy: boolean]; saved: []; cancel: []; denied: [] }>()
@@ -135,7 +136,7 @@ function select(pdf: File) {
     return
   }
   file.value = pdf
-  uploadId = crypto.randomUUID()
+  uploadId = safeRandomUuid()
 }
 async function upload() {
   if (!file.value || busy.value || !client || !session.value) return

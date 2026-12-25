@@ -1,5 +1,16 @@
 import { useRuntimeConfig } from '#app'
-import { computed, onScopeDispose, provide, ref, shallowRef, watch, type InjectionKey, type Ref } from 'vue'
+import {
+  computed,
+  getCurrentInstance,
+  onBeforeUnmount,
+  onScopeDispose,
+  provide,
+  ref,
+  shallowRef,
+  watch,
+  type InjectionKey,
+  type Ref,
+} from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import {
@@ -34,6 +45,7 @@ import {
   setPortalQueryData,
 } from '~/lib/query-client'
 import { requestKey, type Attempt } from '~/lib/request-key'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const MAX_BUFFERED_ROOMS = 20
 const DISCONNECT_POLL_INTERVAL_MS = 15_000
@@ -117,6 +129,7 @@ export function useChatThread(opts: ChatThreadOptions) {
   let history: AbortController | undefined
   let pinsCtrl: AbortController | undefined
   let disconnectPollTimer: ReturnType<typeof setTimeout> | undefined
+  let disposed = false
   const reactionCtrls = new Set<AbortController>()
 
   function clearDisconnectPoll() {
@@ -233,7 +246,7 @@ export function useChatThread(opts: ChatThreadOptions) {
     const room = opts.room.value
     const owner = session.value
     pinsCtrl?.abort()
-    if (!client || !owner || !authenticated.value || room.kind !== 'topic') {
+    if (disposed || !client || !owner || !authenticated.value || room.kind !== 'topic') {
       pinnedMessages.value = []
       return
     }
@@ -421,7 +434,7 @@ export function useChatThread(opts: ChatThreadOptions) {
       if (type === 'upload') {
         if (!file || attachment.value) return
         retryFile.value = undefined
-        if (uploadAttempt?.file !== file) uploadAttempt = { file, id: crypto.randomUUID() }
+        if (uploadAttempt?.file !== file) uploadAttempt = { file, id: safeRandomUuid() }
         notice.value = 'Datei wird hochgeladen und geprüft …'
         const document = await uploadDocument(
           client,
@@ -514,7 +527,7 @@ export function useChatThread(opts: ChatThreadOptions) {
   async function loadHistory(older = false, silent = false) {
     const room = opts.room.value
     const owner = session.value
-    if (!client || !opts.actor.value || !owner) return
+    if (disposed || !client || !opts.actor.value || !owner) return
     failure.value = undefined
     history?.abort()
     history = new AbortController()
@@ -557,8 +570,9 @@ export function useChatThread(opts: ChatThreadOptions) {
 
   function scheduleDisconnectPoll() {
     clearDisconnectPoll()
-    if (connected.value || opts.anchor.value !== undefined || failure.value) return
+    if (disposed || connected.value || opts.anchor.value !== undefined || failure.value) return
     disconnectPollTimer = setTimeout(() => {
+      if (disposed) return
       if (
         !connected.value &&
         opts.anchor.value === undefined &&
@@ -568,7 +582,9 @@ export function useChatThread(opts: ChatThreadOptions) {
         (typeof document === 'undefined' || !document.hidden) &&
         (typeof navigator === 'undefined' || navigator.onLine)
       ) {
-        void loadHistory(false, true).finally(scheduleDisconnectPoll)
+        void loadHistory(false, true).finally(() => {
+          if (!disposed) scheduleDisconnectPoll()
+        })
       } else {
         scheduleDisconnectPoll()
       }
@@ -636,13 +652,17 @@ export function useChatThread(opts: ChatThreadOptions) {
     },
     { immediate: true, flush: 'sync' },
   )
-  onScopeDispose(() => {
+  function dispose() {
+    if (disposed) return
+    disposed = true
     clearDisconnectPoll()
     resetActions()
     history?.abort()
     pinsCtrl?.abort()
     opts.onBusy(false)
-  })
+  }
+  if (getCurrentInstance()) onBeforeUnmount(dispose)
+  onScopeDispose(dispose)
 
   return {
     messages,

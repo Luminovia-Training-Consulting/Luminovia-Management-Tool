@@ -1,4 +1,5 @@
 import { QueryClient, type QueryKey } from '@tanstack/vue-query'
+import { isReadErrorExhausted } from './read-retry'
 import { accessDenied } from './scoped-rpc'
 
 export const SWR_STALE_WINDOW_MS = 5 * 60_000
@@ -21,6 +22,16 @@ function isAbortError(error: unknown): boolean {
     error !== null &&
     'name' in error &&
     String((error as { name?: unknown }).name) === 'AbortError'
+  )
+}
+
+function isTimeoutError(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === 'TimeoutError') return true
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    String((error as { name?: unknown }).name) === 'TimeoutError'
   )
 }
 
@@ -50,11 +61,19 @@ function extractHttpStatus(error: unknown): number | undefined {
 
 /**
  * Retry policy for portal queries: retry ONLY transient HTTP 429/502/503/504 responses.
- * Never retry 401/403/404/400/409/422, access denials, Zod parse failures, or aborts.
+ * Never retry 401/403/404/400/408/409/422, timeouts, exhausted reads, access denials, Zod parse failures, or aborts.
  */
 export function shouldRetryPortalQuery(failureCount: number, error: unknown): boolean {
   if (failureCount >= 2) return false
-  if (isAbortError(error) || accessDenied(error) || isZodError(error)) return false
+  if (
+    isAbortError(error) ||
+    isTimeoutError(error) ||
+    isReadErrorExhausted(error) ||
+    accessDenied(error) ||
+    isZodError(error)
+  ) {
+    return false
+  }
   const status = extractHttpStatus(error)
   if (status === undefined) return false
   if (
@@ -62,6 +81,7 @@ export function shouldRetryPortalQuery(failureCount: number, error: unknown): bo
     status === 401 ||
     status === 403 ||
     status === 404 ||
+    status === 408 ||
     status === 409 ||
     status === 422
   ) {
@@ -81,7 +101,10 @@ export const portalQueryClient = new QueryClient({
       gcTime: DEFAULT_QUERY_GC_MS,
       refetchOnWindowFocus: false,
       retry: shouldRetryPortalQuery,
-      retryDelay: (attempt) => Math.min(250 * 2 ** attempt, 1_000),
+      retryDelay: (attempt) => {
+        const base = Math.min(250 * 2 ** attempt, 1_000)
+        return Math.round(base * (0.75 + Math.random() * 0.5))
+      },
     },
     mutations: {
       retry: false,

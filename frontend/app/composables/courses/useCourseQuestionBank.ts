@@ -11,6 +11,7 @@ import {
   type QuestionBankList,
 } from '~/lib/question-bank'
 import type { H5pImport } from '~/lib/h5p-import-schema'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import type { TemplateContext } from '~/lib/template-library'
 
 export type QuestionDraft = BankQuestionContent & { id: string; revision: number }
@@ -29,7 +30,7 @@ export function createQuestionDraft(question?: BankQuestion): QuestionDraft {
         },
       }
     : {
-        id: crypto.randomUUID(),
+        id: safeRandomUuid(),
         revision: 0,
         topic: '',
         difficulty: 'introductory',
@@ -46,6 +47,7 @@ export interface UseCourseQuestionBankOptions {
 export function useCourseQuestionBank(opts: UseCourseQuestionBankOptions) {
   const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine !== false)
   const search = ref('')
+  const debouncedSearch = ref('')
   const archived = ref(false)
   const offset = ref(0)
   const reloadTick = ref(0)
@@ -81,8 +83,10 @@ export function useCourseQuestionBank(opts: UseCourseQuestionBankOptions) {
   }
 
   let listController: AbortController | undefined
+  let searchTimer: ReturnType<typeof setTimeout> | undefined
   const actionController = new AbortController()
   onScopeDispose(() => {
+    if (searchTimer) clearTimeout(searchTimer)
     listController?.abort()
     actionController.abort()
     if (typeof window !== 'undefined') {
@@ -101,13 +105,21 @@ export function useCourseQuestionBank(opts: UseCourseQuestionBankOptions) {
       opts.runId,
       opts.open,
       online,
-      search,
+      debouncedSearch,
       archived,
       offset,
       reloadTick,
     ],
     ([actor, run], [prevActor, prevRun], cleanup) => {
       if (actor !== prevActor || run !== prevRun) {
+        if (searchTimer) {
+          clearTimeout(searchTimer)
+          searchTimer = undefined
+        }
+        if (actor !== prevActor) {
+          search.value = ''
+          debouncedSearch.value = ''
+        }
         list.value = undefined
         draft.value = null
         offset.value = 0
@@ -127,7 +139,7 @@ export function useCourseQuestionBank(opts: UseCourseQuestionBankOptions) {
       void loadCourseQuestionBank(
         scope.client,
         scope.session,
-        { runId: run, search: search.value.trim(), includeArchived: archived.value, offset: offset.value },
+        { runId: run, search: debouncedSearch.value, includeArchived: archived.value, offset: offset.value },
         controller.signal,
       )
         .then((data) => {
@@ -165,6 +177,16 @@ export function useCourseQuestionBank(opts: UseCourseQuestionBankOptions) {
   function setSearch(next: string) {
     search.value = next
     offset.value = 0
+    if (searchTimer) clearTimeout(searchTimer)
+    const normalized = next.trim()
+    if (!normalized) {
+      debouncedSearch.value = ''
+      return
+    }
+    searchTimer = setTimeout(() => {
+      searchTimer = undefined
+      debouncedSearch.value = normalized
+    }, 250)
   }
 
   function setArchived(next: boolean) {

@@ -1,5 +1,6 @@
 import type { SupabaseClient, Session } from '@supabase/supabase-js'
 import type { InstallationCapabilities, PortalAccessInput } from '../../shared/generated/rust'
+import { abortSignalTimeout } from './abort-signal'
 
 export type { InstallationCapabilities, PortalAccessInput }
 export type PortalLink = { type: 'invite' | 'recovery' | 'pkce'; token: string } | { type: 'invalid' }
@@ -101,7 +102,7 @@ async function updateAccount(
     cache: 'no-store',
     credentials: 'omit',
     redirect: 'error',
-    signal: AbortSignal.timeout(15_000),
+    signal: abortSignalTimeout(15_000),
   })
   if (!response.ok) throw new Error('password' in change ? 'password_not_confirmed' : 'email_not_confirmed')
   const { z } = await import('zod')

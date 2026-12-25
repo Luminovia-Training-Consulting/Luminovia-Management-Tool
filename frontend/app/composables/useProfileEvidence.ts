@@ -3,6 +3,7 @@ import { usePortal } from './usePortal'
 import { usePortalAuth } from './usePortalAuth'
 import { evidenceApi, type Review, type Certificate } from '~/lib/profile-evidence'
 import type { DocumentCursor } from '~/lib/profile'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 export function useProfileEvidence() {
   const client = usePortal()
@@ -91,7 +92,7 @@ export function useProfileEvidence() {
       const result = await evidenceApi(client, session.value, signal).save(
         state.review,
         file ?? null,
-        crypto.randomUUID(),
+        safeRandomUuid(),
       )
       if (signal.aborted) return
       state.review = result

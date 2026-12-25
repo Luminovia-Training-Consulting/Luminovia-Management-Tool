@@ -22,6 +22,7 @@ import {
 } from '~/lib/entity-removal'
 import { getNumberFormatter } from '~/lib/format-cache'
 import { selectItem } from '~/lib/select-items'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 const CLEAR_CONTACT_SENTINEL = '__clear__'
 
@@ -183,7 +184,7 @@ async function loadPreview(preserveNotice = false) {
   resetState(preserveNotice)
   const ctrl = new AbortController()
   controller = ctrl
-  const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
+  const signal = abortSignalAny([props.ctx.signal, ctrl.signal])
   loading.value = true
   try {
     const next = await previewEntityDeletion({ ...props.ctx, signal }, props.kind, props.targetId)
@@ -245,7 +246,7 @@ async function applyReassignment() {
   abortActive()
   const ctrl = new AbortController()
   controller = ctrl
-  const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
+  const signal = abortSignalAny([props.ctx.signal, ctrl.signal])
   reassignBusy.value = true
   reassignError.value = ''
   reassignNotice.value = ''
@@ -318,7 +319,7 @@ async function execute(action: (signal: AbortSignal) => Promise<void>) {
   abortActive()
   const ctrl = new AbortController()
   controller = ctrl
-  const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
+  const signal = abortSignalAny([props.ctx.signal, ctrl.signal])
   busy.value = true
   error.value = ''
   try {

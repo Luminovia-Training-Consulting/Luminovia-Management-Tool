@@ -20,6 +20,7 @@ import type { Options } from '~/lib/academy-courses'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseCreatorOfferPrompt from '~/components/organisms/CourseCreatorOfferPrompt.vue'
 import CourseDraftList from '~/components/organisms/CourseDraftList.vue'
+import { safeRandomUuid } from '~/lib/random-uuid'
 const CourseCreatorEditor = defineAsyncComponent(() => import('./CourseCreatorEditor.vue'))
 const JobCreateModal = defineAsyncComponent(() => import('./JobCreateModal.vue'))
 const PlannerBlockImporterModal = defineAsyncComponent(
@@ -102,7 +103,7 @@ watch(
       route.query.creator === 'new' ||
       (route.query.startCreator === '1' && route.query.creator === undefined)
     ) {
-      void router.replace({ query: { ...route.query, creator: crypto.randomUUID(), startCreator: '1' } })
+      void router.replace({ query: { ...route.query, creator: safeRandomUuid(), startCreator: '1' } })
       return
     }
     if (
@@ -185,7 +186,7 @@ function navigate(id?: string, fresh = false) {
     })
 }
 function start() {
-  navigate(crypto.randomUUID(), true)
+  navigate(safeRandomUuid(), true)
 }
 function goToCourse(run: string) {
   library.value = false
@@ -257,7 +258,7 @@ async function manage(row: Draft, duplicate: boolean) {
   if (!request || busy.value) return
   busy.value = true
   error.value = ''
-  if (duplicate && copy?.source !== row.id) copy = { id: crypto.randomUUID(), source: row.id }
+  if (duplicate && copy?.source !== row.id) copy = { id: safeRandomUuid(), source: row.id }
   try {
     const updated = await manageDraft(request, row, duplicate ? copy?.id : undefined)
     if (request.signal.aborted) return

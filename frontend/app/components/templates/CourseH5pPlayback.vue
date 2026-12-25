@@ -205,7 +205,14 @@ function closeWithdraw() {
       :description="state.notice.value"
     />
     <UAlert
-      v-if="state.error.value && !state.withdrawing.value"
+      v-if="state.loadWarning.value"
+      color="warning"
+      variant="subtle"
+      role="status"
+      :description="state.loadWarning.value"
+    />
+    <UAlert
+      v-if="state.error.value && state.error.value !== state.loadWarning.value && !state.withdrawing.value"
       color="error"
       variant="subtle"
       role="alert"

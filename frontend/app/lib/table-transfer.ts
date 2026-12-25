@@ -6,6 +6,7 @@ import { scopedRpc, type RequestContext } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 import { saveBlob } from './document-download'
 import { buildCsv } from './csv-export'
+import { safeRandomUuid } from './random-uuid'
 export type TablePayload = { [key: string]: JsonValue }
 export type TableRow<T extends TablePayload = TablePayload> = {
   key: string
@@ -46,7 +47,7 @@ export async function previewTable<T extends { [key: string]: JsonValue }>(
   return records.map(({ rowNumber, columns }) => {
     try {
       const fields = Object.fromEntries(headers.map((key, i) => [key, columns[i] ?? '']))
-      return { rowNumber, columns, payload: parse(fields), key: crypto.randomUUID() }
+      return { rowNumber, columns, payload: parse(fields), key: safeRandomUuid() }
     } catch (e) {
       if (!name.endsWith('.json')) throw new AttendanceImportError(rowNumber, { cause: e })
       throw new TableJsonError(

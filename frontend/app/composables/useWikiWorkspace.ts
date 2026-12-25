@@ -37,6 +37,7 @@ import {
   type WikiRevision,
   type WikiStatus,
 } from '~/lib/wiki'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 export type WikiStatusFilter = 'all' | WikiStatus
 export type WikiWorkspaceState = 'loading' | 'ready' | 'unavailable' | 'denied'
@@ -465,7 +466,7 @@ export function useWikiWorkspace() {
         config,
         { scope: 'personal', kind: 'material' },
         file,
-        crypto.randomUUID(),
+        safeRandomUuid(),
         actionAbort.signal,
       )
       await manageWikiAttachment(request, {

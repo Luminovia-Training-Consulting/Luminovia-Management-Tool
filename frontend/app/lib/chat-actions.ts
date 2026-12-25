@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { ChatMessage, ChatRoom } from './chat-history'
+import { safeRandomUuid } from './random-uuid'
 
 const uuid = z.uuid()
 export type ChatAttachment = { id: string; roomId: string; name: string }
@@ -27,7 +28,7 @@ export function textRequest(
   if (reply && (reply.room_id !== room || reply.deleted_at)) throw new Error('CHAT_INVALID_REPLY')
   const ids = mentionIds(mentions)
   const signature = JSON.stringify([room, body, reply?.id, documentId, ids])
-  const retry = previous?.signature === signature ? previous : { signature, clientId: crypto.randomUUID() }
+  const retry = previous?.signature === signature ? previous : { signature, clientId: safeRandomUuid() }
   const args = {
     p_room_id: uuid.parse(room),
     p_body: body,

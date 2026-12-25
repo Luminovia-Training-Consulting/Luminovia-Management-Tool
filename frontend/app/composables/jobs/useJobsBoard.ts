@@ -28,6 +28,8 @@ import {
 import { jobCustomer, jobMode, jobStatus, jobTime, type JobCard } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
 import { invalidateDomainQueries } from '~/lib/query-client'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import { hasJobStaffRole, hasTeachingRole } from '../../../shared/auth/internal-capabilities'
 
@@ -284,9 +286,13 @@ export function useJobsBoard() {
 
   watch(
     () => authSession.value?.user.id,
-    (userId) => {
+    (userId, previousUserId) => {
       onlyBookmarked.value = false
       loadBookmarks(userId)
+      if (previousUserId !== undefined && userId !== previousUserId) {
+        duplicateNotice.value = ''
+        duplicateError.value = ''
+      }
     },
     { immediate: true },
   )
@@ -382,7 +388,7 @@ export function useJobsBoard() {
       if (!hasDetail || !canManage || !isInternal || !deletionCtx.value) return
       const controller = new AbortController()
       accessAbort = controller
-      const signal = AbortSignal.any([deletionAbort.signal, controller.signal])
+      const signal = abortSignalAny([deletionAbort.signal, controller.signal])
       try {
         const access = await deletionAccess({ ...deletionCtx.value, signal })
         if (!signal.aborted) canDeleteJob.value = access.kinds.includes('job')
@@ -429,7 +435,7 @@ export function useJobsBoard() {
           p_expected_version: lifecycle.version,
           p_action: 'archived',
           p_payload: {},
-          p_request_id: crypto.randomUUID(),
+          p_request_id: safeRandomUuid(),
         },
         controller.signal,
       )
@@ -484,7 +490,7 @@ export function useJobsBoard() {
           p_expected_version: lifecycle.version,
           p_action: 'duplicate',
           p_payload: {},
-          p_request_id: crypto.randomUUID(),
+          p_request_id: safeRandomUuid(),
         },
         controller.signal,
       )
@@ -603,7 +609,6 @@ export function useJobsBoard() {
     offerDelivery.value = undefined
     offerDeliveryLoading.value = false
     offerDeliveryError.value = false
-    duplicateNotice.value = ''
     duplicateError.value = ''
     filesOpen.value = false
     jobFiles.value = []
@@ -692,7 +697,7 @@ export function useJobsBoard() {
   }
 
   function selectUploadFile(file: File) {
-    uploadKey = crypto.randomUUID()
+    uploadKey = safeRandomUuid()
     uploadFile.value = file
     filesError.value = ''
     filesNotice.value = ''
@@ -714,7 +719,7 @@ export function useJobsBoard() {
         config,
         { scope: uploadScope.value, kind: 'material', jobId },
         file,
-        uploadKey || crypto.randomUUID(),
+        uploadKey || safeRandomUuid(),
         controller.signal,
       )
       if (controller.signal.aborted) return
@@ -730,6 +735,8 @@ export function useJobsBoard() {
   }
 
   function exportJobsCsv() {
+    const exportRows = displayedItems.value
+    if (!exportRows.length) return
     downloadCsv(
       'luminovia-auftraege.csv',
       [
@@ -744,7 +751,7 @@ export function useJobsBoard() {
         'Währung',
         'Auftrags-ID',
       ],
-      items.value.map((row) => [
+      exportRows.map((row) => [
         row.title,
         jobCustomer(row),
         jobStatus[row.status],

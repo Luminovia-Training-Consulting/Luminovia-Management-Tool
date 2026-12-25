@@ -11,6 +11,7 @@ import {
   pushSupported,
   pushCapability,
 } from '../../shared/settings/push-browser'
+import { safeRandomUuid } from './random-uuid'
 
 export { pushCapability }
 export type PushDevices = z.infer<typeof pushDevicesSchema>
@@ -23,7 +24,15 @@ async function check(ctx: SettingsContext) {
 export async function readDevices(ctx: SettingsContext) {
   await check(ctx)
   const data = pushDevicesSchema.parse(await scopedRpc(ctx, 'my_push_devices'))
-  const token = pushSupported() ? await currentPushToken(ctx.session.user.id) : null
+  let token: string | null = null
+  if (pushSupported()) {
+    try {
+      token = await currentPushToken(ctx.session.user.id)
+    } catch {
+      // Degraded or private browsers may reject IndexedDB access; still render server device state.
+      token = null
+    }
+  }
   await check(ctx)
   return { data, current: data.devices.find((device) => device.device_token === token) }
 }
@@ -68,7 +77,7 @@ export async function subscribe(
       keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }),
     })
     .parse(subscription.toJSON())
-  const token = current?.device_token ?? crypto.randomUUID()
+  const token = current?.device_token ?? safeRandomUuid()
   try {
     await check(ctx)
     const id = await scopedRpc(ctx, 'register_push_device', {

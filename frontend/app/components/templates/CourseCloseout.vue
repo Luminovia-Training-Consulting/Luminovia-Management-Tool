@@ -13,10 +13,11 @@ import {
 } from '~/lib/closeout'
 import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import { portalCardClass } from '~/lib/tones'
+import { abortSignalAny } from '~/lib/abort-signal'
 const props = defineProps<{ ctx: RequestContext; run: string; zone: string }>()
 const controller = new AbortController()
 onScopeDispose(() => controller.abort())
-const ctx = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
+const ctx = { ...props.ctx, signal: abortSignalAny([controller.signal, props.ctx.signal]) }
 const review = shallowRef<Review>(),
   busy = ref(false),
   error = ref(false),

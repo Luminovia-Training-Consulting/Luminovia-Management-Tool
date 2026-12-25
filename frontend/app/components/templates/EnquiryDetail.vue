@@ -87,6 +87,11 @@ function open(row: Enquiry, action: Decision['action'], presetNote = '') {
   notice.value = ''
   failure.value = undefined
 }
+function closeEditor() {
+  editing.value = undefined
+  form.value = undefined
+  failure.value = undefined
+}
 async function assignSelf() {
   const rpc = request.value
   const row = item.value
@@ -100,7 +105,9 @@ async function assignSelf() {
   try {
     await decideEnquiry(rpc, row, options, canPlan.value, input, key([row.id, row.version, input]))
     if (rpc !== request.value) return
+    closeEditor()
     invalidateDomainQueries('enquiries:inbox')
+    item.value = undefined
     refresh()
     notice.value = 'Anfrage dir zugewiesen.'
   } catch (error) {
@@ -169,9 +176,11 @@ async function submit() {
       key([row.id, row.version, input]),
     )
     if (rpc !== request.value || row !== editing.value) return
+    closeEditor()
     invalidateDomainQueries('enquiries:inbox')
     if (path) await router.push(path)
     else {
+      item.value = undefined
       refresh()
       notice.value = 'Änderung bestätigt.'
     }
@@ -292,7 +301,7 @@ async function submit() {
         :can-plan="canPlan"
         :busy="busy"
         :failure="failure"
-        @close="editing = undefined"
+        @close="closeEditor"
         @reload="refresh"
         @submit="submit"
       />

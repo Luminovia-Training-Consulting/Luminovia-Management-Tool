@@ -103,7 +103,7 @@ const {
   <UCard
     :class="[
       portalCardClass({ accent: 'blue' }),
-      'flex min-h-[26rem] min-w-0 overflow-hidden max-lg:h-[calc(100dvh-10rem-env(safe-area-inset-bottom))] sm:max-lg:h-[calc(100dvh-10.5rem-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-10rem)]',
+      'flex min-h-0 min-w-0 flex-1 overflow-hidden max-lg:h-[calc(100dvh-10rem-env(safe-area-inset-bottom))] max-lg:max-h-[calc(100svh-10rem-env(safe-area-inset-bottom))] sm:max-lg:h-[calc(100dvh-10.5rem-env(safe-area-inset-bottom))] sm:max-lg:max-h-[calc(100svh-10.5rem-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-10rem)] lg:min-h-[26rem]',
     ]"
     :ui="{ body: 'flex h-full min-h-0 min-w-0 flex-1 overflow-hidden p-0 sm:p-0' }"
   >
@@ -162,7 +162,7 @@ const {
     <div
       v-if="selected && actor"
       class="flex min-h-0 min-w-0 flex-1 flex-col"
-      :class="contactsOpen ? 'hidden lg:flex' : ''"
+      :class="contactsOpen ? 'hidden md:flex' : ''"
     >
       <ChatThreadPane
         :actor="actor"
@@ -204,7 +204,7 @@ const {
         </template>
       </ChatThreadPane>
     </div>
-    <div v-else class="hidden flex-1 items-center justify-center p-6 lg:flex">
+    <div v-else class="hidden flex-1 items-center justify-center p-6 md:flex">
       <UEmpty
         icon="i-lucide-message-square"
         title="Kein Gespräch ausgewählt"

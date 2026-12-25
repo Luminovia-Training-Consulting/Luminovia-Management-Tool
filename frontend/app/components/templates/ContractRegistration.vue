@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
 import { ref, shallowRef, watch, computed, onScopeDispose } from 'vue'
+import { validZone } from '../../../shared/courses/dates'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ContractUpload from '~/components/molecules/ContractUpload.vue'
+import { useDirtyGuard } from '~/composables/useDirtyGuard'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { instant } from '~/lib/agenda-command'
 import {
   assertManager,
   eligibleLecturers,
@@ -19,12 +23,24 @@ import {
 import { downloadContract } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
 import type { CompanyContext } from '~/lib/company-directory'
-const props = defineProps<{ ctx: CompanyContext; records: Contract[]; target?: string }>()
+import { readProfile } from '~/lib/profile'
+import { safeRandomUuid } from '~/lib/random-uuid'
+const props = defineProps<{
+  ctx: CompanyContext
+  records: Contract[]
+  target?: string
+  timeZone?: string
+}>()
 const emit = defineEmits<{ saved: []; close: [] }>()
 const config = useRuntimeConfig().public
 const controller = new AbortController()
-const ctx = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
+const ctx = { ...props.ctx, signal: abortSignalAny([controller.signal, props.ctx.signal]) }
 onScopeDispose(() => controller.abort())
+function fallbackBrowserZone(): string {
+  const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return validZone(resolved) ? resolved : 'UTC'
+}
+const zone = ref(props.timeZone && validZone(props.timeZone) ? props.timeZone : fallbackBrowserZone())
 const people = shallowRef<Lecturer[]>()
 const files = shallowRef<Candidate[]>()
 const lecturerSearch = ref('')
@@ -35,8 +51,32 @@ const error = ref('')
 const retry = ref(0)
 const revision = ref(0)
 const review = ref(false)
+const saved = ref(false)
 const draft = ref<ContractDraft>({ title: '', kind: 'master', parent: '', version: '', start: '', end: '' })
+const snapshot = () => JSON.stringify({ selected: selected.value, draft: draft.value })
+const initialSnapshot = ref(snapshot())
+const isDirty = computed(() => !saved.value && snapshot() !== initialSnapshot.value)
+useDirtyGuard(isDirty)
+let autoFilledTitle = ''
 const keys = new Map<string, string>()
+watch(
+  () => props.timeZone,
+  (next) => {
+    if (next && validZone(next)) zone.value = next
+  },
+)
+if (!(props.timeZone && validZone(props.timeZone))) {
+  void readProfile(ctx.client, ctx.session, ctx.signal)
+    .then((profile) => {
+      if (ctx.signal.aborted) return
+      if (profile.time_zone && validZone(profile.time_zone) && !draft.value.start && !draft.value.end) {
+        zone.value = profile.time_zone
+      }
+    })
+    .catch(() => {
+      // Fall back to device time zone if profile cannot be loaded.
+    })
+}
 const filteredPeople = computed(() => {
   const all = people.value ?? []
   const term = lecturerSearch.value.trim().toLocaleLowerCase('de')
@@ -47,10 +87,13 @@ const filteredPeople = computed(() => {
 })
 const hasInvalidEndDate = computed(() => {
   if (!draft.value.start || !draft.value.end) return false
-  const startMs = Date.parse(draft.value.start)
-  const endMs = Date.parse(draft.value.end)
-  if (!Number.isNaN(startMs) && !Number.isNaN(endMs)) return endMs <= startMs
-  return draft.value.end <= draft.value.start
+  try {
+    const startMs = Date.parse(instant(draft.value.start, zone.value))
+    const endMs = Date.parse(instant(draft.value.end, zone.value))
+    return endMs <= startMs
+  } catch {
+    return draft.value.end <= draft.value.start
+  }
 })
 const parents = computed(() =>
   props.records.filter((row) => row.user_id === selected.value && row.document_version_id),
@@ -79,7 +122,10 @@ watch(
       const list = await eligibleLecturers(ctx)
       if (ctx.signal.aborted) return
       people.value = list
-      if (props.target && list.some((item) => item.id === props.target)) selected.value = props.target
+      if (props.target && list.some((item) => item.id === props.target) && !selected.value) {
+        selected.value = props.target
+        initialSnapshot.value = snapshot()
+      }
     } catch {
       if (!ctx.signal.aborted) failed.value = true
     }
@@ -89,8 +135,10 @@ watch(
 watch(selected, async (user, _, cleanup) => {
   const ctrl = new AbortController()
   cleanup(() => ctrl.abort())
-  const signal = AbortSignal.any([ctrl.signal, ctx.signal])
+  const signal = abortSignalAny([ctrl.signal, ctx.signal])
   draft.value = { title: '', kind: 'master', parent: '', version: '', start: '', end: '' }
+  autoFilledTitle = ''
+  review.value = false
   files.value = undefined
   error.value = ''
   if (!user) return
@@ -104,7 +152,13 @@ watch(selected, async (user, _, cleanup) => {
 function selectFile(version: string | undefined) {
   draft.value.version = version ?? ''
   const file = files.value?.find((item) => item.version_id === version)
-  if (file) draft.value.title = file.file_name.replace(/\.pdf$/i, '').slice(0, 200)
+  if (!file) return
+  const currentTitle = draft.value.title
+  if (!currentTitle.trim() || currentTitle === autoFilledTitle) {
+    const suggested = file.file_name.replace(/\.pdf$/i, '').slice(0, 200)
+    draft.value.title = suggested
+    autoFilledTitle = suggested
+  }
 }
 async function upload(file: File, request: string) {
   if (!selected.value || busy.value) return
@@ -157,11 +211,7 @@ async function save() {
   error.value = ''
   try {
     const input = draft.value
-    const toUtc = (value: string) => {
-      if (!value) return ''
-      const parsed = new Date(value)
-      return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString()
-    }
+    const toUtc = (value: string) => (value ? instant(value, zone.value) : '')
     const payload = registrationPayload(
       selected.value,
       { ...input, start: toUtc(input.start), end: toUtc(input.end) },
@@ -174,19 +224,39 @@ async function save() {
     }
     busy.value = true
     const key = JSON.stringify(payload)
-    const request = keys.get(key) ?? crypto.randomUUID()
+    const request = keys.get(key) ?? safeRandomUuid()
     keys.set(key, request)
     await registerContract(ctx, payload, request)
-    if (!ctx.signal.aborted) emit('saved')
+    if (!ctx.signal.aborted) {
+      saved.value = true
+      emit('saved')
+    }
   } catch (cause) {
-    if (!ctx.signal.aborted)
-      error.value =
-        cause instanceof Error && cause.message === 'dates'
-          ? 'Das Enddatum muss nach dem Beginn liegen.'
-          : 'Registrierung nicht bestätigt. Bitte prüfe die Vertragsdaten.'
+    if (!ctx.signal.aborted) {
+      if (cause instanceof Error && cause.message === 'dates') {
+        error.value = 'Das Enddatum muss nach dem Beginn liegen.'
+      } else if (cause instanceof Error && cause.message === 'invalid_time') {
+        error.value =
+          'Bitte eine eindeutige Uhrzeit prüfen. Zeiten während der Zeitumstellung müssen eindeutig sein.'
+      } else {
+        error.value = 'Registrierung nicht bestätigt. Bitte prüfe die Vertragsdaten.'
+      }
+    }
   } finally {
     busy.value = false
   }
+}
+function close() {
+  if (busy.value) return
+  if (
+    isDirty.value &&
+    typeof window !== 'undefined' &&
+    typeof window.confirm === 'function' &&
+    !window.confirm('Es gibt ungespeicherte Änderungen. Möchten Sie diesen Dialog wirklich schließen?')
+  ) {
+    return
+  }
+  emit('close')
 }
 </script>
 <template>
@@ -251,10 +321,17 @@ async function save() {
         /></label>
         <div class="grid gap-3 md:grid-cols-2">
           <label class="grid gap-1"
-            >Beginn (lokale Zeit)<UInput v-model="draft.start" type="datetime-local" required class="w-full"
+            >Beginn (Ortszeit · {{ zone }})<UInput
+              v-model="draft.start"
+              type="datetime-local"
+              required
+              class="w-full"
           /></label>
           <label class="grid gap-1"
-            >Ende (lokale Zeit, optional)<UInput v-model="draft.end" type="datetime-local" class="w-full"
+            >Ende (Ortszeit · {{ zone }}, optional)<UInput
+              v-model="draft.end"
+              type="datetime-local"
+              class="w-full"
           /></label>
         </div>
         <UAlert
@@ -277,9 +354,7 @@ async function save() {
       <UButton v-if="review" color="neutral" variant="outline" :disabled="busy" @click="review = false"
         >Zurück</UButton
       >
-      <UButton v-else color="neutral" variant="outline" :disabled="busy" @click="emit('close')"
-        >Schließen</UButton
-      >
+      <UButton v-else color="neutral" variant="outline" :disabled="busy" @click="close">Schließen</UButton>
     </div>
   </form>
 </template>

@@ -16,6 +16,7 @@ import {
   shiftIsoDayByMonths,
 } from '~/lib/agenda-ics'
 import { invalidateDomainQueries } from '~/lib/query-client'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 export function useAgendaInteractions(opts: {
   compact: () => boolean
@@ -46,10 +47,12 @@ export function useAgendaInteractions(opts: {
   let actionController: AbortController | undefined
 
   function move(n: number) {
+    const baseDay = opts.activeDay.value || opts.day.value
+    const baseDate = opts.activeDate.value ?? opts.first.value
     opts.navigate(
       opts.monthly.value && n
-        ? shiftIsoDayByMonths(opts.day.value, n)
-        : dayKey(n ? localDay(opts.first.value, 7 * n) : new Date()),
+        ? shiftIsoDayByMonths(baseDay, n)
+        : dayKey(n ? localDay(baseDate, 7 * n) : new Date()),
     )
   }
 
@@ -170,7 +173,7 @@ export function useAgendaInteractions(opts: {
         mode === 'delete'
           ? appointmentOperation(current.user.id, draft, item, true)
           : appointmentOperation(current.user.id, { ...draft, title: `${item.title} (Kopie)`.slice(0, 200) })
-      await saveAppointment(client, current, op, crypto.randomUUID(), controller.signal)
+      await saveAppointment(client, current, op, safeRandomUuid(), controller.signal)
       if (controller.signal.aborted) return
       invalidateDomainQueries('agenda', 'dashboard')
       selected.value = undefined

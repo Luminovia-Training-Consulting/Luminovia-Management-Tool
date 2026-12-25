@@ -48,7 +48,11 @@ export function useFinanceLedger(props: {
   const { session } = usePortalAuth()
   const config = useRuntimeConfig().public
   const controller = new AbortController()
-  onScopeDispose(() => controller.abort())
+  let loadController: AbortController | undefined
+  onScopeDispose(() => {
+    loadController?.abort()
+    controller.abort()
+  })
 
   const busy = ref(false)
   const failure = ref<FinanceError>()
@@ -146,18 +150,29 @@ export function useFinanceLedger(props: {
       ) {
         return
       }
+      if (!linked.value || next[0] !== prev[0] || next[1] !== prev[1] || next[2] !== prev[2]) {
+        panel.value = undefined
+        initial.value = undefined
+      }
       void load()
     },
   )
   function denied() {
     panel.value = undefined
+    initial.value = undefined
     manager.value = false
     failure.value = 'denied'
     rows.value = []
   }
 
   async function load(append = false) {
-    if (busy.value) return
+    if (append && busy.value) return
+    if (!append) {
+      loadController?.abort()
+    }
+    const reqCtrl = new AbortController()
+    loadController = reqCtrl
+    const activeLinked = linked.value
     busy.value = true
     failure.value = undefined
     errorText.value = ''
@@ -167,16 +182,21 @@ export function useFinanceLedger(props: {
       selected.value = []
       more.value = false
       applied.value = search.value.trim()
+      if (!activeLinked) {
+        panel.value = undefined
+        initial.value = undefined
+      }
     }
     try {
       if (!append) {
         const rights = accountingAccessSchema.parse(await props.request('accounting_access'))
+        if (controller.signal.aborted || reqCtrl.signal.aborted) return
         canJournal.value =
           props.scope === 'staff' && (rights.can_manage_customer_invoices || rights.can_export_all_lecturers)
         manager.value = props.scope === 'staff' && rights.can_manage_customer_invoices
         sources.value = ledgerSources(props.scope, rights)
         if (
-          linked.value &&
+          activeLinked &&
           props.scope === 'staff' &&
           rights.can_manage_customer_invoices &&
           sources.value.includes('customer')
@@ -191,28 +211,34 @@ export function useFinanceLedger(props: {
         failure.value = 'denied'
         return
       }
-      if (linked.value) {
+      if (activeLinked) {
         if (!manager.value || current !== 'customer') {
           denied()
           return
         }
         const snapshot = await linkedSettlement(props.request, route.query.customerInvoice)
+        if (controller.signal.aborted || reqCtrl.signal.aborted) return
         initial.value = snapshot.data
         panel.value = snapshot.invoice
         return
       }
       const result = await ledgerPage(props.request, current, applied.value, rows.value.at(-1))
+      if (controller.signal.aborted || reqCtrl.signal.aborted) return
       const known = new Set(rows.value.map((row) => row.id))
       if (result.items.some((item) => known.has(item.id))) throw new Error('duplicate_invoice')
       rows.value = rows.value.concat(result.items)
       more.value = result.has_more
     } catch (error) {
+      if (controller.signal.aborted || reqCtrl.signal.aborted) return
       failure.value = financeError(error)
       rows.value = []
       selected.value = []
       more.value = false
     } finally {
-      busy.value = false
+      if (loadController === reqCtrl) {
+        loadController = undefined
+        busy.value = false
+      }
     }
   }
 

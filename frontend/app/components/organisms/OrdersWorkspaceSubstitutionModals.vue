@@ -33,11 +33,21 @@ const emit = defineEmits<{
   submitProposal: []
 }>()
 
+const acceptRate = computed(() =>
+  props.acceptTarget
+    ? formatSubstitutionAmount(
+        props.acceptTarget.quote.amount,
+        props.acceptTarget.quote.currency,
+        props.acceptTarget.quote.rate_unit,
+      )
+    : null,
+)
 const acceptAmount = computed(() =>
   props.acceptTarget
     ? formatSubstitutionAmount(props.acceptTarget.quote.total_amount, props.acceptTarget.quote.currency, null)
     : null,
 )
+const acceptTermsText = computed(() => props.acceptTarget?.quote.terms?.trim() ?? '')
 </script>
 
 <template>
@@ -54,12 +64,34 @@ const acceptAmount = computed(() =>
         <p v-if="acceptTarget.quote.customer_name" class="text-muted">
           {{ acceptTarget.quote.customer_name }}
         </p>
+        <p v-if="acceptRate" class="text-xs text-muted tabular-nums">Honorarsatz: {{ acceptRate }}</p>
         <p v-if="acceptAmount" class="font-medium tabular-nums">Gesamtbetrag: {{ acceptAmount }}</p>
         <ul v-if="acceptTarget.quote.sessions.length" class="grid gap-1 text-xs text-muted">
           <li v-for="(slot, idx) in acceptTarget.quote.sessions.slice(0, 5)" :key="idx" class="tabular-nums">
             {{ formatSubstitutionTime(acceptTarget.quote.time_zone, slot.starts_at, slot.ends_at) }}
           </li>
+          <li v-if="acceptTarget.quote.sessions.length > 5">
+            +{{ acceptTarget.quote.sessions.length - 5 }} weitere Termine
+          </li>
         </ul>
+        <div class="grid gap-1 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3 text-xs">
+          <p class="font-medium text-default">
+            Konditionen
+            <span v-if="acceptTarget.quote.terms_version" class="text-muted">
+              (Version {{ acceptTarget.quote.terms_version }})
+            </span>
+          </p>
+          <p
+            v-if="acceptTermsText"
+            class="max-h-40 overflow-y-auto whitespace-pre-wrap wrap-anywhere text-muted"
+          >
+            {{ acceptTermsText }}
+          </p>
+          <p v-else class="text-muted">Keine zusätzlichen Konditionen hinterlegt.</p>
+          <p v-if="acceptTarget.quote.requires_contract" class="font-medium text-warning">
+            Für diese Vertretung ist ein Vertrag erforderlich.
+          </p>
+        </div>
         <UCheckbox
           :model-value="acceptTerms"
           :disabled="!!substitutionActingId"

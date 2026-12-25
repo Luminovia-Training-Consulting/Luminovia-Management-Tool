@@ -29,6 +29,7 @@ import { calendarFile } from '../../shared/calendar/ical'
 import { courseRpc } from './course-request'
 import { getDateTimeFormatter } from './format-cache'
 import type { TemplateContext } from './template-library'
+import { safeRandomUuid } from './random-uuid'
 
 export function agendaRange(from: string, through: string, zone: string) {
   const validFrom = z.iso.date().parse(from)
@@ -97,7 +98,7 @@ export function subscriptionKey() {
     token: Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
       b.toString(16).padStart(2, '0'),
     ).join(''),
-    request: crypto.randomUUID(),
+    request: safeRandomUuid(),
   }
 }
 export async function rotateFeed(

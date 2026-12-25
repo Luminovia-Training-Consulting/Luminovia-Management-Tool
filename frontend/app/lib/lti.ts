@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { withReadRetry } from './read-retry'
+import { safeRandomUuid } from './random-uuid'
 
 export type LtiAuthSession = {
   user: { id: string }
@@ -415,7 +416,7 @@ export async function beginLtiLaunch(
   if (!initial.session || !ltiSessionMatches(initial.session, initial.session)) {
     throw new Error('lti_session')
   }
-  const proof = crypto.randomUUID()
+  const proof = safeRandomUuid()
   const { data, error } = await client.functions.invoke<LtiLaunchStart>('learning-lti', {
     body: {
       action: 'prepare',
@@ -428,15 +429,19 @@ export async function beginLtiLaunch(
   if (error || !data || !isHttpsUrl(data.redirect)) throw new Error('lti_unavailable')
   const { data: current } = await client.auth.getSession()
   if (!ltiSessionMatches(initial.session, current.session)) throw new Error('lti_session')
-  sessionStorage.setItem(
-    ltiPendingKey,
-    JSON.stringify({
-      proof,
-      hint: data.login_hint,
-      actor: initial.session.user.id,
-      boundary: ltiSessionBoundary(initial.session.access_token),
-    }),
-  )
+  try {
+    sessionStorage.setItem(
+      ltiPendingKey,
+      JSON.stringify({
+        proof,
+        hint: data.login_hint,
+        actor: initial.session.user.id,
+        boundary: ltiSessionBoundary(initial.session.access_token),
+      }),
+    )
+  } catch {
+    throw new Error('lti_browser')
+  }
   window.location.assign(data.redirect)
 }
 
@@ -502,7 +507,11 @@ export async function completeLtiAuthorize(
     data = response.data
     error = response.error
   } finally {
-    sessionStorage.removeItem(ltiPendingKey)
+    try {
+      sessionStorage.removeItem(ltiPendingKey)
+    } catch {
+      // Storage may be unavailable or restricted in private browsing.
+    }
   }
   if (error || !data || data.state !== fields.state) throw new Error('lti_authorization')
   const { data: current } = await client.auth.getSession()

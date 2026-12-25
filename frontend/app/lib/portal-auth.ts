@@ -10,6 +10,7 @@ import {
 } from './portal-setup'
 import { synchronizePushActor } from '../../shared/settings/push-browser'
 import { clearPortalQueries } from './query-client'
+import { abortSignalTimeout } from './abort-signal'
 
 const unavailable = 'Die Anmeldung ist gerade nicht verfügbar. Bitte versuche es erneut.'
 const transientWarning = 'Die Sitzung wird vorübergehend nicht neu bestätigt. Bitte prüfe deine Verbindung.'
@@ -250,7 +251,7 @@ export function createPortalAuth(
           {
             client,
             session: next,
-            signal: AbortSignal.timeout(15000),
+            signal: abortSignalTimeout(15000),
             roles: [],
             permissions: [],
             zone: 'UTC',
@@ -466,6 +467,8 @@ export function createPortalAuth(
       resetActor = result.data.session.user.id
       await publish(result.data.session)
     } catch {
+      link = { type: 'invalid' }
+      linkType.value = 'invalid'
       error.value = invalidLink
     } finally {
       busy.value = false

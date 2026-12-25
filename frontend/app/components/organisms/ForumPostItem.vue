@@ -17,11 +17,13 @@ const accepted = computed(() => props.context.selected?.accepted_post_id === pro
 const mode = ref<'edit' | 'remove' | 'report' | null>(null)
 const reason = ref('')
 const draftText = ref('')
+let originalDraftText = ''
 const editError = ref('')
 function resetForm() {
   mode.value = null
   reason.value = ''
   draftText.value = ''
+  originalDraftText = ''
   editError.value = ''
 }
 watch(
@@ -37,7 +39,9 @@ watch(
   },
 )
 function edit() {
-  draftText.value = forumToText(props.post.content)
+  const serialized = forumToText(props.post.content)
+  draftText.value = serialized
+  originalDraftText = serialized
   editError.value = ''
   mode.value = 'edit'
 }
@@ -46,7 +50,8 @@ function submit() {
   if (mode.value === 'edit') {
     editError.value = ''
     try {
-      const content = forumMessage(draftText.value)
+      const content =
+        draftText.value === originalDraftText ? props.post.content : forumMessage(draftText.value)
       emit('action', { action: 'edit', id, content })
     } catch {
       editError.value = 'Bitte gültigen Beitragstext eingeben.'
@@ -114,6 +119,7 @@ function submit() {
             }}</UButton
           >
           <UButton
+            type="button"
             color="neutral"
             variant="outline"
             class="rounded-full"

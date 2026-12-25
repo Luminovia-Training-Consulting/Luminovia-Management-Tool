@@ -144,22 +144,18 @@ watch(
     () => allocation.value?.job_id,
     () => selectedJobDetail.value?.id,
     () => selectedJobDetail.value?.time_zone,
+    () => session.value?.user.id,
   ],
   async ([jobId, detailId, detailZone]) => {
     zoneAbort?.abort()
     zoneAbort = undefined
-    if (!jobId) {
-      allocationJobZone.value = ''
-      return
-    }
+    allocationJobZone.value = ''
+    if (!jobId) return
     if (detailId === jobId && detailZone && validZone(detailZone)) {
       allocationJobZone.value = detailZone
       return
     }
-    if (!portal || !session.value) {
-      allocationJobZone.value = ''
-      return
-    }
+    if (!portal || !session.value) return
     const ctrl = new AbortController()
     zoneAbort = ctrl
     try {
@@ -180,7 +176,8 @@ watch(
 
 const activeSickDayZone = computed(() => {
   if (allocationJobZone.value && validZone(allocationJobZone.value)) return allocationJobZone.value
-  const detailZone = selectedJobDetail.value?.time_zone
+  const jobId = allocation.value?.job_id
+  const detailZone = selectedJobDetail.value?.id === jobId ? selectedJobDetail.value?.time_zone : undefined
   if (detailZone && validZone(detailZone)) return detailZone
   return localZone || 'UTC'
 })

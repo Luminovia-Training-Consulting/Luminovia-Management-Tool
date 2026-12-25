@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import PdfPreviewFrame from '~/components/molecules/PdfPreviewFrame.vue'
 import ProfileDocumentsCard from '~/components/organisms/ProfileDocumentsCard.vue'
 import ProfileQualificationsCard from '~/components/organisms/ProfileQualificationsCard.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useProfileEvidence } from '~/composables/useProfileEvidence'
+import { abortSignalAny } from '~/lib/abort-signal'
 import { downloadDocument, readDocument } from '~/lib/document-download'
 import {
   hasProfileDocuments,
@@ -16,6 +18,7 @@ import {
   type Qualification,
 } from '~/lib/profile'
 import { uploadFailure, uploadProfileFile } from '~/lib/profile-upload'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import { scopedRpc } from '~/lib/scoped-rpc'
 
 const props = defineProps<{ roles: string[] }>()
@@ -49,6 +52,7 @@ const deleting = ref('')
 const deleteError = ref('')
 const deleteNotice = ref('')
 const previewOpen = ref(false)
+const previewFile = shallowRef<ProfileFile>()
 const previewTitle = ref('')
 const previewUrl = ref('')
 const previewImage = ref('')
@@ -94,12 +98,13 @@ async function openPreview(file: ProfileFile) {
   const ctrl = new AbortController()
   previewController = ctrl
   revokePreview()
+  previewFile.value = file
   previewTitle.value = file.original_name
   previewError.value = ''
   previewBusy.value = true
   previewOpen.value = true
   try {
-    const signal = controller ? AbortSignal.any([controller.signal, ctrl.signal]) : ctrl.signal
+    const signal = abortSignalAny([controller?.signal, ctrl.signal])
     const bytes = await readDocument({
       client,
       session: session.value,
@@ -112,12 +117,9 @@ async function openPreview(file: ProfileFile) {
     if (ctrl.signal.aborted) return
     if (mime === 'application/pdf') {
       const header = await bytes.slice(0, 5).text()
+      if (ctrl.signal.aborted) return
       if (header !== '%PDF-') {
         previewError.value = 'Die Datei ist keine gültige PDF-Vorschau.'
-        return
-      }
-      if (typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false) {
-        previewError.value = 'Dein Browser unterstützt keine eingebettete PDF-Vorschau.'
         return
       }
       previewUrl.value = URL.createObjectURL(bytes.slice(0, bytes.size, 'application/pdf'))
@@ -140,6 +142,7 @@ function closePreview(open: boolean) {
     previewController?.abort()
     previewController = undefined
     previewBusy.value = false
+    previewFile.value = undefined
     revokePreview()
   }
 }
@@ -166,6 +169,7 @@ async function upload(kind: Kind, file: File, request: string) {
   try {
     await uploadProfileFile(client, session.value, config, kind, file, request, signal)
     if (signal.aborted) return
+    invalidateDomainQueries('files:discovery')
     uploaded.value[kind] = file.name + ' wurde geprüft und hochgeladen.'
     await loadFiles(kind)
     if (!signal.aborted && kind === 'certificate' && proof.topic) await evidence.open(proof.topic)
@@ -205,6 +209,7 @@ async function confirmDeleteFile() {
       { p_id: target.id, p_name: target.original_name, p_delete: true },
     )
     if (signal.aborted) return
+    invalidateDomainQueries('files:discovery')
     pendingDelete.value = undefined
     deleteNotice.value = `„${target.original_name}“ wurde archiviert.`
     await loadFiles(target.kind)
@@ -450,13 +455,14 @@ onScopeDispose(() => {
               class="max-h-[70dvh] max-w-full rounded-md object-contain"
             />
           </div>
-          <!-- Omit sandbox because browsers disable their native PDF viewer inside sandboxed iframes; only verified %PDF- blobs reach this frame. -->
-          <iframe
+          <PdfPreviewFrame
             v-else-if="previewUrl"
             :src="previewUrl"
             :title="previewTitle"
-            referrerpolicy="no-referrer"
-            class="h-[72dvh] w-full rounded-xl border border-hairline bg-default"
+            download-label="PDF herunterladen"
+            fallback-message="Dein Browser unterstützt keine eingebettete PDF-Vorschau. Bitte lade die Datei herunter."
+            height-class="h-[72dvh]"
+            @download="previewFile && download(previewFile)"
           />
         </div>
       </template>

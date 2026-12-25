@@ -96,6 +96,11 @@ const isTeachingRole = computed(() =>
 const emptySelection: ReadonlySet<string> = new Set()
 
 const files = useCourseWorkspaceFiles(() => props.course)
+function onMaterialSaved() {
+  files.onMaterialSaved()
+  // useCourseWorkspaceFiles().loadJobFiles() clears filesNotice synchronously before awaiting.
+  files.filesNotice.value = 'Datei hochgeladen.'
+}
 const jobs = useCourseWorkspaceJobs(
   () => props.course,
   () => props.manageOrders,
@@ -239,7 +244,7 @@ const roomCompanyProp = computed(
               v-if="files.uploadOpen.value && files.fileCtx.value"
               :ctx="files.fileCtx.value"
               :teaching="isTeachingRole"
-              @saved="files.onMaterialSaved"
+              @saved="onMaterialSaved"
             />
           </template>
         </CourseWorkspaceMaterialsFallback>

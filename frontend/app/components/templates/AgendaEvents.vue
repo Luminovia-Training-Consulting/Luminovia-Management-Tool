@@ -8,6 +8,7 @@ import { selectItem } from '~/lib/select-items'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
+import { safeRandomUuid } from '~/lib/random-uuid'
 const AgendaInvites = defineAsyncComponent(() => import('./AgendaInvites.vue'))
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
@@ -215,7 +216,7 @@ async function runBulk(action: Exclude<EventAction, 'save'>) {
     for (const row of targets) {
       if (ctx.signal.aborted) return
       try {
-        await changeEvent({ ...ctx, permissions: permissions.value }, row, action, crypto.randomUUID())
+        await changeEvent({ ...ctx, permissions: permissions.value }, row, action, safeRandomUuid())
         ok++
       } catch {
         failed++
@@ -239,7 +240,7 @@ async function submit() {
       invalid.value = true
       return
     }
-  const request = (pending ??= crypto.randomUUID())
+  const request = (pending ??= safeRandomUuid())
   await save((ctx) =>
     changeEvent({ ...ctx, permissions: permissions.value }, selected.value, action, request, form.value),
   )

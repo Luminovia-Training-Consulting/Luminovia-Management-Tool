@@ -11,7 +11,7 @@ import {
 } from '~/lib/finance-lecturer'
 import { saveLecturerFinance } from '~/lib/finance-lecturer-export'
 import type { FinanceRequest } from '~/lib/finance-routes'
-import { accountingAmount, accountingCents } from '~/lib/finance-ledger-schema'
+import { accountingAmount } from '~/lib/finance-ledger-schema'
 import { reportUntil } from '~/lib/finance-reports'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -28,12 +28,13 @@ function stateBadgeColor(state: 'upcoming' | 'in_progress' | 'completed') {
   return 'neutral'
 }
 function decimalToCents(value: string): bigint {
-  const negative = value.startsWith('-')
-  const unsigned = negative ? value.slice(1) : value
-  const [whole = '0', frac = ''] = unsigned.split('.')
-  const normalized = `${whole}.${frac.padEnd(2, '0').slice(0, 2)}`
-  const cents = accountingCents(normalized)
-  return negative ? -cents : cents
+  const cleaned = value.trim().replace(',', '.')
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(cleaned)
+  if (!match) return 0n
+  const sign = match[1] === '-' ? -1n : 1n
+  const whole = BigInt(match[2]!)
+  const frac = BigInt((match[3] ?? '').padEnd(2, '0').slice(0, 2))
+  return sign * (whole * 100n + frac)
 }
 function formatSignedCents(cents: bigint): string {
   return cents < 0n ? `-${accountingAmount(-cents)}` : accountingAmount(cents)
@@ -46,6 +47,7 @@ const accountItems = computed(() => [
 const selected = ref(''),
   search = ref(''),
   busy = ref(false),
+  loadingMore = ref(false),
   failure = ref<FinanceError>()
 const year = new Date().getFullYear()
 const period = reactive({ from: year + '-01-01', through: year + '-12-31' })
@@ -157,6 +159,7 @@ async function find() {
   const ctrl = new AbortController()
   requestController = ctrl
   busy.value = true
+  loadingMore.value = false
   failure.value = undefined
   selected.value = ''
   accounts.value = []
@@ -171,7 +174,10 @@ async function find() {
   } finally {
     if (requestController === ctrl) {
       requestController = undefined
-      if (!ctrl.signal.aborted) busy.value = false
+      if (!ctrl.signal.aborted) {
+        busy.value = false
+        loadingMore.value = false
+      }
     }
   }
 }
@@ -188,6 +194,7 @@ async function load(command: 'load' | 'more' = 'load') {
   const ctrl = new AbortController()
   requestController = ctrl
   busy.value = true
+  loadingMore.value = command === 'more'
   failure.value = undefined
   if (command === 'load') result.value = undefined
   try {
@@ -205,7 +212,10 @@ async function load(command: 'load' | 'more' = 'load') {
   } finally {
     if (requestController === ctrl) {
       requestController = undefined
-      if (!ctrl.signal.aborted) busy.value = false
+      if (!ctrl.signal.aborted) {
+        busy.value = false
+        loadingMore.value = false
+      }
     }
   }
 }
@@ -291,7 +301,7 @@ onMounted(() => {
       title="Bitte höchstens 731 Kalendertage auswählen."
     />
     <AsyncState
-      v-if="busy || failure"
+      v-if="(busy && !loadingMore) || (failure && !visible)"
       :state="failure ?? 'loading'"
       variant="cards"
       :count="3"
@@ -414,7 +424,21 @@ onMounted(() => {
         state="empty"
         message="Keine Aufträge entsprechen den aktuellen Filtern."
       />
-      <InfiniteSentinel v-if="visible.assignments.next_cursor && !busy" @visible="load('more')" />
+      <div v-if="failure" class="space-y-2">
+        <UAlert
+          color="error"
+          variant="soft"
+          role="alert"
+          title="Weitere Aufträge konnten nicht geladen werden."
+        />
+        <UButton color="neutral" variant="outline" size="sm" class="rounded-full" @click="load('more')">
+          Erneut versuchen
+        </UButton>
+      </div>
+      <p v-else-if="loadingMore" role="status" class="text-sm text-muted">
+        Weitere Aufträge werden geladen …
+      </p>
+      <InfiniteSentinel v-if="visible.assignments.next_cursor && !busy && !failure" @visible="load('more')" />
     </template>
   </section>
 </template>

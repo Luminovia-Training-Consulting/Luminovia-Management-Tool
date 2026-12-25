@@ -5,6 +5,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import { readOwnProfileDetails, saveOwnProfileDetails, type ProfileDetails } from '~/lib/profile'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import { portalCardClass } from '~/lib/tones'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 const props = withDefaults(
   defineProps<{
@@ -70,7 +71,7 @@ function resetDraft() {
 async function load() {
   controller?.abort()
   controller = new AbortController()
-  const signal = AbortSignal.any([controller.signal, props.ctx.signal])
+  const signal = abortSignalAny([controller.signal, props.ctx.signal])
   loading.value = true
   loadFailed.value = false
   clearMessages()
@@ -93,7 +94,7 @@ async function save() {
   if (!details.value || saving.value) return
   controller?.abort()
   controller = new AbortController()
-  const signal = AbortSignal.any([controller.signal, props.ctx.signal])
+  const signal = abortSignalAny([controller.signal, props.ctx.signal])
   saving.value = true
   clearMessages()
   try {

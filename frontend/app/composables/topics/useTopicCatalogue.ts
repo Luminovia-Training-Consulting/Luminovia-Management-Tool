@@ -16,6 +16,7 @@ import {
   topicLabels,
   type TaxonomyTopic,
 } from '~/lib/topics'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 export type TopicHierarchyFilter = 'all' | 'root' | 'child'
 export type TopicUsageFilter = 'all' | 'used' | 'unused'
@@ -326,7 +327,7 @@ export function useTopicCatalogue(props: TopicCatalogueProps) {
     [archived, retry],
     (_, __, cleanup) => {
       const cancel = new AbortController()
-      const ctx = { ...props.ctx, signal: AbortSignal.any([cancel.signal, props.ctx.signal]) }
+      const ctx = { ...props.ctx, signal: abortSignalAny([cancel.signal, props.ctx.signal]) }
       baseComplete.value = false
       baseArchived.value = null
       selectedIds.value = []
@@ -374,7 +375,7 @@ export function useTopicCatalogue(props: TopicCatalogueProps) {
       return
     }
     const cancel = new AbortController()
-    const ctx = { ...props.ctx, signal: AbortSignal.any([cancel.signal, props.ctx.signal]) }
+    const ctx = { ...props.ctx, signal: abortSignalAny([cancel.signal, props.ctx.signal]) }
     const keepStale = items.value.length > 0
     if (keepStale) refreshing.value = true
     else state.value = 'loading'

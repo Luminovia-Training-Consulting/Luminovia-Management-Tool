@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { ScopedRpc } from './scoped-rpc'
+import { safeRandomUuid } from './random-uuid'
 
 const id = z.uuid()
 const instant = z.iso.datetime({ offset: true })
@@ -22,7 +23,7 @@ export async function readMyParticipantInvitations(rpc: ScopedRpc): Promise<Part
 export async function acceptParticipantInvitation(
   rpc: ScopedRpc,
   invitation: Pick<ParticipantInvitation, 'organisation_id' | 'version'>,
-  requestId: string = crypto.randomUUID(),
+  requestId: string = safeRandomUuid(),
 ): Promise<{ status: string; organisation_id: string; version: number }> {
   const raw = await rpc('accept_company_participant_invitation', {
     p_organisation_id: id.parse(invitation.organisation_id),

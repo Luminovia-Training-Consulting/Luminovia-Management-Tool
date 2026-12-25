@@ -34,6 +34,8 @@ const fields = {
       </label>
     </fieldset>
     <UButton type="submit" :disabled="busy">Ort speichern</UButton>
-    <UButton color="neutral" variant="ghost" :disabled="busy" @click="$emit('cancel')">Abbrechen</UButton>
+    <UButton type="button" color="neutral" variant="ghost" :disabled="busy" @click="$emit('cancel')"
+      >Abbrechen</UButton
+    >
   </form>
 </template>

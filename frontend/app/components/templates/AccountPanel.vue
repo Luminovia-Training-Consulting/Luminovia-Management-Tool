@@ -7,6 +7,7 @@ import { portalCardClass } from '~/lib/tones'
 import { useLocale } from '~/composables/useLocale'
 import { hydrateTheme, useThemePreference } from '~/composables/useTheme'
 import {
+  persistUiPreferencePatch,
   readAppearance,
   saveAppearance,
   saveName,
@@ -87,7 +88,7 @@ async function chooseTheme(value: Appearance['theme']) {
   active.value = 'appearance'
   message.value = ''
   try {
-    await saveAppearance(ctx, appearance.value)
+    await persistUiPreferencePatch(ctx, { theme: value })
     if (ctx.signal.aborted) return
     messageTone.value = 'success'
     message.value = 'Farbschema gespeichert.'

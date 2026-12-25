@@ -3,11 +3,12 @@ import { shallowRef } from 'vue'
 import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import { acceptedFiles } from '~/lib/document-upload'
 import type { CourseAttachment } from '~/lib/course-attachment'
+import { safeRandomUuid } from '~/lib/random-uuid'
 defineProps<{ label: string; pdf?: boolean; disabled: boolean }>()
 defineEmits<{ upload: [candidate: CourseAttachment] }>()
 const candidate = shallowRef<CourseAttachment>()
 function choose(file: File) {
-  candidate.value = { file, key: crypto.randomUUID() }
+  candidate.value = { file, key: safeRandomUuid() }
 }
 </script>
 <template>

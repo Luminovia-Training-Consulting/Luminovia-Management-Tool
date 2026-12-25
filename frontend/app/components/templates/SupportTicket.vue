@@ -2,15 +2,18 @@
 import { useRouter, useRuntimeConfig } from '#app'
 import type { DropdownMenuItem } from '#ui/types'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { abortSignalAny, abortSignalTimeout } from '~/lib/abort-signal'
 import { adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { invalidateDomainQueries } from '~/lib/query-client'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import { portalCardClass } from '~/lib/tones'
 import {
   ticket,
   ticketDraft,
+  availableStatusTargets,
   actions,
   categories,
   priorities,
@@ -39,7 +42,7 @@ const router = useRouter()
 const ctrl = new AbortController()
 const getCtx = (): Desk => ({
   ...props.ctx,
-  signal: AbortSignal.any([ctrl.signal, props.ctx.signal]),
+  signal: abortSignalAny([ctrl.signal, props.ctx.signal]),
 })
 const current = shallowRef<SupportTicket>()
 const reviewed = shallowRef<SupportTicket>()
@@ -50,6 +53,7 @@ const loading = ref(false)
 const changed = ref(false)
 const error = ref<'unavailable' | 'denied'>()
 const message = ref('')
+const messageTone = ref<'info' | 'success' | 'warning' | 'error'>('info')
 const file = shallowRef<File>()
 const preview = shallowRef<AttachmentPreview>()
 const previewLoadingId = ref('')
@@ -62,6 +66,24 @@ const keys = new Map<string, string>()
 const stale = computed(
   () => changed.value || (!!reviewed.value && reviewed.value.version !== current.value?.version),
 )
+const hasActiveDraft = computed(() => {
+  if (!action.value || !edit.value) return false
+  if (action.value === 'attach') return Boolean(file.value)
+  if (action.value === 'reply' || action.value === 'internal_note') {
+    return edit.value.body.trim().length > 0
+  }
+  if (action.value === 'status' || action.value === 'reopen' || action.value === 'delete') {
+    return edit.value.reason.trim().length > 0
+  }
+  return true
+})
+
+function isConflictError(cause: unknown): boolean {
+  if (typeof cause !== 'object' || cause === null) return false
+  const code = 'code' in cause ? String(cause.code ?? '') : ''
+  const status = 'status' in cause ? Number(cause.status) : Number.NaN
+  return code === 'PT409' || code === '40001' || status === 409
+}
 
 const availableActions = computed(() => (current.value ? permittedActions(getCtx(), current.value) : []))
 const primaryActions = computed(() => {
@@ -98,6 +120,7 @@ function close() {
   reviewed.value = edit.value = action.value = file.value = undefined
   changed.value = false
   message.value = ''
+  messageTone.value = 'info'
   documentId = undefined
 }
 
@@ -109,10 +132,53 @@ function start(value: Action) {
   edit.value = ticketDraft(current.value)
 }
 
+function rebaseDraft() {
+  if (!current.value || !action.value || !edit.value || busy.value) return
+  const latest = current.value
+  const op = action.value
+  const prev = edit.value
+  if (!permittedActions(getCtx(), latest).includes(op)) {
+    messageTone.value = 'warning'
+    message.value =
+      'Diese Aktion ist auf dem aktuellen Ticketstand nicht mehr verfügbar. Bitte sichere deinen Entwurf vor dem Schließen.'
+    return
+  }
+  const base = ticketDraft(latest)
+  if (op === 'reply' || op === 'internal_note') {
+    edit.value = { ...base, body: prev.body }
+  } else if (op === 'status') {
+    const keepStatus = availableStatusTargets(getCtx(), latest).some((item) => item.status === prev.status)
+    edit.value = {
+      ...base,
+      status: keepStatus ? prev.status : base.status,
+      reason: prev.reason,
+    }
+  } else if (op === 'reopen' || op === 'delete') {
+    edit.value = { ...base, reason: prev.reason }
+  } else if (op === 'assign') {
+    edit.value = { ...base, assignee: prev.assignee }
+  } else if (op === 'priority') {
+    edit.value = { ...base, priority: prev.priority }
+  } else if (op === 'links') {
+    edit.value = {
+      ...base,
+      course_run_id: prev.course_run_id,
+      claim_id: prev.claim_id,
+      organisation_id: prev.organisation_id,
+    }
+  } else if (op === 'attach') {
+    edit.value = { ...base, internal: prev.internal }
+  }
+  reviewed.value = latest
+  changed.value = false
+  messageTone.value = 'info'
+  message.value = `Entwurf auf den aktuellen Stand (Version ${latest.version}) übernommen. Bitte prüfen und erneut senden.`
+}
+
 function select(value: File) {
   file.value = value
   documentId = undefined
-  transferId = crypto.randomUUID()
+  transferId = safeRandomUuid()
 }
 
 async function copyText(kind: 'id' | 'link') {
@@ -196,8 +262,17 @@ async function load(silent = false) {
       return
     }
     if (!silent) {
-      current.value = undefined
-      error.value = adminFailure(cause)
+      const kind = adminFailure(cause)
+      if (kind === 'denied' || !current.value) {
+        current.value = undefined
+        error.value = kind
+      } else if (hasActiveDraft.value) {
+        messageTone.value = 'warning'
+        message.value = 'Aktualisierung fehlgeschlagen. Dein aktiver Entwurf bleibt erhalten.'
+      } else {
+        messageTone.value = 'error'
+        message.value = 'Aktualisierung fehlgeschlagen. Bitte versuche es erneut.'
+      }
     }
   } finally {
     if (silent) polling = false
@@ -231,6 +306,7 @@ async function send() {
   if (!snapshot || !draft || !op || stale.value || busy.value || loading.value) return
   busy.value = true
   message.value = ''
+  messageTone.value = 'info'
   try {
     if (op === 'attach') {
       if (!file.value) return
@@ -256,11 +332,16 @@ async function send() {
       return
     }
     close()
+    messageTone.value = 'success'
     message.value = 'Ticket aktualisiert.'
   } catch (cause) {
     if (ctx.signal.aborted) return
-    changed.value = ['PT409', '40001'].includes((cause as { code?: string })?.code ?? '')
-    message.value = supportFailure(cause)
+    const conflict = isConflictError(cause)
+    changed.value = conflict
+    messageTone.value = conflict ? 'warning' : 'error'
+    message.value = conflict
+      ? 'Das Ticket wurde inzwischen geändert. Du kannst deinen Entwurf auf die neue Version übernehmen.'
+      : supportFailure(cause)
   } finally {
     busy.value = false
   }
@@ -276,6 +357,7 @@ async function openPreview(item: SupportTicket['attachments'][number]) {
   }
   previewLoadingId.value = item.id
   message.value = ''
+  messageTone.value = 'info'
   closePreview()
   try {
     const fresh = await ticket(ctx, props.id)
@@ -293,7 +375,7 @@ async function openPreview(item: SupportTicket['attachments'][number]) {
       cache: 'no-store',
       credentials: 'omit',
       redirect: 'error',
-      signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(60_000)]),
+      signal: abortSignalAny([ctx.signal, abortSignalTimeout(60_000)]),
       headers: {
         Authorization: 'Bearer ' + ctx.session.access_token,
         apikey: config.supabasePublishableKey,
@@ -538,12 +620,42 @@ async function download(item: SupportTicket['attachments'][number]) {
         @cancel="close"
       />
       <UAlert
-        v-if="message"
-        :color="changed ? 'warning' : message === 'Ticket aktualisiert.' ? 'success' : 'error'"
+        v-if="message || (stale && current && action)"
+        :color="stale || changed ? 'warning' : messageTone"
         variant="subtle"
-        :role="changed || message === 'Ticket aktualisiert.' ? 'status' : 'alert'"
-        :title="message"
-      />
+        :role="stale || changed || messageTone === 'success' || messageTone === 'info' ? 'status' : 'alert'"
+        :title="
+          message ||
+          'Das Ticket wurde inzwischen aktualisiert. Du kannst deinen Entwurf auf die neue Version übernehmen.'
+        "
+      >
+        <template v-if="stale && current && action && edit" #actions>
+          <UButton
+            v-if="reviewed && current.version !== reviewed.version"
+            type="button"
+            color="warning"
+            variant="soft"
+            size="xs"
+            class="rounded-full"
+            :disabled="busy || loading"
+            @click="rebaseDraft"
+          >
+            Auf Version {{ current.version }} übernehmen
+          </UButton>
+          <UButton
+            v-else
+            type="button"
+            color="warning"
+            variant="soft"
+            size="xs"
+            class="rounded-full"
+            :disabled="busy || loading"
+            @click="load(false)"
+          >
+            Aktuellen Stand laden
+          </UButton>
+        </template>
+      </UAlert>
     </UCard>
     <SupportTicketHistory
       :messages="current.messages"

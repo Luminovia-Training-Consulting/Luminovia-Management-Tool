@@ -3,6 +3,7 @@ import type { AdminContext } from './admin'
 import { assertCurrent } from './portal-setup'
 import { scopedRpc } from './scoped-rpc'
 import { getNumberFormatter } from './format-cache'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 
 export const GOVERNANCE_TIMEOUT_MS = 20_000
 
@@ -49,10 +50,10 @@ export type PercentValidation =
     }
 
 function withTimeout(ctx: AdminContext, signal?: AbortSignal): AdminContext {
-  const timeout = AbortSignal.timeout(GOVERNANCE_TIMEOUT_MS)
+  const timeout = abortSignalTimeout(GOVERNANCE_TIMEOUT_MS)
   const combined = signal
-    ? AbortSignal.any([ctx.signal, signal, timeout])
-    : AbortSignal.any([ctx.signal, timeout])
+    ? abortSignalAny([ctx.signal, signal, timeout])
+    : abortSignalAny([ctx.signal, timeout])
   return { ...ctx, signal: combined }
 }
 

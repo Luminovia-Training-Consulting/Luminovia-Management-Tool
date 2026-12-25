@@ -8,14 +8,14 @@
   --background: #f8fafd;
   --surface: #ffffff;
   --elevated: #ffffff;
-  --hairline: #dbe1eb;
+  --hairline: #c4cedd;
   --foreground: #14233b;
-  --muted-foreground: #4f5d73;
+  --muted-foreground: #4a5870;
   --primary: #1749b5;
   --primary-foreground: #ffffff;
   --secondary: #ebf1fa;
   --accent: #dfe9ff;
-  --success: #087452;
+  --success: #066647;
   --warning: #855000;
   --warning-foreground: #ffffff;
   --info: #0b6288;
@@ -23,18 +23,18 @@
   --surface-muted: #eef2f7;
   --danger: #a8293c;
   --destructive-foreground: #ffffff;
-  --input: #a9b7cb;
-  --calendar: #177abe;
+  --input: #7988a0;
+  --calendar: #0e5e96;
   --calendar-mint: #08664e;
   --calendar-yellow: #805100;
   --calendar-peach: #9b4519;
   --calendar-lilac: #6643ac;
-  --calendar-pink: #a43c51;
-  --calendar-slate: #5a6c85;
+  --calendar-pink: #9c364b;
+  --calendar-slate: #485972;
   /* Washes keep tinted surfaces readable: light mode needs less pigment. */
-  --hero-wash: 16%;
+  --hero-wash: 14%;
   --tint-wash: 8%;
-  --tint-wash-strong: 16%;
+  --tint-wash-strong: 10%;
   /* Theme-independent brand and navigation rail colours. */
   --brand: #0758ff;
   --brand-deep: #0648d8;
@@ -59,7 +59,7 @@
   --ui-text: var(--foreground);
   --ui-text-toned: var(--foreground);
   --ui-text-muted: var(--muted-foreground);
-  --ui-text-dimmed: color-mix(in oklab, var(--muted-foreground) 85%, var(--surface));
+  --ui-text-dimmed: var(--muted-foreground);
   --ui-text-highlighted: var(--foreground);
   --ui-text-inverted: var(--surface);
   --ui-border: var(--hairline);
@@ -75,7 +75,7 @@
   --surface: #212838;
   --surface-muted: #262e40;
   --elevated: #2c3548;
-  --hairline: #3b465b;
+  --hairline: #495670;
   --foreground: #f1f4fb;
   --muted-foreground: #b6c3d8;
   --primary: #a8c6ff;
@@ -89,17 +89,17 @@
   --info-foreground: #09263a;
   --danger: #ffa5b7;
   --destructive-foreground: #401420;
-  --input: #5a6a85;
+  --input: #70829e;
   --calendar: #70c1ff;
   --calendar-mint: #72eac6;
   --calendar-yellow: #ffd57b;
   --calendar-peach: #ffb985;
   --calendar-lilac: #cfb6ff;
   --calendar-pink: #ffa5b7;
-  --calendar-slate: #a3b2cc;
-  --hero-wash: 24%;
-  --tint-wash: 12%;
-  --tint-wash-strong: 30%;
+  --calendar-slate: #b4c2d8;
+  --hero-wash: 16%;
+  --tint-wash: 10%;
+  --tint-wash-strong: 14%;
   /* Nuxt UI v4 semantic token mapping (dark mode). */
   --ui-primary: var(--primary);
   --ui-secondary: var(--calendar-slate);
@@ -115,7 +115,7 @@
   --ui-text: var(--foreground);
   --ui-text-toned: var(--foreground);
   --ui-text-muted: var(--muted-foreground);
-  --ui-text-dimmed: color-mix(in oklab, var(--muted-foreground) 82%, var(--surface));
+  --ui-text-dimmed: var(--muted-foreground);
   --ui-text-highlighted: var(--foreground);
   --ui-text-inverted: var(--surface);
   --ui-border: var(--hairline);
@@ -227,7 +227,7 @@
   background-color: color-mix(in oklab, var(--tone, var(--primary)) var(--tint-wash-strong), var(--surface));
   background-image: radial-gradient(
     120% 140% at 10% 0%,
-    color-mix(in oklab, var(--tone, var(--primary)) 14%, transparent),
+    color-mix(in oklab, var(--tone, var(--primary)) 8%, transparent),
     transparent 65%
   );
   border-color: color-mix(in oklab, var(--tone, var(--primary)) 46%, var(--hairline));
@@ -410,14 +410,161 @@
       animation-iteration-count: 1 !important;
     }
   }
-  @media print {
-    .portal-shell-chrome,
-    [role='dialog'] {
-      display: none !important;
-    }
-    main {
-      max-width: none;
-      padding: 0;
-    }
+}
+
+@media (pointer: coarse) {
+  button:not([role='checkbox']):not([role='radio']):not([role='switch']):not(.sr-only),
+  a[role='button']:not(.sr-only),
+  summary:not(.sr-only),
+  [role='tab'],
+  [role='menuitem'],
+  [role='option'],
+  nav a,
+  select:not(.sr-only),
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not(
+      [type='file']
+    ):not([type='hidden']):not(.sr-only) {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+  button[role='checkbox'],
+  button[role='radio'] {
+    position: relative;
+    overflow: visible;
+  }
+  button[role='checkbox'] > [data-slot='indicator'] {
+    border-radius: inherit;
+  }
+  button[role='checkbox']::after,
+  button[role='radio']::after {
+    content: '';
+    position: absolute;
+    inset: -0.875rem;
+  }
+  button[role='switch'] {
+    position: relative;
+  }
+  button[role='switch']::after {
+    content: '';
+    position: absolute;
+    inset: -0.75rem -0.25rem;
+  }
+}
+
+@media print {
+  :root,
+  :root.dark,
+  .dark,
+  html,
+  body {
+    color-scheme: light !important;
+    --canvas: #ffffff;
+    --background: #ffffff;
+    --surface: #ffffff;
+    --elevated: #ffffff;
+    --surface-muted: #f3f5f9;
+    --hairline: #c4cedd;
+    --foreground: #14233b;
+    --muted-foreground: #4a5870;
+    --primary: #1749b5;
+    --primary-foreground: #ffffff;
+    --secondary: #ebf1fa;
+    --accent: #dfe9ff;
+    --success: #066647;
+    --warning: #855000;
+    --warning-foreground: #ffffff;
+    --info: #0b6288;
+    --info-foreground: #ffffff;
+    --danger: #a8293c;
+    --destructive-foreground: #ffffff;
+    --input: #7988a0;
+    --calendar: #0e5e96;
+    --calendar-mint: #08664e;
+    --calendar-yellow: #805100;
+    --calendar-peach: #9b4519;
+    --calendar-lilac: #6643ac;
+    --calendar-pink: #9c364b;
+    --calendar-slate: #485972;
+    --hero-wash: 14%;
+    --tint-wash: 8%;
+    --tint-wash-strong: 10%;
+    --ui-primary: var(--primary);
+    --ui-secondary: var(--calendar-slate);
+    --ui-success: var(--success);
+    --ui-info: var(--info);
+    --ui-warning: var(--warning);
+    --ui-error: var(--danger);
+    --ui-bg: var(--surface);
+    --ui-bg-muted: var(--surface-muted);
+    --ui-bg-elevated: var(--elevated);
+    --ui-bg-accented: var(--accent);
+    --ui-bg-inverted: var(--foreground);
+    --ui-text: var(--foreground);
+    --ui-text-toned: var(--foreground);
+    --ui-text-muted: var(--muted-foreground);
+    --ui-text-dimmed: var(--muted-foreground);
+    --ui-text-highlighted: var(--foreground);
+    --ui-text-inverted: var(--surface);
+    --ui-border: var(--hairline);
+    --ui-border-muted: var(--hairline);
+    --ui-border-accented: var(--input);
+    --ui-border-inverted: var(--foreground);
+  }
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: var(--surface) !important;
+    color: var(--foreground) !important;
+  }
+  .min-h-dvh {
+    min-height: 0 !important;
+  }
+  .overflow-x-clip {
+    overflow: visible !important;
+  }
+  .portal-shell-chrome,
+  .portal-bulk-bar,
+  aside#desktop-navigation,
+  nav[aria-label='Schnellnavigation'],
+  nav[aria-label='Quick navigation'],
+  [role='dialog'],
+  [role='alertdialog'],
+  [role='tooltip'],
+  [data-slot='overlay'],
+  [data-reka-popper-content-wrapper],
+  ol[data-slot='viewport'] {
+    display: none !important;
+  }
+  main {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  main .overflow-hidden,
+  main .overflow-auto,
+  main .overflow-x-auto,
+  main .overflow-y-auto,
+  .list-row-virtual {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+  .list-row-virtual {
+    content-visibility: visible !important;
+    contain-intrinsic-size: auto !important;
+    break-inside: avoid;
+  }
+  table {
+    break-inside: auto;
+  }
+  thead {
+    display: table-header-group;
+  }
+  tr {
+    break-inside: avoid;
   }
 }

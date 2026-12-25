@@ -5,6 +5,7 @@ import { sessionRequest, sessionRequestRaw } from './order-request'
 import { downloadCourseResource } from './document-download'
 import { uploadDocument } from './document-upload'
 import { quizSchema } from './course-quiz'
+import { safeRandomUuid } from './random-uuid'
 
 const uuid = z.uuid()
 const audience = z.enum(['staff', 'client', 'participants', 'all'])
@@ -278,7 +279,7 @@ export async function changeClassroom(ctx: WorkspaceContext, room: CourseWorkspa
   } else if (change.kind === 'task') {
     if (!access.manager) throw new Error('denied')
     const id = await action('preparation_create', {
-      ...(room.academy ? { request_id: crypto.randomUUID() } : {}),
+      ...(room.academy ? { request_id: safeRandomUuid() } : {}),
       label: z.string().trim().min(1).max(300).parse(change.label),
       client_visible: change.visible,
     })

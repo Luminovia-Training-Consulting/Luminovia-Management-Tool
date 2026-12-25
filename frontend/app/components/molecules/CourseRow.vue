@@ -142,7 +142,7 @@ function onToggle() {
         :model-value="Boolean(selected)"
         :disabled="busy"
         :aria-label="entry.title + ' auswählen'"
-        class="min-h-11 min-w-11 justify-center rounded-lg bg-default/85 p-1 backdrop-blur-xs lg:min-h-8 lg:min-w-8"
+        class="min-h-11 min-w-11 justify-center rounded-lg bg-default/85 p-1 lg:min-h-8 lg:min-w-8"
         @update:model-value="onToggle"
       />
     </div>
@@ -155,7 +155,7 @@ function onToggle() {
           size="xs"
           square
           icon="i-lucide-ellipsis"
-          class="size-11 min-h-11 justify-center rounded-full bg-default/85 backdrop-blur-xs hover:bg-default lg:size-8 lg:min-h-8"
+          class="size-11 min-h-11 justify-center rounded-full bg-default/85 hover:bg-default lg:size-8 lg:min-h-8"
           :disabled="busy"
           :aria-label="'Aktionen für ' + entry.title"
         />

@@ -5,7 +5,21 @@ import SearchField from '~/components/atoms/SearchField.vue'
 import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
 import { invoiceDate, money, type FinanceMode } from '~/lib/finance'
 import { expenseActions, expenseNames, type Expense, type expenses } from '~/lib/finance-expenses'
-import { accountingAmount, accountingCents } from '~/lib/finance-ledger-schema'
+import { accountingAmount } from '~/lib/finance-ledger-schema'
+
+function parseDecimalToCents(value: string): bigint {
+  const cleaned = value.trim().replace(',', '.')
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(cleaned)
+  if (!match) return 0n
+  const sign = match[1] === '-' ? -1n : 1n
+  const whole = BigInt(match[2]!)
+  const frac = BigInt((match[3] ?? '').padEnd(2, '0').slice(0, 2))
+  return sign * (whole * 100n + frac)
+}
+
+function formatCents(cents: bigint): string {
+  return cents < 0n ? `-${accountingAmount(-cents)}` : accountingAmount(cents)
+}
 
 export type BulkExpenseAction =
   | { action: 'approve'; rows: Expense[]; note: string }
@@ -94,14 +108,14 @@ const selectedCurrencyTotals = computed(() => {
   const byCurrency = new Map<Expense['currency'], { requested: bigint; approved: bigint }>()
   for (const row of selectedRows.value) {
     const entry = byCurrency.get(row.currency) ?? { requested: 0n, approved: 0n }
-    entry.requested += accountingCents(row.requested_amount)
-    if (row.approved_amount) entry.approved += accountingCents(row.approved_amount)
+    entry.requested += parseDecimalToCents(row.requested_amount)
+    if (row.approved_amount) entry.approved += parseDecimalToCents(row.approved_amount)
     byCurrency.set(row.currency, entry)
   }
   return [...byCurrency.entries()].map(([currency, sums]) => ({
     currency,
-    requested: accountingAmount(sums.requested),
-    approved: accountingAmount(sums.approved),
+    requested: formatCents(sums.requested),
+    approved: formatCents(sums.approved),
   }))
 })
 const dialogTargetCount = computed(() =>
@@ -124,7 +138,8 @@ watch(
   () => props.items,
   (next) => {
     const valid = new Set(next.map((row) => row.id))
-    selectedIds.value = selectedIds.value.filter((id) => valid.has(id))
+    const pruned = selectedIds.value.filter((id) => valid.has(id))
+    if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
   },
 )
 watch(selectedRows, (next) => emit('selectionChange', next))

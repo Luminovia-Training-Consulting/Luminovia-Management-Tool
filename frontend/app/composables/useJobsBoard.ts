@@ -7,6 +7,7 @@ import { useSessionRoles } from '~/composables/useSessionRoles'
 import { acceptOffer, claimConsent, claimMessages, inspectOffer, type ClaimCheck } from '~/lib/job-claim'
 import type { SavedJobView } from '~/lib/job-management'
 import { invalidateDomainQueries } from '~/lib/query-client'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import {
   defaultJobFilters,
   discoverJobs,
@@ -204,7 +205,7 @@ export function useJobsBoard() {
     )
       return
     const consent = claimConsent(job, owner.user.id)
-    if (attempt?.consent !== consent) attempt = { key: crypto.randomUUID(), consent }
+    if (attempt?.consent !== consent) attempt = { key: safeRandomUuid(), consent }
     busy.value = true
     try {
       const result = await acceptOffer(

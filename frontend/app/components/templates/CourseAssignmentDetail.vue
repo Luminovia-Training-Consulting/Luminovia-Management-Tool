@@ -19,6 +19,8 @@ import AssignmentLearnerInfo from '~/components/molecules/AssignmentLearnerInfo.
 import AssignmentSubmissionForm from '~/components/molecules/AssignmentSubmissionForm.vue'
 import AssignmentReviewImport from '~/components/organisms/AssignmentReviewImport.vue'
 import AssignmentAttemptList from '~/components/organisms/AssignmentAttemptList.vue'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const props = defineProps<{
   ctx: WorkspaceContext
@@ -78,7 +80,7 @@ const showSubmitForm = computed(
 function scopedContext(signal: AbortSignal): WorkspaceContext {
   return {
     ...props.ctx,
-    signal: AbortSignal.any([props.ctx.signal, signal]),
+    signal: abortSignalAny([props.ctx.signal, signal]),
   }
 }
 
@@ -100,7 +102,7 @@ function selectSubmissionFile(file: File) {
   if (props.busy || props.disabled) return
   emit('error', '')
   emit('notice', '')
-  submission.value = { file, key: crypto.randomUUID() }
+  submission.value = { file, key: safeRandomUuid() }
 }
 
 async function submitAttempt() {

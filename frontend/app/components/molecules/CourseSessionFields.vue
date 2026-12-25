@@ -45,6 +45,7 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
       </UFormField>
       <UButton
         v-if="slots.length > 1"
+        type="button"
         color="neutral"
         variant="ghost"
         size="sm"
@@ -57,6 +58,7 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
     </fieldset>
     <UButton
       v-if="slots.length < 60"
+      type="button"
       color="neutral"
       variant="outline"
       icon="i-lucide-plus"

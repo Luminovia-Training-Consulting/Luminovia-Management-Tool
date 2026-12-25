@@ -4,6 +4,7 @@ import { usePortalAuth } from './usePortalAuth'
 import { usePortalMutation, usePortalQuery } from './usePortalQuery'
 import type { TemplateContext } from '~/lib/template-library'
 import { courseFailure, type CourseFailure } from '~/lib/course-library'
+import { abortSignalAny, abortSignalTimeout } from '~/lib/abort-signal'
 import {
   DEFAULT_QUERY_GC_MS,
   DEFAULT_QUERY_STALE_MS,
@@ -17,6 +18,7 @@ import { withReadRetry } from '~/lib/read-retry'
 
 const COURSE_QUERY_TTL_MS = DEFAULT_QUERY_STALE_MS
 const COURSE_QUERY_GC_MS = Math.max(COURSE_QUERY_TTL_MS + SWR_STALE_WINDOW_MS, DEFAULT_QUERY_GC_MS)
+const COURSE_READ_TIMEOUT_MS = 45_000
 
 export interface CourseQueryOptions {
   cacheKey?: string
@@ -76,7 +78,13 @@ export function useCourseQuery<T>(
       if (!client || !latest || latest.user.id !== userId.value) {
         return Promise.reject(new Error('denied'))
       }
-      return withReadRetry(() => read({ client, session: latest, signal }), { signal })
+      return withReadRetry(
+        () => {
+          const attemptSignal = abortSignalAny([signal, abortSignalTimeout(COURSE_READ_TIMEOUT_MS)])
+          return read({ client, session: latest, signal: attemptSignal })
+        },
+        { signal },
+      )
     },
   })
 

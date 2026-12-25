@@ -2,11 +2,12 @@
 import { shallowRef } from 'vue'
 import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import { acceptedFiles } from '~/lib/profile-upload'
+import { safeRandomUuid } from '~/lib/random-uuid'
 defineProps<{ label: string; busy: boolean; disabled: boolean; error: string; notice: string }>()
 const emit = defineEmits<{ submit: [file: File, request: string]; edit: [] }>()
 const selection = shallowRef<{ file: File; request: string }>()
 function pick(file: File) {
-  selection.value = { file, request: crypto.randomUUID() }
+  selection.value = { file, request: safeRandomUuid() }
   emit('edit')
 }
 </script>

@@ -100,6 +100,27 @@ onBeforeUnmount(() => {
     />
 
     <UAlert
+      v-if="state.loadWarning.value"
+      color="warning"
+      variant="subtle"
+      role="status"
+      :description="state.loadWarning.value"
+    >
+      <template #actions>
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="xs"
+          class="rounded-full"
+          :disabled="state.runtimeSaving.value"
+          @click="state.reload"
+        >
+          Erneut versuchen
+        </UButton>
+      </template>
+    </UAlert>
+
+    <UAlert
       v-if="!state.online.value"
       color="info"
       variant="subtle"
@@ -220,6 +241,50 @@ onBeforeUnmount(() => {
             </UButton>
           </div>
         </div>
+        <UAlert
+          v-if="
+            state.activePackage.value.playback === 'runtime' &&
+            (state.runtimeArchiveError.value ||
+              (state.runtimeError.value && state.runtimeState.value === null))
+          "
+          color="warning"
+          variant="subtle"
+          role="alert"
+          description="Die SCORM-Laufzeitdaten konnten nicht vollständig geladen werden."
+        >
+          <template #actions>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="xs"
+              class="rounded-full"
+              :disabled="state.runtimeSaving.value"
+              @click="state.retryRuntimeArchive"
+            >
+              Lektion erneut laden
+            </UButton>
+          </template>
+        </UAlert>
+        <UAlert
+          v-if="state.activePackage.value.playback === 'runtime' && state.runtimeSaveError.value"
+          color="error"
+          variant="subtle"
+          role="alert"
+          description="Der SCORM-Fortschritt konnte nicht gespeichert werden."
+        >
+          <template #actions>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="xs"
+              class="rounded-full"
+              :disabled="state.runtimeSaving.value"
+              @click="state.retryRuntimeCommit"
+            >
+              Speichern wiederholen
+            </UButton>
+          </template>
+        </UAlert>
         <ScormActiveFrame
           v-if="state.activePackage.value.playback === 'runtime'"
           :key="state.activePackage.value.id"

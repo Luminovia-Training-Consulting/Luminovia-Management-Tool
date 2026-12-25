@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useAcademyAuthority } from '~/composables/useAcademyAuthority'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -60,9 +60,6 @@ watch(
   },
   { immediate: true, flush: 'sync' },
 )
-onMounted(() => {
-  if (directory.value) reload()
-})
 watch([tab, query], () => {
   limit.value = 20
 })

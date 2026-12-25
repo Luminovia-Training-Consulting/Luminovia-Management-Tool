@@ -98,7 +98,7 @@ function change() {
               >Organisation suchen<UInput v-model="org" :maxlength="120" class="w-full" /></label
             ><label class="grid gap-1"
               >Vorlage suchen<UInput v-model="title" :maxlength="120" class="w-full" /></label
-            ><UButton color="neutral" variant="outline" @click="emit('search', org, title)"
+            ><UButton type="button" color="neutral" variant="outline" @click="emit('search', org, title)"
               >Auswahl laden</UButton
             >
           </div>
@@ -194,11 +194,11 @@ function change() {
         <p>Der Kurs bleibt bis zur Veröffentlichung ein Entwurf.</p>
       </template>
       <div class="flex flex-wrap gap-2">
-        <UButton v-if="step" color="neutral" variant="outline" @click="step--">Zurück</UButton>
+        <UButton v-if="step" type="button" color="neutral" variant="outline" @click="step--">Zurück</UButton>
         <UButton type="submit" color="primary" variant="solid" :disabled="!validContent">{{
           step === 2 ? 'Kurs anlegen' : 'Weiter'
         }}</UButton>
-        <UButton color="neutral" variant="ghost" :disabled="saving" @click="emit('save')"
+        <UButton type="button" color="neutral" variant="ghost" :disabled="saving" @click="emit('save')"
           >Entwurf speichern</UButton
         >
       </div>

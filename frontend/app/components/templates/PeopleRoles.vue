@@ -18,6 +18,8 @@ import {
   roleNames,
   type AccountCompany,
 } from '~/lib/people-management'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const props = defineProps<{ ctx: PeopleContext; person?: Person; company?: string; inDialog?: boolean }>()
 const emit = defineEmits<{
@@ -118,7 +120,7 @@ watch(
     if (!needed && !manage) return
     const ctrl = new AbortController()
     cleanup(() => ctrl.abort())
-    const ctx = { ...props.ctx, signal: AbortSignal.any([ctrl.signal, props.ctx.signal]) }
+    const ctx = { ...props.ctx, signal: abortSignalAny([ctrl.signal, props.ctx.signal]) }
     companyFailed.value = false
     companies.value = undefined
     try {
@@ -184,7 +186,7 @@ async function save() {
       if (creating.value) {
         const name = newName.value.trim()
         const operation = 'company:' + name
-        const token = keys.get(operation) ?? crypto.randomUUID()
+        const token = keys.get(operation) ?? safeRandomUuid()
         keys.set(operation, token)
         const id = await provisionCompany(props.ctx, name, token)
         if (props.ctx.signal.aborted) return
@@ -199,7 +201,7 @@ async function save() {
         data.role,
         data.role === 'client' ? data.organisation : '',
       ])
-      const id = keys.get(key) ?? crypto.randomUUID()
+      const id = keys.get(key) ?? safeRandomUuid()
       keys.set(key, id)
       if (mode.value === 'create') {
         const result = await createAccountDirect(props.ctx, { ...data, password: password.value }, id)

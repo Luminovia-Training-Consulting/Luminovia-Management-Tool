@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { CourseWorkspace, WorkspaceContext } from './course-workspace'
 import { courseRpc } from './course-request'
+import { safeRandomUuid } from './random-uuid'
 const source = z.object({
   title: z.string(),
   license: z.enum(['CC0-1.0', 'CC-BY-4.0']),
@@ -37,7 +38,7 @@ export type QuizAction = { kind: 'draw' } | { kind: 'save' | 'submit'; data: Ans
 export function initialDraft(quiz: Quiz): Answers {
   return (
     quiz.draft ?? {
-      request_id: quiz.pool?.request_id ?? crypto.randomUUID(),
+      request_id: quiz.pool?.request_id ?? safeRandomUuid(),
       revision: 0,
       answers: quiz.questions.map(() => null),
     }

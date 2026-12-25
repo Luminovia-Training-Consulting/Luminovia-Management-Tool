@@ -7,6 +7,8 @@ import { documentEndpoint } from './document-download'
 import { uploadDocument } from './document-upload'
 import { prepareAvatar } from '../../shared/branding/avatar-image'
 import { validateAvatar, LEGACY_MAX_AVATAR_SIZE } from '../../shared/branding/canonical-png'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
+import { safeRandomUuid } from './random-uuid'
 export type { ProfileAvatarInput, SetProfileAvatarInput }
 type Config = { supabaseUrl: string; supabasePublishableKey: string }
 const selection = z.object({ version_id: z.uuid(), updated_at: z.iso.datetime({ offset: true }) }).nullable()
@@ -15,7 +17,7 @@ export async function avatarVersion(ctx: RequestContext) {
   return row?.version_id ?? null
 }
 export async function readAvatar(ctx: RequestContext, config: Config, id: string) {
-  const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(15000)])
+  const signal = abortSignalAny([ctx.signal, abortSignalTimeout(15000)])
   await assertCurrent(ctx.client, ctx.session)
   const validId = z.uuid().parse(id)
   const response = await withReadRetry(
@@ -72,7 +74,7 @@ export async function selectAvatar(
       config,
       { scope: 'personal', kind: 'avatar' },
       image,
-      crypto.randomUUID(),
+      safeRandomUuid(),
       ctx.signal,
     )
     version = receipt.current_version_id

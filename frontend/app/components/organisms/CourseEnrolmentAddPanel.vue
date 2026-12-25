@@ -5,6 +5,7 @@ import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import type { EnrolmentCandidate } from '~/lib/course-enrolments'
 import { buildCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const props = defineProps<{
   academy: boolean
@@ -32,7 +33,7 @@ const searched = ref(false)
 
 const inviteEmail = ref('')
 const inviteName = ref('')
-const inviteKey = ref(crypto.randomUUID())
+const inviteKey = ref(safeRandomUuid())
 
 const candidateItems = computed(() =>
   props.candidates.map((candidate) => ({
@@ -72,7 +73,7 @@ function submitInvite() {
   })
   inviteEmail.value = ''
   inviteName.value = ''
-  inviteKey.value = crypto.randomUUID()
+  inviteKey.value = safeRandomUuid()
 }
 </script>
 

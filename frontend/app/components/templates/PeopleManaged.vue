@@ -2,6 +2,7 @@
 import { UCard } from '#components'
 import { computed, onMounted, ref, shallowRef, useId } from 'vue'
 import { z } from 'zod'
+import { useDirtyGuard } from '~/composables/useDirtyGuard'
 import { editProfileAllowed, managedProfile, type Managed } from '~/lib/managed-account'
 import type { Person } from '~/lib/people-directory'
 import type { PeopleContext } from '~/lib/people-details'
@@ -71,6 +72,31 @@ const zoneOptions = computed(() => Array.from(new Set([draft.value?.time_zone ??
 const localeItems = [selectItem('Deutsch', 'de'), selectItem('English', 'en')]
 const zoneItems = computed(() => zoneOptions.value.map((zone) => selectItem(zone, zone)))
 const canSubmit = computed(() => !busy.value && Boolean(draft.value?.display_name.trim()))
+
+function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false
+  return a.every((item, idx) => item === b[idx])
+}
+
+const isDirty = computed(() => {
+  if (busy.value || !original.value || !draft.value) return false
+  if (languageInput.value.trim() || labelInput.value.trim()) return true
+  const base = original.value
+  const current = draft.value
+  return (
+    current.display_name !== base.display_name ||
+    current.locale !== base.locale ||
+    current.time_zone !== base.time_zone ||
+    current.phone !== base.phone ||
+    current.country !== base.country ||
+    current.bio_de !== base.bio_de ||
+    current.bio_en !== base.bio_en ||
+    current.teaching_experience !== base.teaching_experience ||
+    !sameStringArray(current.languages, base.languages) ||
+    !sameStringArray(current.labels, base.labels)
+  )
+})
+useDirtyGuard(isDirty)
 
 function cloneForm(value: FormState): FormState {
   return {

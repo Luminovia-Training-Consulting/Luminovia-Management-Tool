@@ -3,6 +3,7 @@ import { courseRpc } from './course-request'
 import { downloadCsv } from './csv-export'
 import { assertCurrent } from './portal-setup'
 import type { WorkspaceContext } from './course-workspace'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 
 const uuid = z.uuid()
 
@@ -240,7 +241,7 @@ export async function sendAcademyCompanyInvitation(
     cache: 'no-store',
     credentials: 'omit',
     redirect: 'error',
-    signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(30_000)]),
+    signal: abortSignalAny([ctx.signal, abortSignalTimeout(30_000)]),
     headers: {
       Authorization: 'Bearer ' + ctx.session.access_token,
       apikey: ctx.config.supabasePublishableKey,

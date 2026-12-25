@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ChatComposer from '~/components/molecules/ChatComposer.vue'
 import ChatConversationHeader from '~/components/molecules/ChatConversationHeader.vue'
@@ -17,6 +17,8 @@ import {
   type ChatRoom,
 } from '~/lib/chat-history'
 import { canEdit } from '~/lib/chat-management'
+
+const EDIT_WINDOW_MS = 900_000
 
 const props = defineProps<{
   room: ChatRoom
@@ -58,6 +60,34 @@ const pinnedMessages = computed(() => inlineActions?.pinnedMessages.value ?? [])
 const pinnedExpanded = ref(false)
 const viewport = ref<HTMLElement>()
 const dragDepth = ref(0)
+const now = ref(Date.now())
+let editWindowTimer: ReturnType<typeof setInterval> | undefined
+let lastRoomId = props.room.id
+let lastScrolledAnchor: string | undefined
+
+onMounted(() => {
+  editWindowTimer = setInterval(() => {
+    const current = Date.now()
+    const hasCandidate = props.messages.some(
+      (item) =>
+        !item.deleted_at &&
+        item.sender_id === props.actor &&
+        Boolean(item.content_version) &&
+        current - Date.parse(item.created_at) < EDIT_WINDOW_MS + 60_000,
+    )
+    if (hasCandidate || current - now.value >= EDIT_WINDOW_MS) {
+      now.value = current
+    }
+  }, 15_000)
+})
+
+onBeforeUnmount(() => {
+  if (editWindowTimer !== undefined) {
+    clearInterval(editWindowTimer)
+    editWindowTimer = undefined
+  }
+})
+
 const canDropFile = computed(
   () => props.anchor === undefined && !props.attachment && !props.action && !props.loading && !props.failure,
 )
@@ -109,34 +139,55 @@ watch(
 )
 
 // Track oldest/newest message IDs to distinguish prepend, append, anchor jump, and in-place edits/reactions.
-watch([() => props.messages, () => props.anchor], async ([current, anchor], [previous, prevAnchor]) => {
-  const box = viewport.value
-  if (!box || !current.length) return
-  const prevFirstId = previous?.[0]?.id
-  const prevLastId = previous?.at(-1)?.id
-  const currFirstId = current[0]?.id
-  const currLastId = current.at(-1)?.id
-  const isInitial = !previous?.length
-  const isPrepend =
-    !isInitial && prevFirstId !== currFirstId && prevLastId === currLastId && current.length > previous.length
-  const isAppend = !isInitial && prevLastId !== currLastId
-  const anchorChanged = anchor !== undefined && anchor !== prevAnchor
-  const scrollFromBottom = box.scrollHeight - box.scrollTop
-  await nextTick()
-  if (viewport.value !== box) return
-  if (anchor !== undefined && (isInitial || anchorChanged || current.some((item) => item.id === anchor))) {
-    const target = box.querySelector<HTMLElement>('[aria-current="true"]')
-    if (target) {
-      target.scrollIntoView({ block: 'center' })
-      return
+watch(
+  [() => props.messages, () => props.anchor, () => props.room.id],
+  async ([current, anchor, roomId], [previous, prevAnchor]) => {
+    const roomChanged = roomId !== lastRoomId
+    if (roomChanged) {
+      lastRoomId = roomId
+      lastScrolledAnchor = undefined
     }
-  }
-  if (isPrepend) {
-    box.scrollTop = Math.max(0, box.scrollHeight - scrollFromBottom)
-  } else if (isInitial || isAppend) {
-    box.scrollTop = box.scrollHeight
-  }
-})
+    if (anchor === undefined) lastScrolledAnchor = undefined
+    const box = viewport.value
+    if (!box || !current.length) return
+    const prevFirstId = previous?.[0]?.id
+    const prevLastId = previous?.at(-1)?.id
+    const currFirstId = current[0]?.id
+    const currLast = current.at(-1)
+    const currLastId = currLast?.id
+    const isInitial = !previous?.length || roomChanged
+    const isPrepend =
+      !isInitial &&
+      prevFirstId !== currFirstId &&
+      prevLastId === currLastId &&
+      current.length > previous.length
+    const isNewAppend =
+      !isInitial &&
+      currLastId !== undefined &&
+      currLastId !== prevLastId &&
+      !previous.some((item) => item.id === currLastId)
+    const anchorChanged = anchor !== undefined && anchor !== prevAnchor
+    const distanceFromBottom = box.scrollHeight - box.clientHeight - box.scrollTop
+    const isNearBottom = distanceFromBottom <= 120
+    const appendedByMe = isNewAppend && currLast?.sender_id === props.actor
+    const scrollFromBottom = box.scrollHeight - box.scrollTop
+    await nextTick()
+    if (viewport.value !== box) return
+    if (anchor !== undefined && (isInitial || anchorChanged || lastScrolledAnchor !== anchor)) {
+      const target = box.querySelector<HTMLElement>('[aria-current="true"]')
+      if (target) {
+        lastScrolledAnchor = anchor
+        target.scrollIntoView({ block: 'center' })
+        return
+      }
+    }
+    if (isPrepend) {
+      box.scrollTop = Math.max(0, box.scrollHeight - scrollFromBottom)
+    } else if (isInitial || (isNewAppend && (isNearBottom || appendedByMe))) {
+      box.scrollTop = box.scrollHeight
+    }
+  },
+)
 </script>
 
 <template>
@@ -265,7 +316,7 @@ watch([() => props.messages, () => props.anchor], async ([current, anchor], [pre
             :mine="message.sender_id === actor"
             :busy="!!action || loading"
             :anchor="anchor"
-            :editable="canEdit(message, actor)"
+            :editable="canEdit(message, actor, now)"
             :on-save-edit="onSaveEdit"
             @context="$emit('context', $event)"
             @options="$emit('options', $event)"

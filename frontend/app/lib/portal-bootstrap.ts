@@ -1,6 +1,7 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import type { QueryKey } from '@tanstack/vue-query'
 import { z } from 'zod'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 import { dashboardPreferencesSchema } from '../../shared/settings/personal-schema'
 import { fetchCalendarFirstPage } from '~/lib/agenda'
 import { coursePage, courseRequest } from '~/lib/course-library'
@@ -40,8 +41,8 @@ function isUnsupportedBootstrapRpc(error: unknown, status: number | undefined): 
 }
 
 function rpcWithAbort<T>(call: PromiseLike<T>, signal?: AbortSignal): Promise<T> {
-  const timeout = AbortSignal.timeout(15_000)
-  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
+  const timeout = abortSignalTimeout(15_000)
+  const combined = signal ? abortSignalAny([signal, timeout]) : timeout
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(combined.reason ?? new DOMException('Aborted', 'AbortError'))
     if (combined.aborted) {
@@ -187,7 +188,7 @@ export async function prefetchCalendarCourses(
       staleTime: DEFAULT_QUERY_STALE_MS,
       gcTime: DEFAULT_QUERY_GC_MS,
       queryFn: ({ signal }) => {
-        const combined = options?.signal ? AbortSignal.any([signal, options.signal]) : signal
+        const combined = options?.signal ? abortSignalAny([signal, options.signal]) : signal
         return fetchCalendarFirstPage(client, from, to, combined)
       },
     })
@@ -212,7 +213,7 @@ export async function prefetchCourseLibrary(
       staleTime: REFERENCE_QUERY_STALE_MS,
       gcTime: DEFAULT_QUERY_GC_MS,
       queryFn: async ({ signal: querySignal }) => {
-        const combined = signal ? AbortSignal.any([querySignal, signal]) : querySignal
+        const combined = signal ? abortSignalAny([querySignal, signal]) : querySignal
         const raw = await sessionReadRequest(
           client,
           session,

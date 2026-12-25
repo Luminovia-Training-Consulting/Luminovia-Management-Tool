@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import ForumDocument from '~/components/molecules/ForumDocument.vue'
+import { useDirtyGuard } from '~/composables/useDirtyGuard'
 import { acceptedFiles } from '~/lib/document-upload'
 import { forumText, type ForumNode } from '~/lib/forum-document'
 import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
@@ -58,11 +59,34 @@ const contentDirty = ref(false)
 const activeTab = ref<'edit' | 'preview'>('edit')
 const selectedTemplateId = ref('')
 const localError = ref('')
+const initialSnapshot = ref({
+  title: '',
+  locale: 'de' as WikiLocale,
+  categoryId: '',
+  bodyText: '',
+})
 
 const editorTabs = [
   { label: 'Bearbeiten', value: 'edit', icon: 'i-lucide-pencil' },
   { label: 'Vorschau', value: 'preview', icon: 'i-lucide-eye' },
 ]
+
+const activeCategories = computed(() => props.categories.filter((cat) => !cat.archived))
+const currentPageArchivedCategory = computed(() => {
+  if (props.mode !== 'edit' || !props.page) return undefined
+  if (activeCategories.value.some((cat) => cat.id === props.page?.category_id)) return undefined
+  const existing = props.categories.find((cat) => cat.id === props.page?.category_id)
+  const label = existing
+    ? wikiCategoryLabel(existing, props.appLocale)
+    : wikiCategoryLabel(props.page, props.appLocale) || 'Archivierte Kategorie'
+  return { id: props.page.category_id, label: `${label} · Archiv` }
+})
+const selectedCategoryIsArchived = computed(
+  () =>
+    props.mode === 'edit' &&
+    Boolean(categoryId.value) &&
+    !activeCategories.value.some((cat) => cat.id === categoryId.value),
+)
 
 function hydrate() {
   localError.value = ''
@@ -77,17 +101,42 @@ function hydrate() {
   } else {
     title.value = ''
     locale.value = props.appLocale
-    categoryId.value = props.categories[0]?.id ?? ''
+    categoryId.value = activeCategories.value[0]?.id ?? ''
     bodyText.value = ''
-    contentDirty.value = true
+    contentDirty.value = false
+  }
+  initialSnapshot.value = {
+    title: title.value,
+    locale: locale.value,
+    categoryId: categoryId.value,
+    bodyText: bodyText.value,
   }
 }
 
 watch([() => props.mode, () => props.page?.id, () => props.page?.version], hydrate, { immediate: true })
 
-const categoryItems = computed(() =>
-  props.categories.map((cat) => selectItem(wikiCategoryLabel(cat, props.appLocale), cat.id)),
+const isDirty = computed(
+  () =>
+    title.value !== initialSnapshot.value.title ||
+    locale.value !== initialSnapshot.value.locale ||
+    categoryId.value !== initialSnapshot.value.categoryId ||
+    bodyText.value !== initialSnapshot.value.bodyText,
 )
+
+useDirtyGuard(
+  isDirty,
+  'Es gibt ungespeicherte Änderungen an dieser Wikiseite. Möchtest du die Seite wirklich verlassen?',
+)
+
+const categoryItems = computed(() => {
+  const items = activeCategories.value.map((cat) =>
+    selectItem(wikiCategoryLabel(cat, props.appLocale), cat.id),
+  )
+  if (currentPageArchivedCategory.value) {
+    items.unshift(selectItem(currentPageArchivedCategory.value.label, currentPageArchivedCategory.value.id))
+  }
+  return items
+})
 const localeItems = [selectItem('Deutsch (DE)', 'de'), selectItem('English (EN)', 'en')]
 
 const availableTemplateItems = computed(() => {
@@ -116,6 +165,20 @@ function onBodyUpdate(value: string) {
   localError.value = ''
 }
 
+function onCancel() {
+  if (
+    isDirty.value &&
+    typeof window !== 'undefined' &&
+    typeof window.confirm === 'function' &&
+    !window.confirm(
+      'Es gibt ungespeicherte Änderungen an dieser Wikiseite. Möchtest du die Bearbeitung wirklich abbrechen?',
+    )
+  ) {
+    return
+  }
+  emit('cancel')
+}
+
 function submit(targetStatus: WikiStatus) {
   localError.value = ''
   const trimmedTitle = title.value.trim()
@@ -125,6 +188,10 @@ function submit(targetStatus: WikiStatus) {
   }
   if (!categoryId.value) {
     localError.value = 'Bitte wähle eine Kategorie aus.'
+    return
+  }
+  if (!activeCategories.value.some((cat) => cat.id === categoryId.value)) {
+    localError.value = 'Die gewählte Kategorie ist archiviert. Bitte wähle eine aktive Kategorie aus.'
     return
   }
   let content: ForumNode
@@ -176,17 +243,23 @@ function onLocaleChange(value: unknown) {
         <h2 class="font-display text-xl font-semibold">
           {{ mode === 'create' ? 'Neue Wikiseite' : 'Wikiseite bearbeiten' }}
         </h2>
-        <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-x" @click="emit('cancel')">
+        <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-x" @click="onCancel">
           Abbrechen
         </UButton>
       </div>
 
       <UAlert v-if="localError" color="error" variant="subtle" role="alert" :title="localError" />
       <UAlert
-        v-if="!categories.length"
+        v-if="!activeCategories.length"
         color="warning"
         variant="subtle"
         title="Keine aktive Wiki-Kategorie vorhanden. Bitte zuerst eine Kategorie anlegen."
+      />
+      <UAlert
+        v-else-if="selectedCategoryIsArchived"
+        color="warning"
+        variant="subtle"
+        title="Die aktuelle Kategorie dieser Seite ist archiviert. Bitte wähle vor dem Speichern eine aktive Kategorie aus."
       />
 
       <div class="grid gap-4 sm:grid-cols-2">
@@ -245,15 +318,13 @@ function onLocaleChange(value: unknown) {
       </div>
 
       <div class="flex flex-wrap items-center justify-end gap-2 border-t border-hairline/80 pt-3">
-        <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('cancel')">
-          Abbrechen
-        </UButton>
+        <UButton color="neutral" variant="outline" :disabled="busy" @click="onCancel"> Abbrechen </UButton>
         <UButton
           color="neutral"
           variant="soft"
           icon="i-lucide-save"
           :loading="busy"
-          :disabled="busy || !categories.length"
+          :disabled="busy || !activeCategories.length || selectedCategoryIsArchived"
           @click="submit('draft')"
         >
           Als Entwurf speichern
@@ -264,7 +335,7 @@ function onLocaleChange(value: unknown) {
           variant="solid"
           icon="i-lucide-send"
           :loading="busy"
-          :disabled="busy || !categories.length"
+          :disabled="busy || !activeCategories.length || selectedCategoryIsArchived"
           @click="submit('published')"
         >
           Veröffentlichen
@@ -296,7 +367,7 @@ function onLocaleChange(value: unknown) {
             color="primary"
             variant="soft"
             size="xs"
-            :disabled="busy || !categories.length"
+            :disabled="busy || !activeCategories.length || selectedCategoryIsArchived"
             @click="submit('draft')"
           >
             Entwurf anlegen

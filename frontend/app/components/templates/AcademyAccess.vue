@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onUnmounted, ref, shallowRef } from 'vue'
 import { type AdminContext, adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { fromSelectValue, selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { safeRandomUuid } from '~/lib/random-uuid'
 import { portalCardClass } from '~/lib/tones'
 import {
   supportAccess,
@@ -238,7 +239,7 @@ function grant() {
     duration_minutes: Number(duration.value),
   }
   const key = JSON.stringify(fields)
-  if (retry?.key !== key) retry = { key, id: crypto.randomUUID() }
+  if (retry?.key !== key) retry = { key, id: safeRandomUuid() }
   void run({ p_action: 'grant', p_payload: { ...fields, id: retry.id } })
 }
 </script>
@@ -306,6 +307,7 @@ function grant() {
           }}</UButton>
           <UButton
             v-if="review"
+            type="button"
             color="neutral"
             variant="outline"
             class="rounded-full"

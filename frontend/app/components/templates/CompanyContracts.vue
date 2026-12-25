@@ -18,6 +18,8 @@ import { downloadCsv } from '~/lib/csv-export'
 import { downloadContract, saveBlob } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
 import { formatDateDe } from '~/lib/format-cache'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { invalidateDomainQueries } from '~/lib/query-client'
 const props = defineProps<{
   ctx: CompanyContext
   company: ContractCompany
@@ -26,13 +28,13 @@ const props = defineProps<{
 }>()
 const config = useRuntimeConfig().public
 let controller = new AbortController()
-let ctx: CompanyContext = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
+let ctx: CompanyContext = { ...props.ctx, signal: abortSignalAny([controller.signal, props.ctx.signal]) }
 watch(
   () => props.ctx,
   (nextCtx) => {
     controller.abort()
     controller = new AbortController()
-    ctx = { ...nextCtx, signal: AbortSignal.any([controller.signal, nextCtx.signal]) }
+    ctx = { ...nextCtx, signal: abortSignalAny([controller.signal, nextCtx.signal]) }
   },
 )
 onScopeDispose(() => controller.abort())
@@ -177,6 +179,7 @@ function runBulkDecision() {
       }
     }
     selectedIds.value = []
+    if (ok > 0) invalidateDomainQueries('contracts:', 'companies:')
     await load(true)
     if (failedCount) {
       error.value = `${failedCount} Vertrag/Verträge konnten nicht aktualisiert werden.`
@@ -254,6 +257,7 @@ function upload(file: File, request: string) {
       return
     }
     revision.value++
+    invalidateDomainQueries('contracts:', 'companies:')
     await load(true)
     notice.value = 'Vertragsdatei gespeichert.'
   })
@@ -267,6 +271,7 @@ function decide(approved: boolean) {
   if (!item || !review.value) return
   void run(async () => {
     await reviewContract(ctx, props.company, item, approved, expiry.value)
+    invalidateDomainQueries('contracts:', 'companies:')
     await load(true)
     notice.value = approved ? 'Vertrag freigegeben.' : 'Freigabe aufgehoben.'
   })

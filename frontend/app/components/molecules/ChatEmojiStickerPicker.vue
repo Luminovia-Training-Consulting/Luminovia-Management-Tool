@@ -150,6 +150,7 @@ function pickSticker(id: StickerId) {
     :ui="{ content: 'w-[min(20rem,calc(100vw-1.5rem))] space-y-3 p-3' }"
   >
     <UButton
+      type="button"
       color="neutral"
       variant="ghost"
       size="sm"
@@ -188,6 +189,7 @@ function pickSticker(id: StickerId) {
                   <UButton
                     v-for="entry in group.emojis"
                     :key="group.id + entry.char"
+                    type="button"
                     color="neutral"
                     variant="ghost"
                     size="sm"
@@ -208,6 +210,7 @@ function pickSticker(id: StickerId) {
             <UButton
               v-for="item in STICKER_DEFS"
               :key="item.id"
+              type="button"
               color="neutral"
               variant="outline"
               class="h-auto flex-col gap-1.5 rounded-xl border-tone/35 surface-tone p-2.5 text-center hover:border-tone"
@@ -251,6 +254,7 @@ function pickSticker(id: StickerId) {
               <UButton
                 v-for="entry in group.emojis"
                 :key="group.id + entry.char"
+                type="button"
                 color="neutral"
                 variant="ghost"
                 size="sm"

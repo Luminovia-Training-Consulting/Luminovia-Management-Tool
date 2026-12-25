@@ -10,6 +10,8 @@ import {
 } from '~/lib/course-submissions'
 import type { CourseWorkspace, WorkspaceContext } from '~/lib/course-workspace'
 import { learningSubmissionMaxBytes, uploadFailure } from '~/lib/document-upload'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 export interface CourseSubmissionsOptions {
   ctx: ComputedRef<WorkspaceContext>
@@ -50,7 +52,7 @@ export function useCourseSubmissions(opts: CourseSubmissionsOptions) {
   function scopedContext(signal: AbortSignal): WorkspaceContext {
     return {
       ...opts.ctx.value,
-      signal: AbortSignal.any([opts.ctx.value.signal, signal]),
+      signal: abortSignalAny([opts.ctx.value.signal, signal]),
     }
   }
 
@@ -114,7 +116,7 @@ export function useCourseSubmissions(opts: CourseSubmissionsOptions) {
     if (busy.value || opts.disabled.value) return
     actionError.value = ''
     notice.value = ''
-    upload.value = { file, key: crypto.randomUUID() }
+    upload.value = { file, key: safeRandomUuid() }
   }
 
   async function sendUpload() {

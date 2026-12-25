@@ -44,7 +44,9 @@ const {
   modes,
   mode,
   failure,
+  historyFailure,
   overview,
+  todayIso,
   invoices,
   cursor,
   loading,
@@ -85,7 +87,7 @@ const {
 } = useFinanceWorkspace()
 
 const { session } = usePortalAuth()
-const todayIso = new Date().toISOString().slice(0, 10)
+let lastDefaultToday = todayIso.value
 type FinanceTabId = 'overview' | 'expenses' | 'reviews' | 'timesheets' | 'journal'
 const activeTab = ref<FinanceTabId>(reviewRequest.value !== undefined ? 'reviews' : 'overview')
 const canAccessSubModules = computed(() => mode.value === 'staff' || canSubmit.value)
@@ -95,11 +97,16 @@ const canViewSettlementJournal = computed(
     (permissions.value.includes('finance.manage') || permissions.value.includes('finance.gross.read')),
 )
 
-const drilldown = useFinanceDrilldown({ todayIso, mode, invoices, fields, loadHistory })
-const journalSummary = useFinanceJournalAndSummary({ todayIso, mode, permissions, canViewSettlementJournal })
+const drilldown = useFinanceDrilldown({ todayIso: todayIso.value, mode, invoices, fields, loadHistory })
+const journalSummary = useFinanceJournalAndSummary({
+  todayIso: todayIso.value,
+  mode,
+  permissions,
+  canViewSettlementJournal,
+})
 const bulk = useFinanceBulkAndDeletion({ mode, permissions, refresh })
 const agingSummaries = computed(() =>
-  computeOverdueAgingAndDso(drilldown.displayedInvoices.value, todayIso, 90),
+  computeOverdueAgingAndDso(drilldown.displayedInvoices.value, todayIso.value, 90),
 )
 const unbilledBacklog = computed(() => computeUnbilledBacklog(earnings.value))
 const topExportOptions = computed<FinanceExportOption[]>(() =>
@@ -122,6 +129,66 @@ const workspaceTabs = computed<TabsItem[]>(() => {
   if (canViewSettlementJournal.value)
     list.push({ value: 'journal', slot: 'journal', label: 'Abrechnungsjournal' })
   return list
+})
+
+async function onBulkInvoiceReview(
+  targets: Parameters<typeof bulk.handleBulkInvoiceReview>[0],
+  nextStatus: Parameters<typeof bulk.handleBulkInvoiceReview>[1],
+  note: string,
+) {
+  try {
+    await bulk.handleBulkInvoiceReview(targets, nextStatus, note)
+  } catch {
+    if (!bulk.bulkError.value) {
+      bulk.bulkError.value = 'Sammelaktion konnte nicht abgeschlossen werden. Bitte erneut versuchen.'
+    }
+  } finally {
+    // Bulk composable manages busy lifecycle per active AbortController.
+  }
+}
+
+async function onBulkInvoicePay(
+  targets: Parameters<typeof bulk.handleBulkInvoicePay>[0],
+  paidAt: string,
+  reference: string,
+) {
+  try {
+    await bulk.handleBulkInvoicePay(targets, paidAt, reference)
+  } catch {
+    if (!bulk.bulkError.value) {
+      bulk.bulkError.value = 'Sammelzahlung konnte nicht abgeschlossen werden. Bitte erneut versuchen.'
+    }
+  } finally {
+    // Bulk composable manages busy lifecycle per active AbortController.
+  }
+}
+
+async function onBulkInvoiceLabels(
+  targets: Parameters<typeof bulk.handleBulkInvoiceLabels>[0],
+  labelsText: string,
+) {
+  try {
+    await bulk.handleBulkInvoiceLabels(targets, labelsText)
+  } catch {
+    if (!bulk.bulkError.value) {
+      bulk.bulkError.value = 'Schlagwörter konnten nicht aktualisiert werden. Bitte erneut versuchen.'
+    }
+  } finally {
+    // Bulk composable manages busy lifecycle per active AbortController.
+  }
+}
+
+watch(todayIso, (next) => {
+  if (
+    journalSummary.journalTo.value === lastDefaultToday &&
+    journalSummary.journalFrom.value === lastDefaultToday.slice(0, 8) + '01' &&
+    !journalSummary.journalReport.value &&
+    !journalSummary.journalLoading.value
+  ) {
+    journalSummary.journalFrom.value = next.slice(0, 8) + '01'
+    journalSummary.journalTo.value = next
+  }
+  lastDefaultToday = next
 })
 
 function onTopExportSelect(format: FinanceExportOption) {
@@ -305,7 +372,20 @@ watch([mode, () => session.value?.user.id, canViewSettlementJournal], ([nextMode
             Monats- und Offen-Filter gelten für die geladenen Rechnungen. Lade weitere Einträge, um ältere
             Monate einzubeziehen.
           </p>
+          <div v-if="historyFailure" class="space-y-3">
+            <AsyncState :state="historyFailure" @retry="loadHistory()" />
+            <UButton
+              v-if="linked !== undefined"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              @click="switchMode(mode)"
+            >
+              Alle Rechnungen anzeigen
+            </UButton>
+          </div>
           <FinanceInvoiceList
+            v-else
             v-model:search="fields.search"
             v-model:status="fields.status"
             v-model:currency="fields.currency"
@@ -331,9 +411,9 @@ watch([mode, () => session.value?.user.id, canViewSettlementJournal], ([nextMode
             @payments="showPayments($event)"
             @retry-payments="showPayments($event, true)"
             @load-more="loadHistory(true)"
-            @bulk-review="bulk.handleBulkInvoiceReview"
-            @bulk-pay="bulk.handleBulkInvoicePay"
-            @bulk-labels="bulk.handleBulkInvoiceLabels"
+            @bulk-review="onBulkInvoiceReview"
+            @bulk-pay="onBulkInvoicePay"
+            @bulk-labels="onBulkInvoiceLabels"
             @bulk-delete="bulk.startBulkInvoiceDelete"
           />
         </template>

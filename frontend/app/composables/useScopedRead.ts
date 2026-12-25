@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import { usePortalAuth } from './usePortalAuth'
 import { usePortalQuery } from './usePortalQuery'
+import { abortSignalAny, abortSignalTimeout } from '~/lib/abort-signal'
 import {
   DEFAULT_QUERY_GC_MS,
   DEFAULT_QUERY_STALE_MS,
@@ -13,6 +14,8 @@ import {
 } from '~/lib/query-client'
 import { withReadRetry } from '~/lib/read-retry'
 import { accessDenied, type ScopedRpc } from '~/lib/scoped-rpc'
+
+const SCOPED_READ_TIMEOUT_MS = 45_000
 
 export interface ScopedReadOptions {
   cacheKey?: string
@@ -76,7 +79,13 @@ export function useScopedRead<T>(
       if (!rpc || !target) {
         return Promise.reject(new DOMException('Unavailable', 'AbortError'))
       }
-      return withReadRetry(() => read(rpc, target, signal), { signal })
+      return withReadRetry(
+        () => {
+          const attemptSignal = abortSignalAny([signal, abortSignalTimeout(SCOPED_READ_TIMEOUT_MS)])
+          return read(rpc, target, attemptSignal)
+        },
+        { signal },
+      )
     },
   })
 

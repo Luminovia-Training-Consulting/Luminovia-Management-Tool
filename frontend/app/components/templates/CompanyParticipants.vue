@@ -25,6 +25,7 @@ import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CompanyParticipantInviteForm from '~/components/molecules/CompanyParticipantInviteForm.vue'
 import CompanyParticipantRow from '~/components/organisms/CompanyParticipantRow.vue'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 type CourseBucket = {
   items: AssignableCourse[]
@@ -165,7 +166,7 @@ let controller: AbortController | undefined
 function getSignal() {
   controller?.abort()
   controller = new AbortController()
-  return AbortSignal.any([controller.signal, props.ctx.signal])
+  return abortSignalAny([controller.signal, props.ctx.signal])
 }
 function close() {
   controller?.abort()
@@ -285,7 +286,7 @@ async function loadBulkCourses(query = bulkCourseSearch.value, append = false) {
   bulkCoursesLoading.value = true
   actionError.value = ''
   const nextOffset = append ? bulkCoursesOffset.value : 0
-  const signal = AbortSignal.any([controller?.signal ?? new AbortController().signal, props.ctx.signal])
+  const signal = abortSignalAny([controller?.signal ?? new AbortController().signal, props.ctx.signal])
   try {
     const pages = await Promise.all(
       targets.map((person) =>
@@ -400,7 +401,7 @@ async function loadCourses(userId: string, query: string, append: boolean) {
     },
   }
   actionError.value = ''
-  const signal = AbortSignal.any([controller?.signal ?? new AbortController().signal, props.ctx.signal])
+  const signal = abortSignalAny([controller?.signal ?? new AbortController().signal, props.ctx.signal])
   try {
     const page = await readAssignableCourses({ ...props.ctx, signal }, props.company, userId, query, offset)
     if (signal.aborted) return

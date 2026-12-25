@@ -4,6 +4,7 @@ import SearchField from '~/components/atoms/SearchField.vue'
 import { accountLimit, readAccounts, type Person } from '~/lib/people-directory'
 import { assignLecturerTopic, type TaxonomyTopic } from '~/lib/topics'
 import type { AdminContext } from '~/lib/admin'
+import { abortSignalAny } from '~/lib/abort-signal'
 
 const props = defineProps<{
   ctx: AdminContext
@@ -76,7 +77,7 @@ async function fetchBatch(append: boolean) {
   controller?.abort()
   const ctrl = new AbortController()
   controller = ctrl
-  const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
+  const signal = abortSignalAny([props.ctx.signal, ctrl.signal])
   if (append) {
     loadingMore.value = true
   } else {

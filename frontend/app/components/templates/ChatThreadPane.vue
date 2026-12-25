@@ -69,7 +69,7 @@ const {
 
 <template>
   <ChatConversation
-    :class="hiddenOnMobile ? 'hidden lg:flex' : ''"
+    :class="hiddenOnMobile ? 'hidden md:flex' : ''"
     :connected="connected"
     :attachment="attachment"
     :retry-file="retryFile"

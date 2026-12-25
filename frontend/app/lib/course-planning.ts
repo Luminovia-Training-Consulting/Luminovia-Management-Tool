@@ -3,13 +3,16 @@ import {
   courseSeriesResult as resultSchema,
   courseSeriesRequest,
 } from '../../shared/courses/course-series-schema'
+import { addCalendarDays, parseCivilDate, validZone } from '../../shared/courses/instants'
 import { jobEditReceiptSchema, jobEditSnapshotSchema } from '../../shared/jobs/job-edit'
+import { abortSignalAny, abortSignalTimeout } from './abort-signal'
 import type { Selection } from './course-presets'
-import { dayKey, localDay } from './agenda'
+import { dayKey } from './agenda'
 import { instant, localMinute } from './agenda-command'
 import { activeCompanyPage } from './company-directory'
 import { courseDetail, courseRequest, type CourseDetail, type CourseSession } from './course-library'
 import { sessionRequest, sessionRequestRaw } from './order-request'
+import { safeRandomUuid } from './random-uuid'
 import {
   BUSY_RETRY_DELAYS_MS,
   RPC_TIMEOUT_MS,
@@ -60,7 +63,7 @@ async function rpc<K extends PlanningRpcName>(
       .rpc(name, args)
       .setHeader('Authorization', 'Bearer ' + activeSession.access_token)
       .setHeader('X-Luminovia-Editor', 'course-v1')
-      .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)]))
+      .abortSignal(abortSignalAny([signal, abortSignalTimeout(RPC_TIMEOUT_MS)]))
     signal.throwIfAborted()
     if (!error) {
       await resolveCurrentSession(client, activeSession)
@@ -207,10 +210,30 @@ export interface SlotDraft {
   end: string
   original?: CourseSession
 }
-export function localSlot(day: Date): SlotDraft {
-  return { start: dayKey(day) + 'T09:00', end: dayKey(day) + 'T16:00' }
+function deviceZone(): string {
+  const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return validZone(resolved) ? resolved : 'UTC'
 }
-export function runDraft(run?: CourseDetail, template?: CourseTemplate) {
+function resolveDraftZone(run?: Pick<CourseDetail, 'time_zone'>, timeZone?: string): string {
+  const candidate = run?.time_zone || timeZone
+  if (candidate) return validZone(candidate) ? candidate : 'UTC'
+  return deviceZone()
+}
+function resolveMutationZone(run?: Pick<CourseDetail, 'time_zone'>, timeZone?: string): string {
+  const candidate = run?.time_zone || timeZone
+  if (candidate) {
+    if (!validZone(candidate)) throw new Error('invalid_time')
+    return candidate
+  }
+  return deviceZone()
+}
+export function localSlot(day: Date, timeZone?: string): SlotDraft {
+  const key = timeZone !== undefined ? localMinute(day, timeZone).slice(0, 10) : dayKey(day)
+  return { start: key + 'T09:00', end: key + 'T16:00' }
+}
+export function runDraft(run?: CourseDetail, template?: CourseTemplate, timeZone?: string) {
+  const zone = resolveDraftZone(run, timeZone)
+  const defaultDay = addCalendarDays(localMinute(new Date(), zone).slice(0, 10), 1)
   return {
     template: run?.template_id ?? template?.id ?? '',
     company: run?.organisation_id ?? template?.owner_organisation_id ?? '',
@@ -220,30 +243,32 @@ export function runDraft(run?: CourseDetail, template?: CourseTemplate) {
     archived: !!run?.archived_at,
     slots: run?.course_sessions.length
       ? run.course_sessions.map((s): SlotDraft => ({
-          start: localMinute(new Date(s.starts_at)),
-          end: localMinute(new Date(s.ends_at)),
+          start: localMinute(new Date(s.starts_at), zone),
+          end: localMinute(new Date(s.ends_at), zone),
           original: s,
         }))
-      : [localSlot(localDay(new Date(), 1))],
+      : [{ start: `${defaultDay}T09:00`, end: `${defaultDay}T16:00` }],
   }
 }
 export type RunDraft = ReturnType<typeof runDraft>
-function stamp(value: string, original?: string) {
-  return original && localMinute(new Date(original)) === value ? original : instant(value)
+function stamp(value: string, original?: string, timeZone?: string) {
+  return original && localMinute(new Date(original), timeZone) === value ? original : instant(value, timeZone)
 }
-function sessions(slots: SlotDraft[]) {
+function sessions(slots: SlotDraft[], timeZone: string) {
   if (!slots.length || slots.length > 60) throw new Error('invalid_time')
   const rows = slots
     .map(({ start, end, original }) => ({
-      starts_at: stamp(start, original?.starts_at),
-      ends_at: stamp(end, original?.ends_at),
+      starts_at: stamp(start, original?.starts_at, timeZone),
+      ends_at: stamp(end, original?.ends_at, timeZone),
     }))
     .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
   let end = -Infinity
   for (const row of rows) {
     const start = Date.parse(row.starts_at)
-    if (start < end || start >= Date.parse(row.ends_at)) throw new Error('invalid_time')
-    end = Date.parse(row.ends_at)
+    const rowEnd = Date.parse(row.ends_at)
+    if (!Number.isFinite(start) || !Number.isFinite(rowEnd) || start < end || start >= rowEnd)
+      throw new Error('invalid_time')
+    end = rowEnd
   }
   return rows
 }
@@ -253,28 +278,29 @@ function delivery(values: RunDraft) {
     venue: z.string().max(500).parse(values.venue),
   }
 }
-export function runPayload(values: RunDraft, run?: CourseDetail) {
+export function runPayload(values: RunDraft, run?: CourseDetail, timeZone?: string) {
   const organisation_id = values.company ? uuid.parse(values.company) : null
   const template_id = uuid.parse(values.template)
   if (run && (run.jobs.length || organisation_id !== run.organisation_id || template_id !== run.template_id))
     throw new Error('locked')
   const language = z.enum(['de', 'en', '']).parse(values.language)
+  const zone = resolveMutationZone(run, timeZone)
   return {
     p_id: run ? uuid.parse(run.id) : null,
     p_payload: {
       template_id,
       organisation_id,
       ...delivery(values),
-      time_zone: run?.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+      time_zone: zone,
       ...((run?.teaching_language ?? '') !== language && { teaching_language: language }),
       published: run?.published ?? false,
       archived: values.archived,
-      sessions: sessions(values.slots),
+      sessions: sessions(values.slots, zone),
     },
   }
 }
-export async function saveRun(ctx: PlannerContext, values: RunDraft, run?: CourseDetail) {
-  const payload = runPayload(values, run)
+export async function saveRun(ctx: PlannerContext, values: RunDraft, run?: CourseDetail, timeZone?: string) {
+  const payload = runPayload(values, run, timeZone)
   const id = uuid.safeParse(await rpc(ctx, 'save_course_run', payload)).data
   if (!id || (payload.p_id && payload.p_id !== id)) throw new Error('unconfirmed')
   return id
@@ -395,7 +421,8 @@ export async function inspectLinkedSchedule(ctx: PlannerContext, run: CourseDeta
   }
 }
 export function scheduleChange(scope: LinkedSchedule, slots: SlotDraft[], reason = '') {
-  const selected = sessions(slots)
+  const zone = resolveMutationZone(scope.run)
+  const selected = sessions(slots, zone)
   const original = scope.run.course_sessions
   if (
     original.length === selected.length &&
@@ -422,7 +449,7 @@ export function scheduleChange(scope: LinkedSchedule, slots: SlotDraft[], reason
     p_job_id: scope.job,
     p_expected_version: scope.version,
     p_action: 'edit' as const,
-    p_request_id: crypto.randomUUID(),
+    p_request_id: safeRandomUuid(),
     p_payload: { sessions: selected },
     ...(scope.reasonRequired ? { p_reason: trimmedReason } : {}),
   }
@@ -491,10 +518,14 @@ export async function saveLinkedSchedule(ctx: PlannerContext, scope: LinkedSched
   if (result !== job.id) throw new Error('unconfirmed')
 }
 
-function shift(input: string, days: number) {
-  const date = new Date(input)
-  if (!Number.isFinite(date.getTime()) || localMinute(date) !== input) throw new Error('invalid_time')
-  return dayKey(localDay(date, days)) + input.slice(10)
+function shift(input: string, days: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(input)
+  if (!match) throw new Error('invalid_time')
+  const datePart = `${match[1]}-${match[2]}-${match[3]}`
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  if (!parseCivilDate(datePart) || hour > 23 || minute > 59) throw new Error('invalid_time')
+  return `${addCalendarDays(datePart, days)}T${match[4]}:${match[5]}`
 }
 export function seriesPayload(
   values: RunDraft,
@@ -502,11 +533,13 @@ export function seriesPayload(
   weeks: number,
   classes: string[] = [],
   preset?: Selection,
+  timeZone?: string,
 ) {
   if (preset && preset.organisation_id !== values.company) throw new Error('company')
   z.int().min(2).max(12).parse(count)
   z.int().min(1).max(52).parse(weeks)
-  const first = sessions(values.slots)
+  const zone = resolveMutationZone(undefined, timeZone)
+  const first = sessions(values.slots, zone)
   if (first.some((row) => Date.parse(row.starts_at) <= Date.now())) throw new Error('past_series')
   const p_runs = Array.from({ length: count }, (_, index) => {
     const offset = index * weeks * 7
@@ -528,13 +561,14 @@ export function seriesPayload(
                 start: shift(start, offset),
                 end: shift(end, offset),
               })),
+              zone,
             ),
     }
   })
   return {
     p_template_id: uuid.parse(values.template),
     p_organisation_id: uuid.parse(values.company),
-    p_time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    p_time_zone: zone,
     p_runs,
   }
 }

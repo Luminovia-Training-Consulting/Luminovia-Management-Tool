@@ -152,7 +152,9 @@ async function saveCategory() {
       variant="cards"
     />
     <AsyncState
-      v-else-if="wiki.state.value === 'denied' || wiki.state.value === 'unavailable'"
+      v-else-if="
+        wiki.state.value === 'denied' || (wiki.state.value === 'unavailable' && !wiki.pages.value.length)
+      "
       :state="wiki.state.value"
       @retry="wiki.retry"
     />
@@ -166,12 +168,27 @@ async function saveCategory() {
         :title="wiki.actionSuccess.value"
       />
       <UAlert
-        v-if="wiki.actionError.value"
+        v-if="wiki.actionError.value || wiki.state.value === 'unavailable'"
         color="error"
         variant="subtle"
         role="alert"
-        :title="wiki.actionError.value"
-      />
+        :title="
+          wiki.actionError.value || 'Aktualisierung fehlgeschlagen. Angezeigter Stand kann veraltet sein.'
+        "
+      >
+        <template v-if="wiki.state.value === 'unavailable'" #actions>
+          <UButton
+            type="button"
+            color="error"
+            variant="soft"
+            size="xs"
+            class="rounded-full"
+            @click="wiki.retry"
+          >
+            Erneut versuchen
+          </UButton>
+        </template>
+      </UAlert>
 
       <div class="grid items-start gap-4 lg:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)]">
         <WikiPageList

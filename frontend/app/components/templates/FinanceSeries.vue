@@ -18,6 +18,7 @@ import {
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceSeriesForm from '~/components/molecules/FinanceSeriesForm.vue'
 import FinanceSeriesEntries from '~/components/organisms/FinanceSeriesEntries.vue'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const props = defineProps<{ mode: FinanceMode; claim?: string; canSubmit: boolean }>()
 const emit = defineEmits<{ close: []; saved: [message: string] }>()
@@ -122,7 +123,7 @@ function pick(pdf: File) {
   if (!form.value || busy.value) return
   form.value.document = ''
   file.value = pdf
-  uploadId = crypto.randomUUID()
+  uploadId = safeRandomUuid()
 }
 async function upload() {
   if (!form.value || busy.value || !file.value || !props.canSubmit || !isDocument.value) return

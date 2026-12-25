@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import ProfileTopicPicker from '~/components/molecules/ProfileTopicPicker.vue'
+import { useDirtyGuard } from '~/composables/useDirtyGuard'
 import { readTopics, type ProfileTopic } from '~/lib/profile'
 import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import { membershipCompanies, type ContractCompany } from '~/lib/company-contracts'
@@ -31,6 +32,33 @@ const initial = session.value
 const controller = new AbortController()
 onScopeDispose(() => controller.abort())
 const draft = ref(templateDraft(props.item))
+type DraftBaseline = ReturnType<typeof templateDraft>
+function cloneBaseline(source: DraftBaseline): DraftBaseline {
+  return { ...source, topic_ids: [...source.topic_ids] }
+}
+const baseline = shallowRef<DraftBaseline>(cloneBaseline(draft.value))
+const isDirty = computed(() => {
+  const cur = draft.value
+  const base = baseline.value
+  if (
+    cur.title !== base.title ||
+    cur.description !== base.description ||
+    cur.syllabus !== base.syllabus ||
+    cur.prerequisites !== base.prerequisites ||
+    cur.exam_required !== base.exam_required ||
+    cur.archived !== base.archived ||
+    cur.owner !== base.owner ||
+    cur.budget_amount !== base.budget_amount ||
+    cur.budget_currency !== base.budget_currency ||
+    cur.budget_unit !== base.budget_unit ||
+    cur.topic_ids.length !== base.topic_ids.length
+  ) {
+    return true
+  }
+  return cur.topic_ids.some((id, idx) => id !== base.topic_ids[idx])
+})
+useDirtyGuard(isDirty)
+
 const budgetEdited = ref(false)
 const hadBudget = ref(false)
 const failure = ref('')
@@ -75,6 +103,7 @@ async function loadCompanies() {
     companies.value = rows
     if (!isStaff.value && !draft.value.owner && rows.length === 1 && rows[0]) {
       draft.value.owner = rows[0].id
+      baseline.value = { ...baseline.value, owner: rows[0].id }
     }
   } catch {
     if (!controller.signal.aborted) companiesFailed.value = true
@@ -96,9 +125,18 @@ async function loadPlanningBudget() {
     )
     if (controller.signal.aborted || !parsed || budgetEdited.value) return
     hadBudget.value = true
-    draft.value.budget_amount = String(parsed.amount)
-    draft.value.budget_currency = parsed.currency
-    draft.value.budget_unit = parsed.rate_unit ?? 'fixed_total'
+    const amount = String(parsed.amount)
+    const currency = parsed.currency
+    const unit = parsed.rate_unit ?? 'fixed_total'
+    draft.value.budget_amount = amount
+    draft.value.budget_currency = currency
+    draft.value.budget_unit = unit
+    baseline.value = {
+      ...baseline.value,
+      budget_amount: amount,
+      budget_currency: currency,
+      budget_unit: unit,
+    }
   } catch {
     // Planning budget pre-fill is best-effort and must not block template editing.
   }
@@ -151,7 +189,9 @@ function unlockForRetry() {
 }
 function resetAndReload() {
   failure.value = ''
-  draft.value = templateDraft(props.item)
+  const next = templateDraft(props.item)
+  draft.value = next
+  baseline.value = cloneBaseline(next)
   budgetEdited.value = false
   hadBudget.value = false
   void loadCompanies()
@@ -160,17 +200,44 @@ function resetAndReload() {
     void loadTopics()
   }
 }
+function requestClose() {
+  if (busy.value) return
+  if (
+    isDirty.value &&
+    typeof window !== 'undefined' &&
+    typeof window.confirm === 'function' &&
+    !window.confirm('Es gibt ungespeicherte Änderungen. Möchten Sie das Fenster wirklich schließen?')
+  ) {
+    return
+  }
+  emit('close')
+}
 watch(
   () => props.item?.id,
   () => {
     failure.value = ''
-    draft.value = templateDraft(props.item)
+    const next = templateDraft(props.item)
+    draft.value = next
+    baseline.value = cloneBaseline(next)
     budgetEdited.value = false
     hadBudget.value = false
   },
 )
 async function submit() {
   if (!initial || !client || busy.value || failure.value === unconfirmed) return
+  // Custom USelect triggers ignore native :required validation on submit.
+  if (canPickOwner.value && !isStaff.value && !draft.value.owner.trim()) {
+    failure.value = 'Bitte ein Unternehmen als Eigentümer auswählen.'
+    return
+  }
+  if (
+    draft.value.budget_amount.trim() &&
+    (!budgetCurrencies.includes(draft.value.budget_currency as (typeof budgetCurrencies)[number]) ||
+      !budgetUnits.some((unit) => unit.value === draft.value.budget_unit))
+  ) {
+    failure.value = 'Bitte Währung und Abrechnungsart für das Planungsbudget auswählen.'
+    return
+  }
   busy.value = true
   failure.value = ''
   try {
@@ -190,7 +257,10 @@ async function submit() {
       },
       props.item,
     )
-    if (!controller.signal.aborted) emit('saved', id)
+    if (!controller.signal.aborted) {
+      baseline.value = cloneBaseline(draft.value)
+      emit('saved', id)
+    }
   } catch (error) {
     failure.value = planningFailure(error)
   } finally {
@@ -206,7 +276,7 @@ async function submit() {
     :title="item ? 'Vorlage bearbeiten' : 'Vorlage anlegen'"
     description="Die Vorlage enthält die Inhalte für künftige Durchführungen."
     :ui="{ content: 'w-[min(56rem,calc(100%-2rem))] max-w-none max-h-[min(92dvh,56rem)]' }"
-    @update:open="!$event && !busy && emit('close')"
+    @update:open="!$event && requestClose()"
   >
     <template #body>
       <form class="grid gap-4 text-sm" @submit.prevent="submit">
@@ -296,6 +366,7 @@ async function submit() {
               value-key="value"
               label-key="label"
               :required="!isStaff"
+              :aria-invalid="canPickOwner && !isStaff && !draft.owner.trim() && Boolean(failure)"
               class="w-full"
               @update:model-value="draft.owner = fromSelectValue($event)"
             />
@@ -380,7 +451,7 @@ async function submit() {
               Zurücksetzen &amp; neu laden
             </UButton>
           </template>
-          <UButton type="button" color="neutral" variant="ghost" :disabled="busy" @click="emit('close')"
+          <UButton type="button" color="neutral" variant="ghost" :disabled="busy" @click="requestClose"
             >Abbrechen</UButton
           >
         </div>

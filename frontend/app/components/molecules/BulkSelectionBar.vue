@@ -65,6 +65,7 @@ const dropdownItems = computed<DropdownMenuItem[][]>(() => {
   if (current.length) groups.push(current)
   return groups
 })
+const compactIdle = computed(() => props.count === 0 && !props.items.length)
 </script>
 
 <template>
@@ -72,22 +73,46 @@ const dropdownItems = computed<DropdownMenuItem[][]>(() => {
     v-if="visible"
     role="region"
     :aria-label="summaryLabel"
-    class="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-40 rounded-2xl border border-hairline bg-elevated/95 p-3 shadow-lg ring-1 ring-hairline/60 backdrop-blur-md lg:bottom-4"
+    class="portal-bulk-bar fixed inset-x-2 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 rounded-2xl border border-hairline bg-elevated/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-lg ring-1 ring-hairline/60 backdrop-blur-md print:hidden sm:inset-x-4 lg:inset-x-auto lg:end-6 lg:bottom-4 lg:max-w-[min(78rem,calc(100vw-19.5rem))] lg:p-3"
   >
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex min-w-0 flex-wrap items-center gap-2">
-        <UBadge color="primary" variant="subtle" class="tabular-nums">{{ props.count }}</UBadge>
-        <span class="text-sm font-medium text-foreground tabular-nums">{{ summaryLabel }}</span>
-        <slot />
+    <div
+      :class="
+        compactIdle
+          ? 'flex items-center justify-between gap-2 lg:gap-3'
+          : 'flex flex-col gap-1.5 lg:flex-row lg:items-center lg:justify-between lg:gap-3'
+      "
+    >
+      <div class="flex min-w-0 items-center gap-2 lg:flex-wrap">
+        <UBadge color="primary" variant="subtle" class="shrink-0 tabular-nums">{{ props.count }}</UBadge>
+        <span
+          :class="[
+            'truncate text-xs font-medium text-foreground tabular-nums sm:text-sm',
+            $slots.default ? 'max-w-[55%] shrink-0 lg:max-w-none' : 'min-w-0',
+          ]"
+        >
+          {{ summaryLabel }}
+        </span>
+        <div
+          v-if="$slots.default"
+          class="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none] *:shrink-0 *:whitespace-nowrap lg:flex-initial lg:flex-wrap lg:overflow-visible [&::-webkit-scrollbar]:hidden"
+        >
+          <slot />
+        </div>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
+      <div
+        :class="
+          compactIdle
+            ? 'flex shrink-0 items-center gap-1.5'
+            : '-mx-1 -my-1 flex min-w-0 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1 [scrollbar-width:none] *:shrink-0 [&_button]:whitespace-nowrap lg:m-0 lg:flex-wrap lg:justify-end lg:overflow-visible lg:p-0 [&::-webkit-scrollbar]:hidden'
+        "
+      >
         <UButton
           v-if="showSelectAll"
           type="button"
           color="neutral"
           variant="outline"
           size="sm"
-          class="rounded-full"
+          class="shrink-0 rounded-full whitespace-nowrap"
           :disabled="props.busy || props.total === 0"
           @click="emit('selectAll')"
         >
@@ -99,7 +124,7 @@ const dropdownItems = computed<DropdownMenuItem[][]>(() => {
           color="neutral"
           variant="ghost"
           size="sm"
-          class="rounded-full"
+          class="shrink-0 rounded-full whitespace-nowrap"
           :disabled="props.busy"
           @click="emit('clear')"
         >
@@ -116,7 +141,7 @@ const dropdownItems = computed<DropdownMenuItem[][]>(() => {
             color="primary"
             variant="solid"
             size="sm"
-            class="rounded-full"
+            class="shrink-0 rounded-full whitespace-nowrap"
             trailing-icon="i-lucide-chevron-down"
             :disabled="props.busy || props.count === 0"
             :aria-busy="props.busy || undefined"

@@ -22,6 +22,8 @@ import { sessionRequest } from '~/lib/order-request'
 import { invalidateDomainQueries } from '~/lib/query-client'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import { selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { abortSignalAny } from '~/lib/abort-signal'
+import { safeRandomUuid } from '~/lib/random-uuid'
 
 const uploadScopeItems: PortalSelectItem[] = [
   selectItem(scopes.job_before, 'job_before'),
@@ -212,7 +214,7 @@ watch(
     if (!hasDetail || !canManage || !isInternal || !deletionCtx.value) return
     const controller = new AbortController()
     accessAbort = controller
-    const signal = AbortSignal.any([deletionAbort.signal, controller.signal])
+    const signal = abortSignalAny([deletionAbort.signal, controller.signal])
     try {
       const access = await deletionAccess({ ...deletionCtx.value, signal })
       if (!signal.aborted) canDeleteJob.value = access.kinds.includes('job')
@@ -315,7 +317,7 @@ async function downloadJobFile(item: LibraryFile) {
   }
 }
 function selectUploadFile(file: File) {
-  uploadKey = crypto.randomUUID()
+  uploadKey = safeRandomUuid()
   uploadFile.value = file
   filesError.value = ''
   filesNotice.value = ''
@@ -336,7 +338,7 @@ async function submitJobFile(jobKey: string) {
       config,
       { scope: uploadScope.value, kind: 'material', jobId: jobKey },
       file,
-      uploadKey || crypto.randomUUID(),
+      uploadKey || safeRandomUuid(),
       controller.signal,
     )
     if (controller.signal.aborted) return
@@ -404,7 +406,7 @@ async function duplicateCurrentJob() {
         p_expected_version: lifecycle.version,
         p_action: 'duplicate',
         p_payload: {},
-        p_request_id: crypto.randomUUID(),
+        p_request_id: safeRandomUuid(),
       },
       controller.signal,
     )
@@ -448,7 +450,7 @@ async function confirmArchive() {
         p_expected_version: lifecycle.version,
         p_action: 'archived',
         p_payload: {},
-        p_request_id: crypto.randomUUID(),
+        p_request_id: safeRandomUuid(),
       },
       controller.signal,
     )

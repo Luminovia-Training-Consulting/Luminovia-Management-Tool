@@ -380,18 +380,18 @@ const tableUi = {
     </div>
 
     <form
-      class="grid gap-3 sm:grid-cols-2 lg:grid-cols-[10rem_10rem_11rem_7.5rem_9.5rem_1fr_auto] lg:items-end"
+      class="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 xl:items-end"
       @submit.prevent="emit('load')"
     >
-      <label class="grid gap-1 text-xs font-medium text-muted">
+      <label class="grid min-w-0 gap-1 text-xs font-medium text-muted">
         Von
-        <UInput v-model="from" type="date" required :disabled="loading" />
+        <UInput v-model="from" type="date" required :disabled="loading" class="w-full" />
       </label>
-      <label class="grid gap-1 text-xs font-medium text-muted">
+      <label class="grid min-w-0 gap-1 text-xs font-medium text-muted">
         Bis
-        <UInput v-model="to" type="date" required :disabled="loading" />
+        <UInput v-model="to" type="date" required :disabled="loading" class="w-full" />
       </label>
-      <label class="grid gap-1 text-xs font-medium text-muted">
+      <label class="grid min-w-0 gap-1 text-xs font-medium text-muted">
         Vorgang
         <USelect
           aria-label="Vorgang"
@@ -400,10 +400,11 @@ const tableUi = {
           label-key="label"
           :model-value="toSelectValue(filters.kind)"
           :disabled="loading"
+          class="w-full"
           @update:model-value="onKindChange"
         />
       </label>
-      <label class="grid gap-1 text-xs font-medium text-muted">
+      <label class="grid min-w-0 gap-1 text-xs font-medium text-muted">
         Währung
         <USelect
           aria-label="Währung"
@@ -412,10 +413,11 @@ const tableUi = {
           label-key="label"
           :model-value="toSelectValue(filters.currency)"
           :disabled="loading"
+          class="w-full"
           @update:model-value="onCurrencyChange"
         />
       </label>
-      <label class="grid gap-1 text-xs font-medium text-muted">
+      <label class="grid min-w-0 gap-1 text-xs font-medium text-muted">
         Buchung
         <USelect
           aria-label="Buchung"
@@ -424,10 +426,11 @@ const tableUi = {
           label-key="label"
           :model-value="toSelectValue(filters.posting)"
           :disabled="loading"
+          class="w-full"
           @update:model-value="onPostingChange"
         />
       </label>
-      <label class="grid gap-1 text-xs font-medium text-muted">
+      <label class="grid min-w-0 gap-1 text-xs font-medium text-muted xl:col-span-2">
         Suche
         <UInput
           v-model="search"
@@ -435,12 +438,13 @@ const tableUi = {
           icon="i-lucide-search"
           placeholder="Referenz, Vorgang, Währung …"
           :disabled="loading"
+          class="w-full"
         />
       </label>
       <UButton
         type="submit"
         icon="i-lucide-refresh-cw"
-        class="rounded-full"
+        class="justify-self-start rounded-full"
         :disabled="!periodValid || loading"
       >
         Laden
