@@ -1,4 +1,5 @@
 import { saveBlob } from './document-download'
+import { accountMapping, type ChartOfAccounts, type TaxRule } from './finance-engine'
 import { accountingExportSchema, type AccountingExport } from './finance-ledger-schema'
 
 import { csvText } from '../../shared/finance/csv'
@@ -84,11 +85,16 @@ export interface DatevEntry {
   amount: string | number
   debitCredit?: 'S' | 'H'
   currency?: string
+  exchangeRate?: string
+  baseAmount?: string | number
+  baseCurrency?: string
   documentDate: string
   reference?: string
   bookingText: string
   account?: string
   contraAccount?: string
+  taxRule?: TaxRule
+  buKey?: string
 }
 
 export interface DatevMeta {
@@ -99,6 +105,7 @@ export interface DatevMeta {
   periodEnd?: string
   description?: string
   currency?: string
+  chartOfAccounts?: ChartOfAccounts
 }
 
 /**
@@ -317,12 +324,20 @@ function resolvePeriodBounds(rows: readonly DatevEntry[], meta: DatevMeta, fallb
   return { fyStart, pStart, pEnd }
 }
 
+function formatDatevRate(raw: string | undefined): string {
+  const trimmed = (raw ?? '').trim()
+  if (!trimmed) return ''
+  return trimmed.includes(',') ? trimmed : trimmed.replace('.', ',')
+}
+
 /** Build a DATEV Buchungsstapel EXTF CSV (UTF-8 BOM, `;` delimiter, German decimal comma, 125 columns). */
 export function datevCsv(rows: readonly DatevEntry[], meta: DatevMeta = {}): string {
   const now = new Date()
   const stamp = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}000000000`
   const { fyStart, pStart, pEnd } = resolvePeriodBounds(rows, meta, now.getUTCFullYear())
   const batchCurrency = resolveBatchCurrency(rows, meta.currency)
+  const chartCode = (meta.chartOfAccounts ?? 'skr03') === 'skr04' ? '04' : '03'
+  const chart: ChartOfAccounts = chartCode === '04' ? 'skr04' : 'skr03'
   const headerMeta: (string | number)[] = [
     'EXTF',
     700,
@@ -350,7 +365,7 @@ export function datevCsv(rows: readonly DatevEntry[], meta: DatevMeta = {}): str
     '',
     '',
     '',
-    '03',
+    chartCode,
     '',
     '',
     '',
@@ -363,16 +378,27 @@ export function datevCsv(rows: readonly DatevEntry[], meta: DatevMeta = {}): str
     DATEV_EXTF_COLUMNS.map(datevCell).join(';'),
     ...rows.map((row) => {
       const parsedAmount = parseDatevNumber(row.amount)
+      const dc = datevDebitCredit(row.debitCredit, parsedAmount)
+      const mapping = row.taxRule
+        ? accountMapping(chart, dc === 'H' ? 'customer_credit_note' : 'customer_invoice', row.taxRule)
+        : null
+      const account = row.account ?? mapping?.contraAccount ?? '10000'
+      const contraAccount = row.contraAccount ?? mapping?.account ?? (chart === 'skr04' ? '4400' : '8400')
+      const buKey = row.buKey !== undefined ? row.buKey : (mapping?.buKey ?? '')
+      const baseAmount =
+        row.baseAmount !== undefined && String(row.baseAmount).trim() !== ''
+          ? datevAmount(parseDatevNumber(row.baseAmount))
+          : ''
       return [
         datevAmount(parsedAmount),
-        datevDebitCredit(row.debitCredit, parsedAmount),
+        dc,
         (row.currency?.trim() || batchCurrency).toUpperCase(),
-        '',
-        '',
-        '',
-        row.account ?? '10000',
-        row.contraAccount ?? '8400',
-        '',
+        formatDatevRate(row.exchangeRate),
+        baseAmount,
+        (row.baseCurrency?.trim() ?? '').toUpperCase(),
+        account,
+        contraAccount,
+        buKey,
         datevDayMonth(row.documentDate),
         (row.reference ?? '').slice(0, 36),
         '',

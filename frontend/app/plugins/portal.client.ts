@@ -32,7 +32,7 @@ export default defineNuxtPlugin(() => {
     'portal-access',
     async (to) => {
       const toPath = to.path.replace(/\/$/, '') || '/'
-      if (toPath === '/help') return
+      if (toPath === '/help' || toPath === '/verify' || toPath.startsWith('/verify/')) return
       await started
       if (toPath === '/support/access' && auth.supportSession.value) return
       if (toPath === '/login') {
@@ -100,7 +100,9 @@ export default defineNuxtPlugin(() => {
       !allowed &&
       !(support && currentPath === '/support/access') &&
       router.currentRoute.value.matched.length &&
-      !['/login', '/help'].includes(currentPath)
+      !['/login', '/help'].includes(currentPath) &&
+      currentPath !== '/verify' &&
+      !currentPath.startsWith('/verify/')
     ) {
       void router.replace(loginRedirect(router.currentRoute.value.fullPath))
     }

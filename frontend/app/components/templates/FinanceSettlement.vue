@@ -5,11 +5,20 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceSettlementJournalForm from '~/components/organisms/FinanceSettlementJournalForm.vue'
 import FinanceSettlementSummary from '~/components/organisms/FinanceSettlementSummary.vue'
 const FinanceRegister = defineAsyncComponent(() => import('~/components/templates/FinanceRegister.vue'))
+const FinanceDocumentEngineDialog = defineAsyncComponent(
+  () => import('~/components/templates/FinanceDocumentEngineDialog.vue'),
+)
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadIntakePdf as downloadPinnedInvoicePdf, downloadVersion } from '~/lib/document-download'
 import { financeError, type FinanceError } from '~/lib/finance'
 import { requestKey, type Attempt } from '~/lib/finance-actions'
+import {
+  isoTodayOffset,
+  parseEuroToCents,
+  type FinanceEngineInvoiceSeed,
+  type FinanceEngineTab,
+} from '~/lib/finance-engine'
 import type { CustomerCreditNote, CustomerSettlement, SettlementInvoice } from '~/lib/finance-ledger-schema'
 import type { FinanceRequest } from '~/lib/finance-routes'
 import {
@@ -42,10 +51,25 @@ const confirmed = ref(false)
 const data = shallowRef<CustomerSettlement>()
 const notes = shallowRef<CustomerCreditNote[]>([])
 const more = ref(false)
+const engineOpen = ref(false)
+const engineTab = ref<FinanceEngineTab>('einvoice')
 const manager = computed(() => props.manager && !props.company && (!props.invoice || data.value?.can_manage))
 const register = ref(!props.invoice)
 const input = ref<JournalInput>({ action: 'payment', target: '', reference: '', at: '', amount: '' })
 const cash = computed(() => input.value.action === 'payment' || input.value.action === 'refund')
+const engineSeed = computed<FinanceEngineInvoiceSeed | null>(() =>
+  props.invoice && data.value
+    ? {
+        number: props.invoice.number,
+        recipientName: props.invoice.organisation_name ?? '',
+        currency: data.value.currency,
+        amountCents:
+          parseEuroToCents(data.value.outstanding_total) || parseEuroToCents(data.value.original_total) || 0,
+        issuedOn: isoTodayOffset(0),
+        dueOn: isoTodayOffset(-14),
+      }
+    : null,
+)
 const choices = computed(() =>
   props.invoice && data.value
     ? journalChoices(props.invoice, data.value, notes.value)[input.value.action]
@@ -164,7 +188,12 @@ async function submit() {
 }
 
 function close() {
-  if (!busy.value) emit('close')
+  if (!busy.value && !engineOpen.value) emit('close')
+}
+
+function openEngine(tab: FinanceEngineTab) {
+  engineTab.value = tab
+  engineOpen.value = true
 }
 
 function cancelRegister() {
@@ -180,7 +209,7 @@ onMounted(() => load())
     :open="true"
     :title="invoice ? 'Abrechnung · ' + invoice.number : 'Neue Kundenrechnung'"
     description="Positionen, Beträge und Abrechnungsstatus bearbeiten."
-    :dismissible="!busy"
+    :dismissible="!busy && !engineOpen"
     :ui="{
       content: 'max-h-[min(92dvh,56rem)] w-[min(56rem,calc(100%-2rem))] max-w-none',
       body: 'min-h-0 flex-1 overflow-y-auto',
@@ -212,6 +241,30 @@ onMounted(() => load())
           @load-more="load(true)"
           @open-register="register = true"
         />
+        <div v-if="invoice" class="flex flex-wrap gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-file-code-2"
+            class="rounded-full"
+            :disabled="busy"
+            @click="openEngine('einvoice')"
+          >
+            E-Rechnung / Mahnung
+          </UButton>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            icon="i-lucide-bell-ring"
+            class="rounded-full"
+            :disabled="busy"
+            @click="openEngine('dunning')"
+          >
+            Mahnung (§ 288 BGB)
+          </UButton>
+        </div>
         <FinanceSettlementJournalForm
           v-if="manager"
           v-model:input="input"
@@ -227,4 +280,10 @@ onMounted(() => load())
       </div>
     </template>
   </UModal>
+  <FinanceDocumentEngineDialog
+    v-if="engineOpen"
+    v-model:open="engineOpen"
+    :initial-tab="engineTab"
+    :initial-invoice="engineSeed"
+  />
 </template>

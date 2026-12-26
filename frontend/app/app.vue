@@ -10,13 +10,14 @@ const PortalAuthenticatedShell = defineAsyncComponent({
 })
 
 const publicPaths = ['/login', '/auth/callback', '/auth/password', '/help', '/support/access']
+const isPublicPath = (p: string) => publicPaths.includes(p) || p === '/verify' || p.startsWith('/verify/')
 const router = useRouter()
 const { authenticated, ready } = usePortalAuth()
 const { uiLocale, term } = useUiLocale()
 const path = computed(() => router.currentRoute.value.path.replace(/\/$/, '') || '/')
 const standalonePage = computed(
   () =>
-    publicPaths.includes(path.value) &&
+    isPublicPath(path.value) &&
     !((path.value === '/auth/password' || path.value === '/help') && authenticated.value),
 )
 </script>

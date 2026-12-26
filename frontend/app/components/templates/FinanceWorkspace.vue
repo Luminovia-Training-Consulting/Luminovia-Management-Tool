@@ -16,7 +16,12 @@ import { useFinanceJournalAndSummary } from '~/composables/finance/useFinanceJou
 import { useFinanceWorkspace } from '~/composables/useFinanceWorkspace'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { computeOverdueAgingAndDso, computeUnbilledBacklog } from '~/lib/finance-analytics-metrics'
+import { downloadDatevCsv } from '~/lib/finance-csv'
+import { financeInvoicesToSeeds, skr04DatevRows, type FinanceEngineTab } from '~/lib/finance-engine'
 
+const FinanceDocumentEngineDialog = defineAsyncComponent(
+  () => import('~/components/templates/FinanceDocumentEngineDialog.vue'),
+)
 const FinanceEarnings = defineAsyncComponent(() => import('~/components/organisms/FinanceEarnings.vue'))
 const FinanceSettlementJournalCard = defineAsyncComponent(
   () => import('~/components/organisms/FinanceSettlementJournalCard.vue'),
@@ -90,6 +95,8 @@ const { session } = usePortalAuth()
 let lastDefaultToday = todayIso.value
 type FinanceTabId = 'overview' | 'expenses' | 'reviews' | 'timesheets' | 'journal'
 const activeTab = ref<FinanceTabId>(reviewRequest.value !== undefined ? 'reviews' : 'overview')
+const engineOpen = ref(false)
+const engineTab = ref<FinanceEngineTab>('einvoice')
 const canAccessSubModules = computed(() => mode.value === 'staff' || canSubmit.value)
 const canViewSettlementJournal = computed(
   () =>
@@ -109,8 +116,11 @@ const agingSummaries = computed(() =>
   computeOverdueAgingAndDso(drilldown.displayedInvoices.value, todayIso.value, 90),
 )
 const unbilledBacklog = computed(() => computeUnbilledBacklog(earnings.value))
+const engineInvoices = computed(() => financeInvoicesToSeeds(drilldown.displayedInvoices.value))
 const topExportOptions = computed<FinanceExportOption[]>(() =>
-  drilldown.displayedInvoices.value.length ? ['datev', 'print'] : ['print'],
+  drilldown.displayedInvoices.value.length
+    ? ['datev', 'datev-skr04', 'einvoice', 'sepa', 'dunning', 'print']
+    : ['einvoice', 'sepa', 'dunning', 'print'],
 )
 
 const workspaceTabs = computed<TabsItem[]>(() => {
@@ -131,52 +141,32 @@ const workspaceTabs = computed<TabsItem[]>(() => {
   return list
 })
 
-async function onBulkInvoiceReview(
-  targets: Parameters<typeof bulk.handleBulkInvoiceReview>[0],
-  nextStatus: Parameters<typeof bulk.handleBulkInvoiceReview>[1],
-  note: string,
-) {
+async function runBulk(fn: () => Promise<void>, fallback: string) {
   try {
-    await bulk.handleBulkInvoiceReview(targets, nextStatus, note)
+    await fn()
   } catch {
-    if (!bulk.bulkError.value) {
-      bulk.bulkError.value = 'Sammelaktion konnte nicht abgeschlossen werden. Bitte erneut versuchen.'
-    }
-  } finally {
-    // Bulk composable manages busy lifecycle per active AbortController.
+    if (!bulk.bulkError.value) bulk.bulkError.value = fallback
   }
 }
-
-async function onBulkInvoicePay(
-  targets: Parameters<typeof bulk.handleBulkInvoicePay>[0],
-  paidAt: string,
-  reference: string,
-) {
-  try {
-    await bulk.handleBulkInvoicePay(targets, paidAt, reference)
-  } catch {
-    if (!bulk.bulkError.value) {
-      bulk.bulkError.value = 'Sammelzahlung konnte nicht abgeschlossen werden. Bitte erneut versuchen.'
-    }
-  } finally {
-    // Bulk composable manages busy lifecycle per active AbortController.
-  }
-}
-
-async function onBulkInvoiceLabels(
-  targets: Parameters<typeof bulk.handleBulkInvoiceLabels>[0],
-  labelsText: string,
-) {
-  try {
-    await bulk.handleBulkInvoiceLabels(targets, labelsText)
-  } catch {
-    if (!bulk.bulkError.value) {
-      bulk.bulkError.value = 'Schlagwörter konnten nicht aktualisiert werden. Bitte erneut versuchen.'
-    }
-  } finally {
-    // Bulk composable manages busy lifecycle per active AbortController.
-  }
-}
+const onBulkInvoiceReview = (
+  t: Parameters<typeof bulk.handleBulkInvoiceReview>[0],
+  s: Parameters<typeof bulk.handleBulkInvoiceReview>[1],
+  n: string,
+) =>
+  runBulk(
+    () => bulk.handleBulkInvoiceReview(t, s, n),
+    'Sammelaktion konnte nicht abgeschlossen werden. Bitte erneut versuchen.',
+  )
+const onBulkInvoicePay = (t: Parameters<typeof bulk.handleBulkInvoicePay>[0], d: string, r: string) =>
+  runBulk(
+    () => bulk.handleBulkInvoicePay(t, d, r),
+    'Sammelzahlung konnte nicht abgeschlossen werden. Bitte erneut versuchen.',
+  )
+const onBulkInvoiceLabels = (t: Parameters<typeof bulk.handleBulkInvoiceLabels>[0], l: string) =>
+  runBulk(
+    () => bulk.handleBulkInvoiceLabels(t, l),
+    'Schlagwörter konnten nicht aktualisiert werden. Bitte erneut versuchen.',
+  )
 
 watch(todayIso, (next) => {
   if (
@@ -193,20 +183,23 @@ watch(todayIso, (next) => {
 
 function onTopExportSelect(format: FinanceExportOption) {
   if (format === 'datev') drilldown.exportInvoicesDatev()
-  else if (format === 'print') window.print()
+  else if (format === 'datev-skr04' && drilldown.displayedInvoices.value.length)
+    downloadDatevCsv(
+      `luminovia-rechnungen-skr04-${todayIso.value}.csv`,
+      skr04DatevRows(drilldown.displayedInvoices.value, mode.value === 'personal'),
+      { description: 'Luminovia Rechnungen (SKR04)', chartOfAccounts: 'skr04' },
+    )
+  else if (format === 'einvoice' || format === 'sepa' || format === 'dunning') {
+    engineTab.value = format
+    engineOpen.value = true
+  } else if (format === 'print') window.print()
 }
 function onTabChange(next: string | number) {
-  if (
-    next === 'overview' ||
-    next === 'expenses' ||
-    next === 'reviews' ||
-    next === 'timesheets' ||
-    next === 'journal'
-  ) {
-    activeTab.value = next
-    if (next === 'journal' && !journalSummary.journalReport.value && !journalSummary.journalLoading.value) {
-      void journalSummary.loadJournal()
-    }
+  const valid = ['overview', 'expenses', 'reviews', 'timesheets', 'journal'] as const
+  if (!valid.includes(next as FinanceTabId)) return
+  activeTab.value = next as FinanceTabId
+  if (next === 'journal' && !journalSummary.journalReport.value && !journalSummary.journalLoading.value) {
+    void journalSummary.loadJournal()
   }
 }
 
@@ -226,13 +219,7 @@ watch(
   },
   { immediate: true },
 )
-watch(
-  reviewRequest,
-  (val) => {
-    if (val !== undefined) activeTab.value = 'reviews'
-  },
-  { immediate: true },
-)
+watch(reviewRequest, (val) => val !== undefined && (activeTab.value = 'reviews'), { immediate: true })
 watch([mode, () => session.value?.user.id, canViewSettlementJournal], ([nextMode], [prevMode]) => {
   if (nextMode !== prevMode) journalSummary.resetSummary()
   journalSummary.resetJournal()
@@ -467,6 +454,12 @@ watch([mode, () => session.value?.user.id, canViewSettlementJournal], ([nextMode
       @update:open="bulk.onInvoiceDeleteOpen"
       @skip="bulk.skipInvoiceDelete"
       @deleted="bulk.onInvoiceDeleted"
+    />
+    <FinanceDocumentEngineDialog
+      v-if="engineOpen"
+      v-model:open="engineOpen"
+      :initial-tab="engineTab"
+      :invoices="engineInvoices"
     />
   </div>
 </template>

@@ -22,6 +22,13 @@ ignore = [
   # Informational unmaintained advisory: rustybuzz 0.20.1 is pulled transitively
   # by krilla 0.8.2 (latest published release; no harfrust-backed release yet).
   { id = "RUSTSEC-2026-0206", reason = "Temporary ignore for unmaintained rustybuzz 0.20.1 required by latest krilla 0.8.2 (PDF generation); revisit when krilla migrates to harfrust." },
+  # Unreachable transitive quick-xml 0.38.4 pulled solely by citationberg 0.7.0
+  # -> hayagriva 0.10.1 -> typst-library 0.15.1 (latest releases). Direct XML
+  # parsing/writing in luminovia-domain uses patched quick-xml 0.43.0 (>= 0.41.0),
+  # and luminovia-pdf::SandboxedWorld denies all external files/network and never
+  # invokes CSL/bibliography XML parsing.
+  { id = "RUSTSEC-2026-0194", reason = "Temporary ignore for unreachable transitive quick-xml 0.38.4 pulled by citationberg 0.7.0 -> hayagriva 0.10.1 -> typst-library 0.15.1; direct XML code uses quick-xml 0.43.0 and SandboxedWorld never invokes bibliography/CSL XML parsing." },
+  { id = "RUSTSEC-2026-0195", reason = "Temporary ignore for unreachable transitive quick-xml 0.38.4 pulled by citationberg 0.7.0 -> hayagriva 0.10.1 -> typst-library 0.15.1; direct XML code uses quick-xml 0.43.0 and SandboxedWorld never invokes bibliography/CSL XML parsing." },
 ]
 
 [licenses]

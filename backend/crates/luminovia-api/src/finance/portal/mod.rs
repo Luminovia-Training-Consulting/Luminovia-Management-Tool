@@ -3,6 +3,8 @@
 mod accounts;
 pub(crate) mod events;
 pub(crate) use events::{EVENTS_PATH, PORTAL_EVENTS_CHANNEL, SseHub};
+mod finance_docs;
+pub(crate) use finance_docs::CERTIFICATE_VERIFY_PATH;
 mod decision {
     use axum::http::{HeaderMap, StatusCode, header};
     use luminovia_db::portal_route::{self, Dispatch, ErrorCode, Outcome};
@@ -598,7 +600,9 @@ fn apply_cors(
         headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed.clone());
         headers.insert(
             header::ACCESS_CONTROL_EXPOSE_HEADERS,
-            HeaderValue::from_static("Allow, X-Request-Id"),
+            HeaderValue::from_static(
+                "Allow, X-Request-Id, X-Certificate-Verify-Token, Content-Disposition",
+            ),
         );
         headers.insert(
             header::ACCESS_CONTROL_ALLOW_HEADERS,
@@ -630,6 +634,18 @@ async fn dispatch(
             &gateway.dashboard,
             Arc::clone(&gateway.sse_hub),
             headers,
+        )
+        .await;
+    }
+    if finance_docs::handles(uri.path()) {
+        return finance_docs::dispatch(
+            request,
+            next,
+            &gateway.dashboard,
+            &gateway.allowed,
+            &gateway.tenant,
+            headers,
+            request_id,
         )
         .await;
     }

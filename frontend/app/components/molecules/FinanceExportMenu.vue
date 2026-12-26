@@ -3,16 +3,32 @@ import { computed, type HTMLAttributes } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { cn } from '~/lib/utils'
 
-export type FinanceExportOption = 'csv' | 'datev' | 'xlsx' | 'json' | 'summary-csv' | 'print'
+export type FinanceExportOption =
+  | 'csv'
+  | 'datev'
+  | 'datev-skr04'
+  | 'einvoice'
+  | 'sepa'
+  | 'dunning'
+  | 'xlsx'
+  | 'json'
+  | 'summary-csv'
+  | 'print'
 
 const optionMeta: Record<FinanceExportOption, { label: string; icon: string }> = {
   csv: { label: 'Als CSV exportieren', icon: 'i-lucide-file-spreadsheet' },
   datev: { label: 'DATEV-Export (CSV)', icon: 'i-lucide-file-spreadsheet' },
+  'datev-skr04': { label: 'DATEV-Export (SKR04)', icon: 'i-lucide-file-spreadsheet' },
+  einvoice: { label: 'E-Rechnung (XRechnung / ZUGFeRD)', icon: 'i-lucide-file-code-2' },
+  sepa: { label: 'SEPA-Sammelüberweisung (pain.001)', icon: 'i-lucide-landmark' },
+  dunning: { label: 'Mahnwesen (PDF)', icon: 'i-lucide-bell-ring' },
   xlsx: { label: 'Als Excel (XLSX) exportieren', icon: 'i-lucide-file-spreadsheet' },
   json: { label: 'Als JSON exportieren', icon: 'i-lucide-file-json' },
   'summary-csv': { label: 'Zusammenfassung (CSV)', icon: 'i-lucide-file-text' },
   print: { label: 'Drucken', icon: 'i-lucide-printer' },
 }
+
+const documentEngineOptions = new Set<FinanceExportOption>(['einvoice', 'sepa', 'dunning'])
 
 const props = withDefaults(
   defineProps<{
@@ -57,11 +73,18 @@ const buttonSize = computed(() => (props.size === 'default' ? 'md' : props.size)
 const menuItems = computed<DropdownMenuItem[][]>(() => {
   const groups: DropdownMenuItem[][] = []
   let current: DropdownMenuItem[] = []
+  let inEngineGroup = false
   props.options.forEach((option, index) => {
-    if (option === 'print' && index > 0 && current.length) {
+    const isEngine = documentEngineOptions.has(option)
+    if (
+      index > 0 &&
+      current.length &&
+      (option === 'print' || (isEngine && !inEngineGroup) || (!isEngine && inEngineGroup))
+    ) {
       groups.push(current)
       current = []
     }
+    inEngineGroup = isEngine
     current.push({
       label: optionMeta[option].label,
       icon: optionMeta[option].icon,

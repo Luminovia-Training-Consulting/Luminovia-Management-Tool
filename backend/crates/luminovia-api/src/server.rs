@@ -142,6 +142,7 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
     if path == "/functions/v1/human-recovery"
         || path == "/functions/v1/calendar-feed"
         || path == finance::portal::EVENTS_PATH
+        || path == finance::portal::CERTIFICATE_VERIFY_PATH
     {
         return next.run(Request::from_parts(parts, Body::empty())).await;
     }
@@ -695,6 +696,7 @@ fn classify_rate_limit(path: &str) -> Option<RateLimitBucket> {
             | "/functions/v1/files"
             | "/functions/v1/accounts/openapi.json"
             | "/functions/v1/calendar-feed"
+            | "/functions/v1/portal-api/v1/certificate_verify"
     ) || path.starts_with("/functions/v1/portal-api/public/")
     {
         return Some(RateLimitBucket::PublicRpc);

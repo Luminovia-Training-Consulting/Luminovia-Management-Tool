@@ -53,6 +53,7 @@ const RECENT_ROUTES_PREFIX = 'luminovia.recent-routes:'
 const MAX_RECENT_ROUTES = 6
 const PARTICIPANT_SEARCH_CATEGORIES = ['courses', 'chats'] as const
 const publicPaths = ['/login', '/auth/callback', '/auth/password', '/help', '/support/access']
+const isPublicPath = (p: string) => publicPaths.includes(p) || p === '/verify' || p.startsWith('/verify/')
 
 const theme = useTheme()
 const { locale, setLocale, hydrateLocale, resetLocaleOverride } = useLocale()
@@ -105,7 +106,7 @@ function readStoredRecents(userId: string): string[] {
 function recordRecentRoute(userId: string, toPath: string) {
   if (!userId) return
   const normalized = toPath.replace(/\/$/, '') || '/'
-  if (publicPaths.includes(normalized)) return
+  if (isPublicPath(normalized)) return
   const next = [normalized, ...recentRoutes.value.filter((entry) => entry !== normalized)].slice(
     0,
     MAX_RECENT_ROUTES,
@@ -234,7 +235,7 @@ const accessible = computed(
   () =>
     capabilities.value &&
     editionAllows(capabilities.value, path.value) &&
-    (publicPaths.includes(path.value) ||
+    (isPublicPath(path.value) ||
       roleAllowsRoute(capabilities.value, permissions.value, roles.value, rolesLoaded.value, path.value)),
 )
 const portalSearch = computed(() => Boolean(capabilities.value && !capabilities.value.academy))
@@ -250,7 +251,7 @@ const rolesErrorBlocked = computed(() =>
     !capabilities.value.academy &&
     !hasAdminAccess(permissions.value) &&
     rolesError.value &&
-    !publicPaths.includes(path.value) &&
+    !isPublicPath(path.value) &&
     !roleAllowsRoute(capabilities.value, permissions.value, ['participant'], true, path.value),
   ),
 )
