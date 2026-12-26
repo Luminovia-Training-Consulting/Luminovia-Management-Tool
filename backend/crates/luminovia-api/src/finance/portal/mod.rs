@@ -5,6 +5,7 @@ pub(crate) mod events;
 pub(crate) use events::{EVENTS_PATH, PORTAL_EVENTS_CHANNEL, SseHub};
 mod finance_docs;
 pub(crate) use finance_docs::CERTIFICATE_VERIFY_PATH;
+mod platform_compliance;
 mod decision {
     use axum::http::{HeaderMap, StatusCode, header};
     use luminovia_db::portal_route::{self, Dispatch, ErrorCode, Outcome};
@@ -601,7 +602,7 @@ fn apply_cors(
         headers.insert(
             header::ACCESS_CONTROL_EXPOSE_HEADERS,
             HeaderValue::from_static(
-                "Allow, X-Request-Id, X-Certificate-Verify-Token, Content-Disposition",
+                "Allow, X-Request-Id, X-Certificate-Verify-Token, Content-Disposition, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset",
             ),
         );
         headers.insert(
@@ -644,6 +645,21 @@ async fn dispatch(
             &gateway.dashboard,
             &gateway.allowed,
             &gateway.tenant,
+            headers,
+            request_id,
+        )
+        .await;
+    }
+    if platform_compliance::handles(uri.path()) {
+        return platform_compliance::dispatch(
+            request,
+            next,
+            platform_compliance::ComplianceContext {
+                repository: &gateway.repository,
+                dashboard: &gateway.dashboard,
+                allowed_origin: &gateway.allowed,
+                sse_hub: Arc::clone(&gateway.sse_hub),
+            },
             headers,
             request_id,
         )

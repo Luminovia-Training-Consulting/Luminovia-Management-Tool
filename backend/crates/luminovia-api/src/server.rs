@@ -26,8 +26,7 @@ use axum::{
     routing::{any, get},
 };
 use governor::{
-    DefaultKeyedRateLimiter, Quota,
-    clock::{Clock as _, DefaultClock},
+    DefaultKeyedRateLimiter, Quota, clock::Clock as _, middleware::StateInformationMiddleware,
 };
 use http_body_util::LengthLimitError;
 use luminovia_domain::problem::{ApiError, PROBLEM_JSON};
@@ -545,14 +544,31 @@ fn build_quota(per_min: NonZeroU32, burst: Option<NonZeroU32>) -> Quota {
     }
 }
 
+struct RateLimitOutcome {
+    allowed: bool,
+    limit: u32,
+    remaining: u32,
+    reset_secs: u64,
+    retry_after_secs: u64,
+}
+
+fn ceil_secs(wait: Duration) -> u64 {
+    wait.as_secs()
+        .saturating_add(u64::from(wait.subsec_nanos() > 0))
+}
+
+fn new_bucket_limiter(quota: Quota) -> DefaultKeyedRateLimiter<IpAddr, StateInformationMiddleware> {
+    DefaultKeyedRateLimiter::keyed(quota).with_middleware::<StateInformationMiddleware>()
+}
+
 struct RateLimiters {
     enabled: bool,
     trust_proxy: bool,
     trust_cloudflare: bool,
-    login: DefaultKeyedRateLimiter<IpAddr>,
-    enquiry: DefaultKeyedRateLimiter<IpAddr>,
-    invite: DefaultKeyedRateLimiter<IpAddr>,
-    public_rpc: DefaultKeyedRateLimiter<IpAddr>,
+    login: DefaultKeyedRateLimiter<IpAddr, StateInformationMiddleware>,
+    enquiry: DefaultKeyedRateLimiter<IpAddr, StateInformationMiddleware>,
+    invite: DefaultKeyedRateLimiter<IpAddr, StateInformationMiddleware>,
+    public_rpc: DefaultKeyedRateLimiter<IpAddr, StateInformationMiddleware>,
     checks: AtomicU64,
 }
 
@@ -581,10 +597,10 @@ impl RateLimiters {
             enabled: env_flag("PORTAL_RATE_LIMIT_ENABLED", true),
             trust_proxy: env_flag("PORTAL_RATE_LIMIT_TRUST_PROXY", false),
             trust_cloudflare: env_flag("PORTAL_RATE_LIMIT_TRUST_CLOUDFLARE", false),
-            login: DefaultKeyedRateLimiter::keyed(login),
-            enquiry: DefaultKeyedRateLimiter::keyed(enquiry),
-            invite: DefaultKeyedRateLimiter::keyed(invite),
-            public_rpc: DefaultKeyedRateLimiter::keyed(public_rpc),
+            login: new_bucket_limiter(login),
+            enquiry: new_bucket_limiter(enquiry),
+            invite: new_bucket_limiter(invite),
+            public_rpc: new_bucket_limiter(public_rpc),
             checks: AtomicU64::new(0),
         }
     }
@@ -602,15 +618,18 @@ impl RateLimiters {
             enabled: true,
             trust_proxy,
             trust_cloudflare,
-            login: DefaultKeyedRateLimiter::keyed(login),
-            enquiry: DefaultKeyedRateLimiter::keyed(enquiry),
-            invite: DefaultKeyedRateLimiter::keyed(invite),
-            public_rpc: DefaultKeyedRateLimiter::keyed(public_rpc),
+            login: new_bucket_limiter(login),
+            enquiry: new_bucket_limiter(enquiry),
+            invite: new_bucket_limiter(invite),
+            public_rpc: new_bucket_limiter(public_rpc),
             checks: AtomicU64::new(0),
         }
     }
 
-    fn limiter(&self, bucket: RateLimitBucket) -> &DefaultKeyedRateLimiter<IpAddr> {
+    fn limiter(
+        &self,
+        bucket: RateLimitBucket,
+    ) -> &DefaultKeyedRateLimiter<IpAddr, StateInformationMiddleware> {
         match bucket {
             RateLimitBucket::Login => &self.login,
             RateLimitBucket::Enquiry => &self.enquiry,
@@ -619,9 +638,15 @@ impl RateLimiters {
         }
     }
 
-    fn check(&self, bucket: RateLimitBucket, key: IpAddr) -> Result<(), u64> {
+    fn check_with_info(&self, bucket: RateLimitBucket, key: IpAddr) -> RateLimitOutcome {
         if !self.enabled {
-            return Ok(());
+            return RateLimitOutcome {
+                allowed: true,
+                limit: 0,
+                remaining: 0,
+                reset_secs: 0,
+                retry_after_secs: 0,
+            };
         }
         let checks = self.checks.fetch_add(1, Ordering::Relaxed);
         if checks > 0 && checks & 0xfff == 0 {
@@ -634,15 +659,37 @@ impl RateLimiters {
             self.public_rpc.retain_recent();
             self.public_rpc.shrink_to_fit();
         }
-        match self.limiter(bucket).check_key(&key) {
-            Ok(()) => Ok(()),
+        let limiter = self.limiter(bucket);
+        match limiter.check_key(&key) {
+            Ok(snapshot) => {
+                let quota = snapshot.quota();
+                let limit = quota.burst_size().get();
+                let remaining = snapshot.remaining_burst_capacity();
+                let used = limit.saturating_sub(remaining);
+                let reset_secs = if used == 0 {
+                    0
+                } else {
+                    ceil_secs(quota.replenish_interval().saturating_mul(used)).max(1)
+                };
+                RateLimitOutcome {
+                    allowed: true,
+                    limit,
+                    remaining,
+                    reset_secs,
+                    retry_after_secs: 0,
+                }
+            }
             Err(not_until) => {
-                let wait = not_until.wait_time_from(DefaultClock::default().now());
-                let secs = wait
-                    .as_secs()
-                    .saturating_add(u64::from(wait.subsec_nanos() > 0))
-                    .max(1);
-                Err(secs)
+                let limit = not_until.quota().burst_size().get();
+                let wait = not_until.wait_time_from(limiter.clock().now());
+                let retry_after_secs = ceil_secs(wait).max(1);
+                RateLimitOutcome {
+                    allowed: false,
+                    limit,
+                    remaining: 0,
+                    reset_secs: retry_after_secs,
+                    retry_after_secs,
+                }
             }
         }
     }
@@ -745,6 +792,21 @@ fn extract_client_ip(
     peer_ip
 }
 
+fn attach_rate_limit_headers(headers: &mut HeaderMap, outcome: &RateLimitOutcome) {
+    headers.insert(
+        header::HeaderName::from_static("x-ratelimit-limit"),
+        HeaderValue::from(outcome.limit),
+    );
+    headers.insert(
+        header::HeaderName::from_static("x-ratelimit-remaining"),
+        HeaderValue::from(outcome.remaining),
+    );
+    headers.insert(
+        header::HeaderName::from_static("x-ratelimit-reset"),
+        HeaderValue::from(outcome.reset_secs),
+    );
+}
+
 async fn rate_limit_middleware(
     State((limiters, metrics)): State<(Arc<RateLimiters>, Arc<Metrics>)>,
     request: Request,
@@ -753,6 +815,9 @@ async fn rate_limit_middleware(
     let Some(bucket) = classify_rate_limit(request.uri().path()) else {
         return next.run(request).await;
     };
+    if !limiters.enabled {
+        return next.run(request).await;
+    }
     let peer = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
@@ -763,21 +828,89 @@ async fn rate_limit_middleware(
         limiters.trust_proxy,
         limiters.trust_cloudflare,
     );
-    match limiters.check(bucket, client_ip) {
-        Ok(()) => next.run(request).await,
-        Err(retry_after_secs) => {
-            metrics.record_rate_limit_rejection(bucket);
-            let id = request_id_from_extensions(request.extensions());
-            let mut response = api_error(StatusCode::TOO_MANY_REQUESTS, "rate_limited", id);
-            response
-                .headers_mut()
-                .insert(header::RETRY_AFTER, HeaderValue::from(retry_after_secs));
-            response
-                .headers_mut()
-                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-            response
+    let outcome = limiters.check_with_info(bucket, client_ip);
+    if outcome.allowed {
+        let mut response = next.run(request).await;
+        attach_rate_limit_headers(response.headers_mut(), &outcome);
+        response
+    } else {
+        metrics.record_rate_limit_rejection(bucket);
+        let id = request_id_from_extensions(request.extensions());
+        let mut response = api_error(StatusCode::TOO_MANY_REQUESTS, "rate_limited", id);
+        let headers = response.headers_mut();
+        attach_rate_limit_headers(headers, &outcome);
+        headers.insert(
+            header::RETRY_AFTER,
+            HeaderValue::from(outcome.retry_after_secs),
+        );
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        response
+    }
+}
+
+const DEFAULT_HEAVY_CONCURRENCY_CAP: usize = 2;
+const MIN_HEAVY_CONCURRENCY_CAP: usize = 1;
+const MAX_HEAVY_CONCURRENCY_CAP: usize = 16;
+
+struct HeavyRouteLimiter {
+    semaphore: Arc<tokio::sync::Semaphore>,
+    cap: usize,
+}
+
+impl HeavyRouteLimiter {
+    fn with_cap(cap: usize) -> Self {
+        let clamped = cap.clamp(MIN_HEAVY_CONCURRENCY_CAP, MAX_HEAVY_CONCURRENCY_CAP);
+        Self {
+            semaphore: Arc::new(tokio::sync::Semaphore::new(clamped)),
+            cap: clamped,
         }
     }
+
+    fn from_env() -> Self {
+        let cap = std::env::var("LUMINOVIA_HEAVY_CONCURRENCY_CAP")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .unwrap_or(DEFAULT_HEAVY_CONCURRENCY_CAP);
+        Self::with_cap(cap)
+    }
+}
+
+fn is_heavy_route(path: &str) -> bool {
+    matches!(
+        path,
+        "/functions/v1/portal-api/v1/certificate_pdf"
+            | "/functions/v1/portal-api/v1/invoice_e_document"
+            | "/functions/v1/portal-api/v1/sepa_payout_xml"
+            | "/functions/v1/portal-api/v1/dunning_notice_pdf"
+            | "/functions/v1/portal-api/v1/gdpr_self_export"
+            | "/rest/v1/rpc/import_chat_archive"
+            | "/rest/v1/rpc/preview_training_block_import"
+            | "/rest/v1/rpc/import_training_blocks"
+            | "/rest/v1/rpc/company_import_course_json"
+            | "/rest/v1/rpc/company_import_course_json_batch_item"
+            | "/rest/v1/rpc/course_catalogue_json_apply"
+    )
+}
+
+async fn heavy_route_shedding(
+    State((limiter, metrics)): State<(Arc<HeavyRouteLimiter>, Arc<Metrics>)>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if request.method() == axum::http::Method::OPTIONS || !is_heavy_route(request.uri().path()) {
+        return next.run(request).await;
+    }
+    let Ok(_permit) = Arc::clone(&limiter.semaphore).try_acquire_owned() else {
+        metrics.record_load_shed();
+        let id = request_id_from_extensions(request.extensions());
+        let mut response = api_error(StatusCode::SERVICE_UNAVAILABLE, "heavy_route_busy", id);
+        let headers = response.headers_mut();
+        headers.insert(header::RETRY_AFTER, HeaderValue::from_static("5"));
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        response.extensions_mut().insert(api_log::LoadShedMarker);
+        return response;
+    };
+    next.run(request).await
 }
 
 const LATENCY_BUCKETS_US: [u64; 11] = [
@@ -797,6 +930,7 @@ struct Metrics {
     status_other: AtomicU64,
     in_flight: AtomicU64,
     slow_requests_total: AtomicU64,
+    load_shed_total: AtomicU64,
     latency_buckets: [AtomicU64; 12],
     latency_sum_us: AtomicU64,
     latency_count: AtomicU64,
@@ -854,6 +988,10 @@ impl Metrics {
         counter.fetch_add(1, Ordering::Relaxed);
     }
 
+    fn record_load_shed(&self) {
+        self.load_shed_total.fetch_add(1, Ordering::Relaxed);
+    }
+
     fn render_prometheus(&self, pool: Option<(u32, u32, Option<u64>)>) -> String {
         let mut out = String::with_capacity(1536);
         let _ = writeln!(
@@ -894,6 +1032,16 @@ impl Metrics {
             out,
             "luminovia_http_slow_requests_total {}",
             self.slow_requests_total.load(Ordering::Relaxed)
+        );
+        let _ = writeln!(
+            out,
+            "# HELP luminovia_http_load_shed_total Heavy requests rejected with HTTP 503 due to concurrency cap."
+        );
+        let _ = writeln!(out, "# TYPE luminovia_http_load_shed_total counter");
+        let _ = writeln!(
+            out,
+            "luminovia_http_load_shed_total {}",
+            self.load_shed_total.load(Ordering::Relaxed)
         );
         let _ = writeln!(
             out,
@@ -1122,10 +1270,19 @@ fn core_router(application: Router, metrics: Arc<Metrics>) -> Router {
         .layer(middleware::from_fn(outer_deadline))
 }
 
-/// Wrap the router (and optional portal ingress) with rate limiting,
-/// server-owned request IDs, and Prometheus request metrics.
-fn edge_layers(app: Router, metrics: Arc<Metrics>, rate_limiters: Arc<RateLimiters>) -> Router {
+/// Wrap the router (and optional portal ingress) with heavy-route load shedding,
+/// rate limiting, server-owned request IDs, and Prometheus request metrics.
+fn edge_layers(
+    app: Router,
+    metrics: Arc<Metrics>,
+    rate_limiters: Arc<RateLimiters>,
+    heavy_limiter: Arc<HeavyRouteLimiter>,
+) -> Router {
     app.layer(middleware::from_fn_with_state(
+        (heavy_limiter, Arc::clone(&metrics)),
+        heavy_route_shedding,
+    ))
+    .layer(middleware::from_fn_with_state(
         (rate_limiters, Arc::clone(&metrics)),
         rate_limit_middleware,
     ))
@@ -1136,15 +1293,31 @@ fn edge_layers(app: Router, metrics: Arc<Metrics>, rate_limiters: Arc<RateLimite
 }
 
 #[cfg(test)]
-fn router_with_state(
+fn router_with_limits(
     application: Router,
     metrics: Arc<Metrics>,
     rate_limiters: Arc<RateLimiters>,
+    heavy_limiter: Arc<HeavyRouteLimiter>,
 ) -> Router {
     edge_layers(
         core_router(application, Arc::clone(&metrics)),
         metrics,
         rate_limiters,
+        heavy_limiter,
+    )
+}
+
+#[cfg(test)]
+fn router_with_state(
+    application: Router,
+    metrics: Arc<Metrics>,
+    rate_limiters: Arc<RateLimiters>,
+) -> Router {
+    router_with_limits(
+        application,
+        metrics,
+        rate_limiters,
+        Arc::new(HeavyRouteLimiter::from_env()),
     )
 }
 
@@ -1437,11 +1610,17 @@ pub async fn run() -> Result<(), &'static str> {
         metrics.attach_repository(repo.clone());
     }
     let rate_limiters = Arc::new(RateLimiters::from_env());
+    let heavy_limiter = Arc::new(HeavyRouteLimiter::from_env());
+    tracing::info!(
+        target: "luminovia_api::startup",
+        heavy_concurrency_cap = heavy_limiter.cap,
+        "configured heavy-route concurrency cap"
+    );
     let (revoke_stop_tx, revoke_stop_rx) = tokio::sync::watch::channel(false);
     let sse_hub = Arc::new(finance::portal::SseHub::new(revoke_stop_rx.clone()));
     let app = core_router(application, Arc::clone(&metrics));
     let app = finance::portal::configured(app, repository, dashboard, Arc::clone(&sse_hub))?;
-    let app = edge_layers(app, metrics, rate_limiters);
+    let app = edge_layers(app, metrics, rate_limiters, heavy_limiter);
     let app = api_log::attach(app);
     let revoke_task = auth_revocation_listener_options().map(|opts| {
         tokio::spawn(run_auth_revocation_listener(
@@ -1972,7 +2151,17 @@ mod tests {
                 "{method} {path} HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 203.0.113.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             );
             let first = exchange(address, req.as_bytes()).await;
-            assert!(first.starts_with("HTTP/1.1 200 "), "{path}: {first}");
+            let (first_headers, _) = first.split_once("\r\n\r\n").unwrap();
+            assert!(
+                first_headers.starts_with("HTTP/1.1 200 "),
+                "{path}: {first}"
+            );
+            assert_eq!(header_value(first_headers, "x-ratelimit-limit"), "1");
+            assert_eq!(header_value(first_headers, "x-ratelimit-remaining"), "0");
+            let first_reset = header_value(first_headers, "x-ratelimit-reset")
+                .parse::<u64>()
+                .unwrap();
+            assert!((1..=60).contains(&first_reset), "{path}: {first_headers}");
 
             let spoofed = format!(
                 "{method} {path} HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 203.0.113.2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
@@ -1980,8 +2169,14 @@ mod tests {
             let second = exchange(address, spoofed.as_bytes()).await;
             let (headers, body) = second.split_once("\r\n\r\n").unwrap();
             assert!(headers.starts_with("HTTP/1.1 429 "), "{path}: {headers}");
+            assert_eq!(header_value(headers, "x-ratelimit-limit"), "1");
+            assert_eq!(header_value(headers, "x-ratelimit-remaining"), "0");
             let retry_after = header_value(headers, "retry-after").parse::<u64>().unwrap();
             assert!(retry_after >= 1, "{path}: {headers}");
+            let reset = header_value(headers, "x-ratelimit-reset")
+                .parse::<u64>()
+                .unwrap();
+            assert_eq!(reset, retry_after, "{path}: {headers}");
             assert_eq!(header_value(headers, "cache-control"), "no-store");
             assert_eq!(header_value(headers, "content-type"), PROBLEM_JSON);
             let req_id = header_value(headers, "x-request-id")
@@ -2082,6 +2277,59 @@ mod tests {
             extract_client_ip(&proxy_headers, loopback, true, true),
             IpAddr::from([203, 0, 113, 7])
         );
+
+        stop.send(()).unwrap();
+        server.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn rate_limiter_decrements_remaining_header_across_burst_and_on_rejection() {
+        use axum::routing::post;
+
+        let three = Quota::per_minute(NonZeroU32::new(3).unwrap());
+        let metrics = Arc::new(Metrics::default());
+        let limiters = Arc::new(RateLimiters::with_quotas(
+            three, three, three, three, false, false,
+        ));
+        let app = router_with_state(
+            Router::new().route("/functions/v1/human-login", post(|| async { "ok" })),
+            Arc::clone(&metrics),
+            limiters,
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, signal) = oneshot::channel();
+        let server = tokio::spawn(serve(listener, app, async {
+            signal.await.expect("test sends a shutdown signal");
+        }));
+
+        let req = b"POST /functions/v1/human-login HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        for expected_remaining in ["2", "1", "0"] {
+            let resp = exchange(address, req).await;
+            let (headers, _) = resp.split_once("\r\n\r\n").unwrap();
+            assert!(headers.starts_with("HTTP/1.1 200 "), "{headers}");
+            assert_eq!(header_value(headers, "x-ratelimit-limit"), "3");
+            assert_eq!(
+                header_value(headers, "x-ratelimit-remaining"),
+                expected_remaining
+            );
+            let reset = header_value(headers, "x-ratelimit-reset")
+                .parse::<u64>()
+                .unwrap();
+            assert!((1..=60).contains(&reset), "{headers}");
+        }
+
+        let rejected = exchange(address, req).await;
+        let (headers, _) = rejected.split_once("\r\n\r\n").unwrap();
+        assert!(headers.starts_with("HTTP/1.1 429 "), "{headers}");
+        assert_eq!(header_value(headers, "x-ratelimit-limit"), "3");
+        assert_eq!(header_value(headers, "x-ratelimit-remaining"), "0");
+        let retry_after = header_value(headers, "retry-after").parse::<u64>().unwrap();
+        let reset = header_value(headers, "x-ratelimit-reset")
+            .parse::<u64>()
+            .unwrap();
+        assert!(retry_after >= 1, "{headers}");
+        assert_eq!(reset, retry_after, "{headers}");
 
         stop.send(()).unwrap();
         server.await.unwrap().unwrap();
@@ -2465,5 +2713,141 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(unauth_import.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn heavy_route_shedding_caps_concurrency_and_preserves_liveness() {
+        use axum::routing::post;
+        use tokio::sync::{Semaphore, watch};
+
+        assert_eq!(HeavyRouteLimiter::with_cap(0).cap, 1);
+        assert_eq!(HeavyRouteLimiter::with_cap(2).cap, 2);
+        assert_eq!(HeavyRouteLimiter::with_cap(99).cap, 16);
+
+        for heavy in [
+            "/functions/v1/portal-api/v1/certificate_pdf",
+            "/functions/v1/portal-api/v1/invoice_e_document",
+            "/functions/v1/portal-api/v1/sepa_payout_xml",
+            "/functions/v1/portal-api/v1/dunning_notice_pdf",
+            "/functions/v1/portal-api/v1/gdpr_self_export",
+            "/rest/v1/rpc/import_chat_archive",
+            "/rest/v1/rpc/preview_training_block_import",
+            "/rest/v1/rpc/import_training_blocks",
+            "/rest/v1/rpc/company_import_course_json",
+            "/rest/v1/rpc/company_import_course_json_batch_item",
+            "/rest/v1/rpc/course_catalogue_json_apply",
+        ] {
+            assert!(is_heavy_route(heavy), "{heavy}");
+        }
+        assert!(!is_heavy_route("/health/live"));
+        assert!(!is_heavy_route("/metrics"));
+        assert!(!is_heavy_route("/rest/v1/rpc/ordinary_op"));
+
+        let entered = Arc::new(Semaphore::new(0));
+        let (release_tx, release_rx) = watch::channel(false);
+        let entered_for_handler = Arc::clone(&entered);
+        let release_for_handler = release_rx.clone();
+
+        let metrics = Arc::new(Metrics::default());
+        let heavy_limiter = Arc::new(HeavyRouteLimiter::with_cap(2));
+        let app = api_log::attach(router_with_limits(
+            Router::new()
+                .route(
+                    "/functions/v1/portal-api/v1/certificate_pdf",
+                    post(move || {
+                        let entered = Arc::clone(&entered_for_handler);
+                        let mut release = release_for_handler.clone();
+                        async move {
+                            entered.add_permits(1);
+                            while !*release.borrow() {
+                                if release.changed().await.is_err() {
+                                    break;
+                                }
+                            }
+                            "pdf-ok"
+                        }
+                    })
+                    .options(|| async { StatusCode::NO_CONTENT }),
+                )
+                .route(
+                    "/functions/v1/portal-api/v1/invoice_e_document",
+                    post(|| async { "xml-ok" }),
+                ),
+            Arc::clone(&metrics),
+            Arc::new(RateLimiters::from_env()),
+            heavy_limiter,
+        ));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, signal) = oneshot::channel();
+        let server = tokio::spawn(serve(listener, app, async {
+            signal.await.expect("test sends a shutdown signal");
+        }));
+
+        let heavy_req = b"POST /functions/v1/portal-api/v1/certificate_pdf HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let first_task = tokio::spawn(exchange(address, heavy_req));
+        let second_task = tokio::spawn(exchange(address, heavy_req));
+
+        timeout(Duration::from_secs(5), async {
+            let _permits = entered.acquire_many(2).await.unwrap();
+        })
+        .await
+        .expect("two heavy requests did not enter handler");
+
+        // Third concurrent heavy request across heavy routes is shed with 503.
+        let shed = exchange(
+            address,
+            b"POST /functions/v1/portal-api/v1/invoice_e_document HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        let (headers, body) = shed.split_once("\r\n\r\n").unwrap();
+        assert!(headers.starts_with("HTTP/1.1 503 "), "{headers}");
+        assert_eq!(header_value(headers, "retry-after"), "5");
+        assert_eq!(header_value(headers, "cache-control"), "no-store");
+        assert_eq!(header_value(headers, "content-type"), PROBLEM_JSON);
+        let req_id = header_value(headers, "x-request-id")
+            .parse::<u64>()
+            .unwrap();
+        let problem: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(problem["status"], 503);
+        assert_eq!(problem["code"], "heavy_route_busy");
+        assert_eq!(problem["request_id"], req_id);
+
+        // OPTIONS preflight bypasses concurrency shedding.
+        let preflight = exchange(
+            address,
+            b"OPTIONS /functions/v1/portal-api/v1/certificate_pdf HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(preflight.starts_with("HTTP/1.1 204 "), "{preflight}");
+
+        // Liveness endpoint remains responsive while heavy routes are saturated.
+        let live_resp = exchange(
+            address,
+            b"GET /health/live HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        let (live_headers, live_body) = live_resp.split_once("\r\n\r\n").unwrap();
+        assert!(live_headers.starts_with("HTTP/1.1 200 "), "{live_headers}");
+        assert_eq!(live_body, "ok\n");
+
+        let rendered = metrics.render_prometheus(None);
+        assert!(
+            rendered.contains("luminovia_http_load_shed_total 1"),
+            "{rendered}"
+        );
+
+        let _ = release_tx.send(true);
+        let first_resp = first_task.await.unwrap();
+        let second_resp = second_task.await.unwrap();
+        for resp in [first_resp, second_resp] {
+            let (resp_headers, resp_body) = resp.split_once("\r\n\r\n").unwrap();
+            assert!(resp_headers.starts_with("HTTP/1.1 200 "), "{resp_headers}");
+            assert_eq!(resp_body, "pdf-ok");
+        }
+
+        stop.send(()).unwrap();
+        server.await.unwrap().unwrap();
     }
 }

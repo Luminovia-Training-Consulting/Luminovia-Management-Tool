@@ -13,6 +13,123 @@ use luminovia_domain::{
 use serde_json::Value;
 
 pub(super) const MAX_BEARER_TOKEN: usize = 16 * 1024;
+pub(super) const MEDIA_EXPOSE_HEADERS: &str =
+    "Content-Disposition,X-Avatar-Version,Accept-Ranges,Content-Range";
+
+/// Classification of the HTTP `Range` header field across all occurrences.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RangeHeader<'a> {
+    Missing,
+    Single(&'a str),
+    Duplicate,
+    InvalidEncoding,
+}
+
+pub(super) fn extract_range_header(headers: &HeaderMap) -> RangeHeader<'_> {
+    let mut values = headers.get_all(header::RANGE).iter();
+    let Some(first) = values.next() else {
+        return RangeHeader::Missing;
+    };
+    if values.next().is_some() {
+        return RangeHeader::Duplicate;
+    }
+    match first.to_str() {
+        Ok(value) => RangeHeader::Single(value),
+        Err(_) => RangeHeader::InvalidEncoding,
+    }
+}
+
+/// Outcome of parsing a single RFC 9110 §14.1.2 byte-range specifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ByteRangeParse {
+    /// Satisfiable inclusive range `start..=end` clamped to `total - 1`.
+    Range { start: u64, end: u64 },
+    /// Syntactically valid `bytes=` range that cannot be satisfied for `total`.
+    Unsatisfiable,
+    /// Invalid syntax, unsupported unit, or multi-range request (RFC 9110 §14.2: ignore).
+    Invalid,
+}
+
+fn parse_u64_digits(raw: &str) -> Option<u64> {
+    if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<u64>().ok()
+}
+
+/// Parse a single RFC 9110 §14.1.2 `bytes=` range against representation length `total`.
+pub(super) fn parse_single_byte_range(header: &str, total: u64) -> ByteRangeParse {
+    let trimmed = header.trim_matches([' ', '\t']);
+    let Some((unit, spec)) = trimmed.split_once('=') else {
+        return ByteRangeParse::Invalid;
+    };
+    if !unit.eq_ignore_ascii_case("bytes") || spec.contains(',') {
+        return ByteRangeParse::Invalid;
+    }
+    let Some((start_raw, end_raw)) = spec.split_once('-') else {
+        return ByteRangeParse::Invalid;
+    };
+    if end_raw.contains('-') {
+        return ByteRangeParse::Invalid;
+    }
+    match (start_raw, end_raw) {
+        ("", "") => ByteRangeParse::Invalid,
+        ("", suffix_raw) => {
+            let Some(suffix) = parse_u64_digits(suffix_raw) else {
+                return ByteRangeParse::Invalid;
+            };
+            if suffix == 0 || total == 0 {
+                return ByteRangeParse::Unsatisfiable;
+            }
+            ByteRangeParse::Range {
+                start: total.saturating_sub(suffix),
+                end: total - 1,
+            }
+        }
+        (start_raw, "") => {
+            let Some(start) = parse_u64_digits(start_raw) else {
+                return ByteRangeParse::Invalid;
+            };
+            if total == 0 || start >= total {
+                return ByteRangeParse::Unsatisfiable;
+            }
+            ByteRangeParse::Range {
+                start,
+                end: total - 1,
+            }
+        }
+        (start_raw, end_raw) => {
+            let (Some(start), Some(end)) = (parse_u64_digits(start_raw), parse_u64_digits(end_raw))
+            else {
+                return ByteRangeParse::Invalid;
+            };
+            if start > end {
+                return ByteRangeParse::Invalid;
+            }
+            if total == 0 || start >= total {
+                return ByteRangeParse::Unsatisfiable;
+            }
+            ByteRangeParse::Range {
+                start,
+                end: end.min(total - 1),
+            }
+        }
+    }
+}
+
+/// Return whether a MIME type supports HTTP byte-range media streaming.
+pub(super) fn is_streamable_media_mime(mime: &str) -> bool {
+    let base = mime.split(';').next().unwrap_or_default().trim();
+    if base.eq_ignore_ascii_case("video/mp4")
+        || base.eq_ignore_ascii_case("video/webm")
+        || base.eq_ignore_ascii_case("video/ogg")
+    {
+        return true;
+    }
+    base.split_once('/').is_some_and(|(top, sub)| {
+        top.eq_ignore_ascii_case("audio") && !sub.is_empty() && !sub.contains('/')
+    })
+}
 
 /// Reject ambiguous headers before passing credentials to any service.
 pub(super) fn single_header<'a>(headers: &'a HeaderMap, name: &'static str) -> Option<&'a str> {
@@ -410,5 +527,140 @@ mod tests {
                 "message": "not_found",
             })
         );
+    }
+
+    #[test]
+    fn parse_single_byte_range_handles_rfc9110_forms_and_rejections() {
+        assert_eq!(
+            parse_single_byte_range("bytes=0-0", 10),
+            ByteRangeParse::Range { start: 0, end: 0 }
+        );
+        assert_eq!(
+            parse_single_byte_range("bytes=2-5", 10),
+            ByteRangeParse::Range { start: 2, end: 5 }
+        );
+        assert_eq!(
+            parse_single_byte_range(" BYTES=5-999\t", 10),
+            ByteRangeParse::Range { start: 5, end: 9 }
+        );
+        assert_eq!(
+            parse_single_byte_range("bytes=000-003", 10),
+            ByteRangeParse::Range { start: 0, end: 3 }
+        );
+        assert_eq!(
+            parse_single_byte_range("bytes=7-", 10),
+            ByteRangeParse::Range { start: 7, end: 9 }
+        );
+        assert_eq!(
+            parse_single_byte_range("bytes=-4", 10),
+            ByteRangeParse::Range { start: 6, end: 9 }
+        );
+        assert_eq!(
+            parse_single_byte_range("bytes=-25", 10),
+            ByteRangeParse::Range { start: 0, end: 9 }
+        );
+
+        // Unsatisfiable ranges -> 416.
+        for (raw, total) in [
+            ("bytes=10-12", 10),
+            ("bytes=10-", 10),
+            ("bytes=-0", 10),
+            ("bytes=0-0", 0),
+            ("bytes=0-", 0),
+            ("bytes=-5", 0),
+        ] {
+            assert_eq!(
+                parse_single_byte_range(raw, total),
+                ByteRangeParse::Unsatisfiable,
+                "{raw} / {total}"
+            );
+        }
+
+        // Invalid syntax / multi-range / unsupported units -> ignored (200 OK).
+        for invalid in [
+            "",
+            "bytes=",
+            "bytes=-",
+            "bytes=0-1, 3-4",
+            "bytes=0-1,",
+            "bytes=1-2-3",
+            "bytes=6-3",
+            "bytes= 0-1",
+            "bytes=0 -1",
+            "bytes=+0-1",
+            "bytes=-abc",
+            "bytes=999999999999999999999999-",
+            "items=0-2",
+            "0-2",
+        ] {
+            assert_eq!(
+                parse_single_byte_range(invalid, 10),
+                ByteRangeParse::Invalid,
+                "{invalid}"
+            );
+        }
+        assert_eq!(
+            parse_single_byte_range("bytes=5-2", 0),
+            ByteRangeParse::Invalid
+        );
+    }
+
+    #[test]
+    fn extract_range_header_distinguishes_missing_single_duplicate_and_invalid_encoding() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(extract_range_header(&headers), RangeHeader::Missing);
+
+        headers.insert(header::RANGE, HeaderValue::from_static("bytes=0-3"));
+        assert_eq!(
+            extract_range_header(&headers),
+            RangeHeader::Single("bytes=0-3")
+        );
+
+        headers.append(header::RANGE, HeaderValue::from_static("bytes=4-7"));
+        assert_eq!(extract_range_header(&headers), RangeHeader::Duplicate);
+
+        headers.insert(header::RANGE, HeaderValue::from_bytes(&[0xff]).unwrap());
+        assert_eq!(extract_range_header(&headers), RangeHeader::InvalidEncoding);
+    }
+
+    #[test]
+    fn is_streamable_media_mime_and_media_cors_exposure() {
+        for allowed in [
+            "video/mp4",
+            "VIDEO/MP4; codecs=\"avc1.42E01E\"",
+            "video/webm",
+            "video/ogg; codecs=theora",
+            "audio/mpeg",
+            "audio/mp4; codecs=\"mp4a.40.2\"",
+            "audio/ogg",
+            "audio/wav",
+            "AUDIO/WEBM",
+        ] {
+            assert!(is_streamable_media_mime(allowed), "{allowed}");
+        }
+        for rejected in [
+            "",
+            "application/pdf",
+            "image/png",
+            "video/quicktime",
+            "application/mp4",
+            "audio/",
+            "audio/mpeg/extra",
+        ] {
+            assert!(!is_streamable_media_mime(rejected), "{rejected}");
+        }
+
+        let cors = cors_headers(
+            "https://portal.test",
+            "POST, OPTIONS",
+            Some(MEDIA_EXPOSE_HEADERS),
+        );
+        let expose = cors[header::ACCESS_CONTROL_EXPOSE_HEADERS]
+            .to_str()
+            .unwrap();
+        assert!(expose.contains("Accept-Ranges"));
+        assert!(expose.contains("Content-Range"));
+        assert!(expose.contains("Content-Disposition"));
+        assert!(expose.contains("X-Avatar-Version"));
     }
 }

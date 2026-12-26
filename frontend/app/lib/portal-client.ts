@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { abortSignalAny, abortSignalTimeout } from './abort-signal'
+import { recordResponseRequestId } from './request-correlation'
 
 /** Same public configuration contract as the existing browser client. */
 export function portalClient(url: unknown, key: unknown): SupabaseClient | null {
@@ -96,8 +97,11 @@ export function portalClient(url: unknown, key: unknown): SupabaseClient | null 
             ...(credentials !== undefined ? { credentials } : {}),
           })
           if (response.status === 404) {
-            return fetch(input, { ...init, signal })
+            const fallback = await fetch(input, { ...init, signal })
+            recordResponseRequestId(fallback)
+            return fallback
           }
+          recordResponseRequestId(response)
           return response
         }
         if (
@@ -106,10 +110,16 @@ export function portalClient(url: unknown, key: unknown): SupabaseClient | null 
           parsed.pathname === refreshTokenPath &&
           parsed.searchParams.get('grant_type') === 'refresh_token'
         ) {
-          return withRefreshLock(signal, () => fetch(input, { ...init, signal }))
+          return withRefreshLock(signal, async () => {
+            const response = await fetch(input, { ...init, signal })
+            recordResponseRequestId(response)
+            return response
+          })
         }
       }
-      return fetch(input, { ...init, signal })
+      const response = await fetch(input, { ...init, signal })
+      recordResponseRequestId(response)
+      return response
     }
     return createClient(endpoint.href, key, {
       global: { fetch: timedFetch },

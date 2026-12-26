@@ -1,0 +1,18 @@
+[Unit]
+Description=Luminovia loopback health and disk usage canary
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/luminovia/observability.env
+ExecStart=/opt/luminovia-portal/source/deploy/hostinger/maintenance/luminovia-health-canary.sh
+TimeoutStartSec=30s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictSUIDSGID=true
+StandardOutput=journal
+StandardError=journal

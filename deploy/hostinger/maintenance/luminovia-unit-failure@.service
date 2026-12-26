@@ -1,0 +1,18 @@
+[Unit]
+Description=Send Luminovia alert on systemd unit failure (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/luminovia/observability.env
+ExecStart=/bin/sh -c 'unit="$1"; host="$(hostname -s 2>/dev/null || hostname || echo unknown)"; msg="unit failed: ${unit} on ${host}"; logger -t luminovia-alert "$msg"; if [ -n "${LUMINOVIA_ALERT_WEBHOOK_URL:-}" ]; then safe="$(printf "%%s" "$msg" | tr -cd "A-Za-z0-9._:@ -")"; body="$(printf "{\\042text\\042:\\042%%s\\042}" "$safe")"; curl -fsS --max-time 8 -H "Content-Type: application/json" -d "$body" "${LUMINOVIA_ALERT_WEBHOOK_URL}" >/dev/null 2>&1 || true; fi' _ %i
+TimeoutStartSec=20s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictSUIDSGID=true
+StandardOutput=journal
+StandardError=journal

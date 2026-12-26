@@ -477,73 +477,107 @@ mod file_download_http {
     //! Response adapter for file downloads on the shared document HTTP service.
     pub(super) use super::document_http::Service;
 
-    use super::uuid as valid_uuid;
+    use super::{
+        file_download_flow::{DownloadBody, DownloadReply},
+        http_common::{self, ByteRangeParse, RangeHeader},
+        uuid as valid_uuid,
+    };
     use axum::{
         body::Body,
-        http::{HeaderValue, StatusCode, header},
+        http::{HeaderMap, HeaderValue, StatusCode, header},
         response::{IntoResponse, Response},
     };
     use serde_json::Value;
+    use std::{
+        io,
+        pin::Pin,
+        task::{Context, Poll},
+    };
 
-    pub(super) async fn handle(
+    struct ByteRangeBody<B> {
+        inner: B,
+        skip: u64,
+        remaining: u64,
+    }
+
+    impl<B> http_body::Body for ByteRangeBody<B>
+    where
+        B: http_body::Body<Data = bytes::Bytes, Error = io::Error> + Unpin,
+    {
+        type Data = bytes::Bytes;
+        type Error = io::Error;
+
+        fn is_end_stream(&self) -> bool {
+            self.remaining == 0 || self.inner.is_end_stream()
+        }
+
+        fn size_hint(&self) -> http_body::SizeHint {
+            http_body::SizeHint::with_exact(self.remaining)
+        }
+
+        fn poll_frame(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
+            let this = self.get_mut();
+            while this.remaining > 0 {
+                match Pin::new(&mut this.inner).poll_frame(cx) {
+                    Poll::Pending => return Poll::Pending,
+                    Poll::Ready(Some(Err(err))) => return Poll::Ready(Some(Err(err))),
+                    Poll::Ready(None) => {
+                        return Poll::Ready(Some(Err(io::Error::new(
+                            io::ErrorKind::UnexpectedEof,
+                            "byte range truncated",
+                        ))));
+                    }
+                    Poll::Ready(Some(Ok(frame))) => {
+                        let Ok(mut data) = frame.into_data() else {
+                            continue;
+                        };
+                        if this.skip > 0 {
+                            let data_len = data.len() as u64;
+                            if data_len <= this.skip {
+                                this.skip -= data_len;
+                                continue;
+                            }
+                            let drop_len = this.skip as usize;
+                            this.skip = 0;
+                            data = data.slice(drop_len..);
+                        }
+                        if data.is_empty() {
+                            continue;
+                        }
+                        let take = (data.len() as u64).min(this.remaining) as usize;
+                        let slice = if take == data.len() {
+                            data
+                        } else {
+                            data.slice(..take)
+                        };
+                        this.remaining -= take as u64;
+                        return Poll::Ready(Some(Ok(http_body::Frame::data(slice))));
+                    }
+                }
+            }
+            Poll::Ready(None)
+        }
+    }
+
+    pub(super) async fn handle_with_range(
         service: &Service,
         token: &str,
         actor: &str,
         input: &Value,
+        request_headers: Option<&HeaderMap>,
     ) -> Response {
         match super::file_download_flow::handle(service, token, actor, input).await {
             Ok(reply) => {
                 if input["action"] == "job_source_available"
-                    && matches!(reply.body, super::file_download_flow::DownloadBody::Empty)
+                    && matches!(reply.body, DownloadBody::Empty)
                 {
                     return (StatusCode::NO_CONTENT, Body::empty()).into_response();
                 }
                 let avatar = input["action"] == "avatar";
-                let disposition = if avatar {
-                    "inline; filename=\"avatar.png\"".to_owned()
-                } else {
-                    reply.meta.clone()
-                };
-                let (Ok(mime), Ok(disposition)) = (
-                    HeaderValue::from_str(&reply.mime),
-                    HeaderValue::from_str(&disposition),
-                ) else {
-                    return error(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
-                };
-                let body = match reply.body {
-                    super::file_download_flow::DownloadBody::Empty => Body::empty(),
-                    super::file_download_flow::DownloadBody::Bytes(bytes) => Body::from(bytes),
-                    super::file_download_flow::DownloadBody::Stream(stream) => Body::new(*stream),
-                };
-                let mut response = Response::new(body);
-                *response.status_mut() = StatusCode::OK;
-                let headers = response.headers_mut();
-                headers.insert(header::CONTENT_TYPE, mime);
-                headers.insert(header::CONTENT_DISPOSITION, disposition);
-                headers.insert(
-                    header::HeaderName::from_static("content-security-policy"),
-                    HeaderValue::from_static("default-src 'none'; sandbox"),
-                );
-                if let Some(len) = reply.content_length
-                    && let Ok(value) = HeaderValue::from_str(&len.to_string())
-                {
-                    headers.insert(header::CONTENT_LENGTH, value);
-                }
-                if let Some(etag) = reply.etag
-                    && let Ok(value) = HeaderValue::from_str(&etag)
-                {
-                    headers.insert(header::ETAG, value);
-                }
-                if avatar {
-                    if !valid_uuid(&reply.meta) {
-                        return error(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
-                    }
-                    let Ok(version) = HeaderValue::from_str(&reply.meta) else {
-                        return error(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
-                    };
-                    headers.insert(header::HeaderName::from_static("x-avatar-version"), version);
-                }
-                response
+                build_response(reply, avatar, request_headers)
             }
             Err((status, message)) => error(
                 StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
@@ -552,8 +586,396 @@ mod file_download_http {
         }
     }
 
+    fn build_response(
+        reply: DownloadReply,
+        avatar: bool,
+        request_headers: Option<&HeaderMap>,
+    ) -> Response {
+        let disposition = if avatar {
+            "inline; filename=\"avatar.png\"".to_owned()
+        } else {
+            reply.meta.clone()
+        };
+        let (Ok(mime), Ok(disposition)) = (
+            HeaderValue::from_str(&reply.mime),
+            HeaderValue::from_str(&disposition),
+        ) else {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
+        };
+        let mut headers = HeaderMap::new();
+        headers.insert(header::CONTENT_TYPE, mime);
+        headers.insert(header::CONTENT_DISPOSITION, disposition);
+        headers.insert(
+            header::HeaderName::from_static("content-security-policy"),
+            HeaderValue::from_static("default-src 'none'; sandbox"),
+        );
+        if let Some(etag) = reply.etag
+            && let Ok(value) = HeaderValue::from_str(&etag)
+        {
+            headers.insert(header::ETAG, value);
+        }
+        if avatar {
+            if !valid_uuid(&reply.meta) {
+                return error(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
+            }
+            let Ok(version) = HeaderValue::from_str(&reply.meta) else {
+                return error(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
+            };
+            headers.insert(header::HeaderName::from_static("x-avatar-version"), version);
+        }
+        if !http_common::is_streamable_media_mime(&reply.mime) {
+            if let Some(len) = reply.content_length
+                && let Ok(value) = HeaderValue::from_str(&len.to_string())
+            {
+                headers.insert(header::CONTENT_LENGTH, value);
+            }
+            let body = match reply.body {
+                DownloadBody::Empty => Body::empty(),
+                DownloadBody::Bytes(bytes) => Body::from(bytes),
+                DownloadBody::Stream(stream) => Body::new(*stream),
+            };
+            return http_common::body_response(StatusCode::OK, body, headers);
+        }
+
+        headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+        headers.insert(
+            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+            HeaderValue::from_static(http_common::MEDIA_EXPOSE_HEADERS),
+        );
+        http_common::secure_headers(&mut headers, None);
+
+        let total = match &reply.body {
+            DownloadBody::Empty => Some(0),
+            DownloadBody::Bytes(bytes) => Some(bytes.len() as u64),
+            DownloadBody::Stream(stream) => {
+                reply.content_length.or_else(|| stream.content_length())
+            }
+        };
+
+        let range_header = request_headers
+            .map(http_common::extract_range_header)
+            .unwrap_or(RangeHeader::Missing);
+
+        match range_header {
+            RangeHeader::Duplicate => return error(StatusCode::BAD_REQUEST, "invalid_request"),
+            RangeHeader::Missing | RangeHeader::InvalidEncoding => {}
+            RangeHeader::Single(raw) => {
+                if let Some(total) = total {
+                    match http_common::parse_single_byte_range(raw, total) {
+                        ByteRangeParse::Invalid => {}
+                        ByteRangeParse::Unsatisfiable => {
+                            return unsatisfiable_response(headers, total);
+                        }
+                        ByteRangeParse::Range { start, end } => {
+                            let content_len = (end - start).saturating_add(1);
+                            let Ok(content_range) =
+                                HeaderValue::from_str(&format!("bytes {start}-{end}/{total}"))
+                            else {
+                                return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error");
+                            };
+                            let body = match reply.body {
+                                DownloadBody::Empty => {
+                                    return unsatisfiable_response(headers, total);
+                                }
+                                DownloadBody::Bytes(bytes) => {
+                                    let (Ok(start_idx), Ok(end_idx)) =
+                                        (usize::try_from(start), usize::try_from(end))
+                                    else {
+                                        return unsatisfiable_response(headers, total);
+                                    };
+                                    let Some(slice) = bytes.get(start_idx..=end_idx) else {
+                                        return unsatisfiable_response(headers, total);
+                                    };
+                                    Body::from(slice.to_vec())
+                                }
+                                DownloadBody::Stream(stream) => Body::new(ByteRangeBody {
+                                    inner: *stream,
+                                    skip: start,
+                                    remaining: content_len,
+                                }),
+                            };
+                            headers.insert(header::CONTENT_RANGE, content_range);
+                            headers.insert(header::CONTENT_LENGTH, HeaderValue::from(content_len));
+                            return http_common::body_response(
+                                StatusCode::PARTIAL_CONTENT,
+                                body,
+                                headers,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(len) = total {
+            headers.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+        }
+        let body = match reply.body {
+            DownloadBody::Empty => Body::empty(),
+            DownloadBody::Bytes(bytes) => Body::from(bytes),
+            DownloadBody::Stream(stream) => Body::new(*stream),
+        };
+        http_common::body_response(StatusCode::OK, body, headers)
+    }
+
+    fn unsatisfiable_response(mut headers: HeaderMap, total: u64) -> Response {
+        headers.remove(header::CONTENT_TYPE);
+        headers.remove(header::CONTENT_DISPOSITION);
+        let Ok(content_range) = HeaderValue::from_str(&format!("bytes */{total}")) else {
+            return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error");
+        };
+        headers.insert(header::CONTENT_RANGE, content_range);
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static("0"));
+        http_common::body_response(StatusCode::RANGE_NOT_SATISFIABLE, Body::empty(), headers)
+    }
+
     fn error(status: StatusCode, message: &str) -> Response {
         luminovia_domain::problem::ApiError::from_slug(status, message).into_response()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use http_body_util::BodyExt;
+        use std::collections::VecDeque;
+
+        struct ChunkedBody {
+            chunks: VecDeque<bytes::Bytes>,
+        }
+
+        impl http_body::Body for ChunkedBody {
+            type Data = bytes::Bytes;
+            type Error = io::Error;
+
+            fn is_end_stream(&self) -> bool {
+                self.chunks.is_empty()
+            }
+
+            fn poll_frame(
+                self: Pin<&mut Self>,
+                _cx: &mut Context<'_>,
+            ) -> Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
+                Poll::Ready(
+                    self.get_mut()
+                        .chunks
+                        .pop_front()
+                        .map(|chunk| Ok(http_body::Frame::data(chunk))),
+                )
+            }
+        }
+
+        fn media_reply(mime: &str, body: Vec<u8>) -> DownloadReply {
+            let len = body.len() as u64;
+            DownloadReply {
+                body: DownloadBody::Bytes(body),
+                mime: mime.to_owned(),
+                meta: "inline; filename=\"clip.mp4\"".to_owned(),
+                content_length: Some(len),
+                etag: Some("\"abc123\"".to_owned()),
+            }
+        }
+
+        #[tokio::test]
+        async fn streamable_media_supports_full_partial_unsatisfiable_invalid_and_duplicate_ranges()
+        {
+            let payload = b"0123456789".to_vec();
+
+            // 200 OK without Range advertises Accept-Ranges and CORS exposure.
+            let full = build_response(media_reply("video/mp4", payload.clone()), false, None);
+            assert_eq!(full.status(), StatusCode::OK);
+            assert_eq!(full.headers()[header::ACCEPT_RANGES], "bytes");
+            assert_eq!(full.headers()[header::CONTENT_LENGTH], "10");
+            assert_eq!(full.headers()[header::CONTENT_TYPE], "video/mp4");
+            assert_eq!(
+                full.headers()[header::CONTENT_DISPOSITION],
+                "inline; filename=\"clip.mp4\""
+            );
+            assert_eq!(full.headers()[header::CACHE_CONTROL], "no-store, private");
+            assert_eq!(full.headers()[header::ETAG], "\"abc123\"");
+            let exposed = full.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS]
+                .to_str()
+                .unwrap();
+            assert!(exposed.contains("Accept-Ranges"));
+            assert!(exposed.contains("Content-Range"));
+            assert_eq!(
+                full.into_body()
+                    .collect()
+                    .await
+                    .unwrap()
+                    .to_bytes()
+                    .as_ref(),
+                payload.as_slice()
+            );
+
+            // 206 Partial Content for bounded, clamped, open-ended, and suffix ranges.
+            for (range, expected_range, expected_body) in [
+                ("bytes=2-5", "bytes 2-5/10", b"2345".as_slice()),
+                ("bytes=7-99", "bytes 7-9/10", b"789".as_slice()),
+                ("bytes=6-", "bytes 6-9/10", b"6789".as_slice()),
+                ("bytes=-3", "bytes 7-9/10", b"789".as_slice()),
+                ("bytes=-50", "bytes 0-9/10", b"0123456789".as_slice()),
+            ] {
+                let mut req_headers = HeaderMap::new();
+                req_headers.insert(header::RANGE, HeaderValue::from_str(range).unwrap());
+                let resp = build_response(
+                    media_reply("video/webm; codecs=vp9", payload.clone()),
+                    false,
+                    Some(&req_headers),
+                );
+                assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT, "{range}");
+                assert_eq!(resp.headers()[header::ACCEPT_RANGES], "bytes");
+                assert_eq!(resp.headers()[header::CONTENT_RANGE], expected_range);
+                assert_eq!(
+                    resp.headers()[header::CONTENT_LENGTH],
+                    expected_body.len().to_string().as_str()
+                );
+                assert_eq!(
+                    resp.headers()[header::CONTENT_TYPE],
+                    "video/webm; codecs=vp9"
+                );
+                assert_eq!(
+                    resp.headers()[header::CONTENT_DISPOSITION],
+                    "inline; filename=\"clip.mp4\""
+                );
+                assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store, private");
+                assert_eq!(resp.headers()[header::ETAG], "\"abc123\"");
+                assert_eq!(
+                    resp.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS],
+                    http_common::MEDIA_EXPOSE_HEADERS
+                );
+                assert_eq!(
+                    resp.into_body()
+                        .collect()
+                        .await
+                        .unwrap()
+                        .to_bytes()
+                        .as_ref(),
+                    expected_body
+                );
+            }
+
+            // 416 Range Not Satisfiable returns Content-Range: bytes */total and empty body.
+            for (body, range, expected_cr) in [
+                (payload.clone(), "bytes=10-12", "bytes */10"),
+                (payload.clone(), "bytes=-0", "bytes */10"),
+                (Vec::new(), "bytes=0-0", "bytes */0"),
+            ] {
+                let mut req_headers = HeaderMap::new();
+                req_headers.insert(header::RANGE, HeaderValue::from_str(range).unwrap());
+                let resp =
+                    build_response(media_reply("audio/mpeg", body), false, Some(&req_headers));
+                assert_eq!(resp.status(), StatusCode::RANGE_NOT_SATISFIABLE, "{range}");
+                assert_eq!(resp.headers()[header::CONTENT_RANGE], expected_cr);
+                assert_eq!(resp.headers()[header::ACCEPT_RANGES], "bytes");
+                assert_eq!(resp.headers()[header::CONTENT_LENGTH], "0");
+                assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store, private");
+                assert_eq!(resp.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+                assert!(resp.headers().get(header::CONTENT_TYPE).is_none());
+                assert!(resp.headers().get(header::CONTENT_DISPOSITION).is_none());
+                assert!(
+                    resp.into_body()
+                        .collect()
+                        .await
+                        .unwrap()
+                        .to_bytes()
+                        .is_empty()
+                );
+            }
+
+            // Invalid Range syntax is ignored and falls back to 200 OK full body (RFC 9110 §14.2).
+            for invalid in ["bytes=0-1, 3-4", "bytes=5-2", "bytes=-", "items=0-2"] {
+                let mut req_headers = HeaderMap::new();
+                req_headers.insert(header::RANGE, HeaderValue::from_str(invalid).unwrap());
+                let resp = build_response(
+                    media_reply("video/ogg", payload.clone()),
+                    false,
+                    Some(&req_headers),
+                );
+                assert_eq!(resp.status(), StatusCode::OK, "{invalid}");
+                assert_eq!(resp.headers()[header::ACCEPT_RANGES], "bytes");
+                assert_eq!(resp.headers()[header::CONTENT_LENGTH], "10");
+                assert_eq!(
+                    resp.into_body()
+                        .collect()
+                        .await
+                        .unwrap()
+                        .to_bytes()
+                        .as_ref(),
+                    payload.as_slice()
+                );
+            }
+
+            // Duplicate Range headers are rejected cleanly with 400 Bad Request.
+            let mut dup_headers = HeaderMap::new();
+            dup_headers.append(header::RANGE, HeaderValue::from_static("bytes=0-1"));
+            dup_headers.append(header::RANGE, HeaderValue::from_static("bytes=2-3"));
+            let dup = build_response(media_reply("video/mp4", payload), false, Some(&dup_headers));
+            assert_eq!(dup.status(), StatusCode::BAD_REQUEST);
+        }
+
+        #[tokio::test]
+        async fn non_media_downloads_keep_existing_behavior_without_range_headers() {
+            let mut req_headers = HeaderMap::new();
+            req_headers.insert(header::RANGE, HeaderValue::from_static("bytes=0-3"));
+            let resp = build_response(
+                DownloadReply {
+                    body: DownloadBody::Bytes(b"%PDF-1.7".to_vec()),
+                    mime: "application/pdf".to_owned(),
+                    meta: "attachment; filename=\"doc.pdf\"".to_owned(),
+                    content_length: Some(8),
+                    etag: None,
+                },
+                false,
+                Some(&req_headers),
+            );
+            assert_eq!(resp.status(), StatusCode::OK);
+            assert!(resp.headers().get(header::ACCEPT_RANGES).is_none());
+            assert!(resp.headers().get(header::CONTENT_RANGE).is_none());
+            assert!(
+                resp.headers()
+                    .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+                    .is_none()
+            );
+            assert_eq!(resp.headers()[header::CONTENT_LENGTH], "8");
+            assert_eq!(
+                resp.into_body()
+                    .collect()
+                    .await
+                    .unwrap()
+                    .to_bytes()
+                    .as_ref(),
+                b"%PDF-1.7"
+            );
+        }
+
+        #[tokio::test]
+        async fn byte_range_body_slices_across_multiple_chunks_and_detects_truncation() {
+            let stream = ByteRangeBody {
+                inner: ChunkedBody {
+                    chunks: VecDeque::from([
+                        bytes::Bytes::from_static(b"012"),
+                        bytes::Bytes::from_static(b""),
+                        bytes::Bytes::from_static(b"3456"),
+                        bytes::Bytes::from_static(b"789"),
+                    ]),
+                },
+                skip: 2,
+                remaining: 6,
+            };
+            assert_eq!(http_body::Body::size_hint(&stream).exact(), Some(6));
+            let bytes = Body::new(stream).collect().await.unwrap().to_bytes();
+            assert_eq!(bytes.as_ref(), b"234567");
+
+            let truncated = ByteRangeBody {
+                inner: ChunkedBody {
+                    chunks: VecDeque::from([bytes::Bytes::from_static(b"0123")]),
+                },
+                skip: 2,
+                remaining: 5,
+            };
+            let err = Body::new(truncated).collect().await.unwrap_err();
+            assert!(err.to_string().contains("byte range truncated"));
+        }
     }
 }
 mod file_download_job;

@@ -17,6 +17,7 @@ export default {
       '/analytics': '/finance/analytics',
       '/analytics/learning': '/finance/analytics/learning',
       '/learning/analytics': '/learning-analytics',
+      '/lms/programmes': '/lms/programs',
     }
     const aliases: RouteRecordRaw[] = Object.entries(mappings).map(([path, target]) => ({
       path,

@@ -102,7 +102,7 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
     let mut cors = http_common::cors_headers(
         &expected_origin,
         "POST, OPTIONS",
-        Some("Content-Disposition,X-Avatar-Version"),
+        Some(http_common::MEDIA_EXPOSE_HEADERS),
     );
     match request.method().as_str() {
         "OPTIONS" => {
@@ -173,6 +173,7 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
             );
         }
     }
+    let range_headers = files.then(|| headers.clone());
     let body = match read_json(request.into_body()).await {
         Ok(value) if value.is_object() => value,
         Err(ReadJsonError::TooLarge) if files => {
@@ -186,7 +187,14 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
         }
         match service.authenticate(&token).await {
             Ok(Some(actor)) => {
-                super::file_download_http::handle(service, &token, &actor, &body).await
+                super::file_download_http::handle_with_range(
+                    service,
+                    &token,
+                    &actor,
+                    &body,
+                    range_headers.as_ref(),
+                )
+                .await
             }
             Ok(None) => error(
                 StatusCode::UNAUTHORIZED,

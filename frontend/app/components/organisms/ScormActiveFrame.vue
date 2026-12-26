@@ -9,7 +9,17 @@ import {
   type ScormCommitPayload,
   type ScormRuntimeState,
 } from '~/lib/scorm-course'
+import {
+  cmi5MoveOnLabels,
+  createScorm2004ApiBridge,
+  normalizeScorm2004Cmi,
+  type Cmi5MoveOn,
+  type Scorm2004ApiBridge,
+  type Scorm2004Cmi,
+} from '~/lib/lms-advanced'
 import { fromSelectValue, selectItem, type PortalSelectItem } from '~/lib/select-items'
+
+type ScormWindow = Window & { API_1484_11?: Scorm2004ApiBridge }
 
 const props = defineProps<{
   summary: CourseScormPackage
@@ -22,11 +32,14 @@ const props = defineProps<{
   runtimeError: boolean
   saving: boolean
   saved: boolean
+  scormVersion?: '1.2' | '2004'
+  cmi5?: { registration?: string; activityId?: string; moveOn?: Cmi5MoveOn }
 }>()
 
 const emit = defineEmits<{
   selectLesson: [lessonId: string]
   commit: [cmi: ScormCommitPayload]
+  commit2004: [cmi: Scorm2004Cmi]
   frameError: []
 }>()
 
@@ -35,6 +48,7 @@ const assetFormat = ref<'blob' | 'bytes' | null>(null)
 const frameStatus = ref<'loading' | 'playing' | 'error'>('loading')
 let readyTimer: ReturnType<typeof setTimeout> | undefined
 let sentLaunch = false
+let prevApi1484: Scorm2004ApiBridge | undefined
 
 const lessonItems = computed<PortalSelectItem[]>(() =>
   props.summary.lessons.map((lesson) => selectItem(lesson.title, lesson.id)),
@@ -43,6 +57,26 @@ const activeLesson = computed(() => props.summary.lessons.find((lesson) => lesso
 const launchPath = computed(
   () => props.archive?.launches.find((launch) => launch.id === props.lessonId)?.path,
 )
+
+function mountApi1484() {
+  const win = window as ScormWindow
+  if (prevApi1484 === undefined) prevApi1484 = win.API_1484_11
+  const cmi = props.runtimeState?.cmi
+  const location = cmi?.['cmi.location'] ?? cmi?.['cmi.core.lesson_location'] ?? ''
+  win.API_1484_11 = createScorm2004ApiBridge(
+    { location, suspend_data: cmi?.['cmi.suspend_data'] ?? '' },
+    (next) => {
+      if (props.runtimeState?.can_write) emit('commit2004', next)
+    },
+  )
+}
+
+function unmountApi1484() {
+  const win = window as ScormWindow
+  if (prevApi1484 !== undefined) win.API_1484_11 = prevApi1484
+  else delete win.API_1484_11
+  prevApi1484 = undefined
+}
 
 function clearTimer() {
   if (readyTimer !== undefined) {
@@ -54,7 +88,7 @@ function clearTimer() {
 function sendHello() {
   if (!props.runtimeUrl) return
   frame.value?.contentWindow?.postMessage(
-    { type: 'scorm:hello', launch: props.launchId },
+    { type: 'scorm:hello', launch: props.launchId, standard: props.scormVersion ?? '1.2' },
     props.runtimeUrl.origin,
   )
 }
@@ -84,6 +118,8 @@ async function transferAssets() {
       {
         type: 'scorm:launch',
         launch: props.launchId,
+        standard: props.scormVersion ?? '1.2',
+        cmi5: props.cmi5 ?? null,
         files: assets,
         path,
         cmi: state.cmi,
@@ -135,6 +171,15 @@ function handleMessage(event: MessageEvent) {
   if (data.type === 'scorm:commit' && props.runtimeState?.can_write) {
     const parsed = scormCommitPayloadSchema.safeParse(data.cmi)
     if (parsed.success) emit('commit', parsed.data)
+    return
+  }
+  if (
+    data.type === 'scorm2004:commit' &&
+    props.runtimeState?.can_write &&
+    data.cmi &&
+    typeof data.cmi === 'object'
+  ) {
+    emit('commit2004', normalizeScorm2004Cmi(data.cmi as Partial<Scorm2004Cmi>))
   }
 }
 
@@ -160,12 +205,14 @@ watch([assetFormat, () => props.runtimeState, () => props.archive, launchPath], 
 })
 
 onMounted(() => {
+  mountApi1484()
   window.addEventListener('message', handleMessage)
 })
 
 onBeforeUnmount(() => {
   clearTimer()
   window.removeEventListener('message', handleMessage)
+  unmountApi1484()
 })
 
 const hasError = computed(
@@ -179,6 +226,12 @@ const hasError = computed(
 
 <template>
   <div class="grid min-w-0 gap-3">
+    <div v-if="scormVersion === '2004' || cmi5" class="flex flex-wrap gap-1.5">
+      <UBadge v-if="scormVersion === '2004'" color="info" variant="subtle">SCORM 2004 (API_1484_11)</UBadge>
+      <UBadge v-if="cmi5" color="primary" variant="subtle">
+        cmi5{{ cmi5.moveOn ? ` · ${cmi5MoveOnLabels[cmi5.moveOn]}` : '' }}
+      </UBadge>
+    </div>
     <UFormField label="Lektion wählen">
       <USelect
         :model-value="lessonId"

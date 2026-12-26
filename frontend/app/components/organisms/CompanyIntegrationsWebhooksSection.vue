@@ -5,6 +5,7 @@ import PortalToggleGroup, { type ToggleGroupChoice } from '~/components/atoms/Po
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import type { CompanyWebhook, IntegrationKey } from '~/lib/company-integrations'
+import { canReplayFailedDeliveries } from '~/lib/compliance-security'
 import { formatDateTimeDe } from '~/lib/format-cache'
 
 const props = defineProps<{
@@ -36,6 +37,7 @@ const emit = defineEmits<{
   toggleSelect: [id: string, selected: boolean]
   copy: [kind: string, text: string]
   requestRevoke: [hook: CompanyWebhook]
+  replayDlq: [hook: CompanyWebhook]
   'update:deliveryStatusFilter': [value: unknown]
   'update:hookType': [value: unknown]
   'update:hookKeyId': [value: string]
@@ -217,17 +219,34 @@ function deliveryLabel(state: string): string {
                 @click="emit('copy', 'hookid:' + hook.id, hook.id)"
               />
             </div>
-            <UButton
-              v-if="hook.active"
-              size="sm"
-              color="neutral"
-              variant="ghost"
-              class="rounded-full text-danger hover:bg-danger/10 hover:text-danger"
-              :disabled="busy"
-              @click="emit('requestRevoke', hook)"
+            <div
+              v-if="canReplayFailedDeliveries(failedDeliveriesCount(hook)) || hook.active"
+              class="flex flex-wrap items-center gap-1"
             >
-              Widerrufen
-            </UButton>
+              <UButton
+                v-if="canReplayFailedDeliveries(failedDeliveriesCount(hook))"
+                size="sm"
+                color="warning"
+                variant="soft"
+                icon="i-lucide-rotate-ccw"
+                class="rounded-full"
+                :disabled="busy"
+                @click="emit('replayDlq', hook)"
+              >
+                Fehlgeschlagene erneut senden
+              </UButton>
+              <UButton
+                v-if="hook.active"
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                class="rounded-full text-danger hover:bg-danger/10 hover:text-danger"
+                :disabled="busy"
+                @click="emit('requestRevoke', hook)"
+              >
+                Widerrufen
+              </UButton>
+            </div>
           </div>
           <p class="text-xs text-muted tabular-nums">
             Schlüssel: {{ hook.integration_label }} · Erstellt: {{ formatDateTimeDe(hook.created_at) }}

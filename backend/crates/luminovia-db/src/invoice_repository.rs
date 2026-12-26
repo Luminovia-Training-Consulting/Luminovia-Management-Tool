@@ -471,6 +471,12 @@ mod png {
         Some((width, height))
     }
 }
+mod platform_compliance_dao;
+pub use platform_compliance_dao::{
+    AuthSessionEntry, AuthSessionRevokeOutcome, AuthSessionsOutcome, ComplianceDaoError,
+    DEFAULT_DLQ_LIST_LIMIT, MAX_DLQ_LIST_LIMIT, MAX_DLQ_REPLAY_IDS, WebhookDlqEntry,
+    WebhookDlqReplayOutcome,
+};
 pub(crate) mod portal;
 pub(crate) mod profiles;
 pub use profiles::account_hooks;
@@ -1208,6 +1214,83 @@ impl InvoiceRepository {
     pub async fn emit_cache_invalidate(&self, payload: &str) -> Result<(), sqlx::Error> {
         let mut conn = self.reader.acquire().await?;
         crate::storage::emit_pg_notify(&mut conn, "luminovia_cache_invalidate", payload).await
+    }
+
+    /// List failed webhook deliveries scoped to the caller's authorized company hooks.
+    pub async fn list_webhook_dlq(
+        &self,
+        session: &InvoiceSession,
+        company_id: &str,
+        subscription_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<WebhookDlqEntry>, ComplianceDaoError> {
+        platform_compliance_dao::list_webhook_dlq(self, session, company_id, subscription_id, limit)
+            .await
+    }
+
+    /// Replay up to `MAX_DLQ_REPLAY_IDS` failed webhook deliveries for authorized company hooks.
+    pub async fn replay_webhook_dlq(
+        &self,
+        session: &InvoiceSession,
+        company_id: &str,
+        subscription_id: Option<&str>,
+        delivery_ids: &[String],
+    ) -> Result<WebhookDlqReplayOutcome, ComplianceDaoError> {
+        platform_compliance_dao::replay_webhook_dlq(
+            self,
+            session,
+            company_id,
+            subscription_id,
+            delivery_ids,
+        )
+        .await
+    }
+
+    /// Collect self-scoped GDPR export sections for the authenticated actor.
+    pub async fn collect_gdpr_self_export_sections(
+        &self,
+        session: &InvoiceSession,
+    ) -> std::collections::BTreeMap<String, serde_json::Value> {
+        platform_compliance_dao::collect_gdpr_self_export_sections(self, session).await
+    }
+
+    /// Record a best-effort audit entry for a validated GDPR deletion request.
+    pub async fn record_gdpr_deletion_audit(
+        &self,
+        session: &InvoiceSession,
+        request_id: &str,
+        confirmation_phrase: &str,
+        reason_chars: usize,
+    ) -> bool {
+        platform_compliance_dao::record_gdpr_deletion_audit(
+            self,
+            session,
+            request_id,
+            confirmation_phrase,
+            reason_chars,
+        )
+        .await
+    }
+
+    /// List active sessions for the authenticated actor with a `current_only` fallback.
+    pub async fn list_auth_sessions(&self, session: &InvoiceSession) -> AuthSessionsOutcome {
+        platform_compliance_dao::list_auth_sessions(self, session).await
+    }
+
+    /// Revoke caller-owned session(s) when `auth.sessions` is writable by the command login.
+    pub async fn revoke_auth_sessions(
+        &self,
+        session: &InvoiceSession,
+        target_session_id: Option<&str>,
+        revoke_others: bool,
+    ) -> AuthSessionRevokeOutcome {
+        platform_compliance_dao::revoke_auth_sessions(
+            self,
+            session,
+            target_session_id,
+            revoke_others,
+        )
+        .await
     }
 
     /// Return live size, idle count, and maximum capacity for every configured pool.

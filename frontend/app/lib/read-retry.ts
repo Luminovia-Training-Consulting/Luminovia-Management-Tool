@@ -1,4 +1,7 @@
 import type { SupabaseClient, Session } from '@supabase/supabase-js'
+import { formatErrorWithRequestId, getRecentErrorRequestId, normalizeRequestId } from './request-correlation'
+
+export { formatErrorWithRequestId }
 
 export const READ_RETRY_DELAYS_MS = [120, 350, 750] as const
 
@@ -87,6 +90,35 @@ export function errorMessage(error: unknown): string {
     return error.message
   }
   return ''
+}
+
+/** Extracts a safe correlation ID from an error object, response headers, or recent error cache. */
+export function extractRequestId(error: unknown): string | undefined {
+  if (typeof error === 'object' && error !== null) {
+    const rec = error as {
+      request_id?: unknown
+      requestId?: unknown
+      details?: unknown
+      context?: unknown
+    }
+    const direct = normalizeRequestId(rec.request_id) ?? normalizeRequestId(rec.requestId)
+    if (direct) return direct
+    if (typeof rec.details === 'object' && rec.details !== null && 'request_id' in rec.details) {
+      const fromDetails = normalizeRequestId((rec.details as { request_id?: unknown }).request_id)
+      if (fromDetails) return fromDetails
+    }
+    if (typeof rec.context === 'object' && rec.context !== null && 'headers' in rec.context) {
+      const headers = (rec.context as { headers?: unknown }).headers
+      if (typeof headers === 'object' && headers !== null && 'get' in headers) {
+        const get = (headers as { get?: unknown }).get
+        if (typeof get === 'function') {
+          const fromHeader = normalizeRequestId(get.call(headers, 'x-request-id'))
+          if (fromHeader) return fromHeader
+        }
+      }
+    }
+  }
+  return getRecentErrorRequestId()
 }
 
 function errorCode(error: unknown): string {

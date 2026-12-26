@@ -1,9 +1,27 @@
 import type { Lesson } from './course-studio'
+import type { DripScheduleRule } from './lms-advanced'
 import { safeRandomUuid } from './random-uuid'
 
 export type BlockKind = 'note' | 'practice' | 'checklist'
+export type AdvancedBlockKind = BlockKind | 'video' | 'callout'
 export type LessonBlock = NonNullable<Lesson['blocks']>[number]
 export type FormatAction = 'bold' | 'italic' | 'heading' | 'list' | 'code' | 'link'
+
+export interface AdvancedLessonBlock {
+  id: string
+  kind: 'video' | 'callout'
+  title: string
+  text: string
+  url?: string
+  duration_seconds?: number | null
+}
+
+export interface LessonAdvancedMetadata {
+  blocks: AdvancedLessonBlock[]
+  drip?: DripScheduleRule
+}
+
+export type { DripScheduleRule }
 
 export const blockKindLabels: Record<BlockKind, string> = {
   note: 'Hinweis',
@@ -11,8 +29,28 @@ export const blockKindLabels: Record<BlockKind, string> = {
   checklist: 'Checkliste',
 }
 
+export const advancedBlockKindLabels: Record<AdvancedBlockKind, string> = {
+  ...blockKindLabels,
+  video: 'Video',
+  callout: 'Hervorhebung',
+}
+
 export const maxLessonBlocks = 12
 export const maxLessonMaterials = 12
+
+export function createAdvancedLessonBlock(kind: 'video' | 'callout'): AdvancedLessonBlock {
+  const base: AdvancedLessonBlock = {
+    id: safeRandomUuid().toLowerCase(),
+    kind,
+    title: advancedBlockKindLabels[kind],
+    text: '',
+  }
+  if (kind === 'video') {
+    base.url = ''
+    base.duration_seconds = null
+  }
+  return base
+}
 
 export function createLessonBlock(kind: BlockKind): LessonBlock {
   const base: LessonBlock = {

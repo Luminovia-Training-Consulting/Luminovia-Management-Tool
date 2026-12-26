@@ -32,6 +32,8 @@ jobs:
     permissions:
       actions: read
       contents: write
+      id-token: write
+      attestations: write
     env:
       TARGET_SHA: ${{ github.sha }}
     steps:
@@ -106,3 +108,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: Luminovia-Training-Consulting/Luminovia-Management-Tool
         run: bash scripts/reconcile-cms-release.sh "$RUNNER_TEMP/cms-release"
+      - name: Attest SLSA build provenance for release artifacts
+        if: steps.gate.outputs.publish == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/cms-release/cms-release.tar.gz
+            ${{ runner.temp }}/cms-release/cms-release.json

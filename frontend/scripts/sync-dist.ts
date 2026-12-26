@@ -10,7 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 
@@ -315,10 +315,16 @@ function runSyncDist(): void {
     return match ? (match[1] ?? match[2] ?? match[3] ?? '') : null
   }
 
+  interface ScriptIntegrityHashes {
+    sha256: string
+    sha384: string
+  }
+
   function externalizeRuntimeConfigAndCheckCsp(rootDir: string): void {
     const assetsDir = join(rootDir, 'assets')
     const htmlFiles = collectHtmlFiles(rootDir)
     const writtenScripts = new Map<string, string>()
+    const referencedScripts = new Set<string>()
     let indexExternalized = 0
 
     for (const htmlFile of htmlFiles) {
@@ -345,6 +351,19 @@ function runSyncDist(): void {
         }
       }
 
+      for (const match of updated.matchAll(/<meta\b([^>]*)>/gi)) {
+        const attrs = match[1] ?? ''
+        const httpEquiv = readAttr(attrs, 'http-equiv')?.trim().toLowerCase() ?? ''
+        if (httpEquiv === 'content-security-policy' || httpEquiv === 'content-security-policy-report-only') {
+          const content = readAttr(attrs, 'content') ?? ''
+          if (/unsafe-(?:inline|eval)/i.test(content)) {
+            throw new Error(
+              `Strict CSP check failed in dist/${rel}: disallowed unsafe-inline/unsafe-eval token in ${httpEquiv} meta tag`,
+            )
+          }
+        }
+      }
+
       for (const match of updated.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
         const attrs = match[1] ?? ''
         const body = (match[2] ?? '').trim()
@@ -358,14 +377,50 @@ function runSyncDist(): void {
             `Strict script-src 'self' CSP check failed in dist/${rel}: disallowed <script${attrs}> tag`,
           )
         }
+        if (isSameOriginExternal && src !== null) {
+          const cleanSrc = src.split(/[?#]/, 1)[0] ?? ''
+          if (!cleanSrc.startsWith('/') || cleanSrc.startsWith('//') || cleanSrc.includes('\0')) {
+            throw new Error(
+              `Strict script-src 'self' CSP check failed in dist/${rel}: invalid script src ${src}`,
+            )
+          }
+          referencedScripts.add(cleanSrc)
+        }
       }
     }
 
     if (indexExternalized < 1) {
       throw new Error('Expected dist/index.html to contain a Nuxt runtime config script to externalize')
     }
+
+    const sortedScripts = Array.from(referencedScripts).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    const scripts: Record<string, ScriptIntegrityHashes> = {}
+    for (const scriptUrl of sortedScripts) {
+      const scriptPath = resolve(rootDir, scriptUrl.slice(1))
+      const relFromRoot = relative(rootDir, scriptPath)
+      if (relFromRoot === '' || relFromRoot.startsWith('..') || isAbsolute(relFromRoot)) {
+        throw new Error(`Strict CSP check failed: script path escapes dist/: ${scriptUrl}`)
+      }
+      if (!existsSync(scriptPath)) {
+        throw new Error(`Strict CSP check failed: missing referenced script dist/${relFromRoot}`)
+      }
+      const stat = lstatSync(scriptPath)
+      if (stat.isSymbolicLink() || !stat.isFile()) {
+        throw new Error(`Strict CSP check failed: script is not a regular file: dist/${relFromRoot}`)
+      }
+      const bytes = readFileSync(scriptPath)
+      scripts[scriptUrl] = {
+        sha256: `sha256-${createHash('sha256').update(bytes).digest('base64')}`,
+        sha384: `sha384-${createHash('sha384').update(bytes).digest('base64')}`,
+      }
+    }
+
+    const cspManifestPath = join(rootDir, 'csp-hashes.json')
+    removeIfSymlink(cspManifestPath)
+    writeFileSync(cspManifestPath, `${JSON.stringify({ version: 1, scripts }, null, 2)}\n`, 'utf8')
+
     console.log(
-      `Externalized ${writtenScripts.size} runtime config script(s) and verified strict script-src 'self' across ${htmlFiles.length} HTML file(s)`,
+      `Externalized ${writtenScripts.size} runtime config script(s), verified strict script-src 'self' across ${htmlFiles.length} HTML file(s), and wrote dist/csp-hashes.json for ${sortedScripts.length} script(s)`,
     )
   }
 

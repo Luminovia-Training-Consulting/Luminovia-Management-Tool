@@ -869,6 +869,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "--webhook-receiver",
     "complete-backup",
     "reset-live",
+    "emit-log-partitioning",
 ];
 
 fn print_usage() {
@@ -986,6 +987,19 @@ pub async fn run(args: &[OsString]) -> ExitCode {
         "complete-backup" => crate::maintenance::complete_backup::run_cli(rest).await,
         #[cfg(target_os = "linux")]
         "reset-live" => crate::maintenance::reset_live::run_cli(rest).await,
+        "emit-log-partitioning" => {
+            if !rest.is_empty() {
+                eprintln!("emit-log-partitioning takes no arguments");
+                return ExitCode::FAILURE;
+            }
+            match crate::maintenance::log_partitioning_dao::run() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("{message}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         other => {
             eprintln!("unknown subcommand: {other}");
             print_usage();

@@ -15,11 +15,21 @@ import { useInstallation } from '~/composables/useInstallation'
 
 type LmsSection = 'teaching' | 'materials' | 'assignments' | 'submissions' | 'exams' | 'enrolments' | 'lti'
 
+const props = defineProps<{ programsView?: boolean }>()
 const { capabilities, state, refresh } = useInstallation()
 const route = useRoute()
 const router = useRouter()
 const run = computed(() => z.uuid().safeParse(route.query.run).data)
-const showProgrammes = computed(() => !run.value && route.query.view === 'programmes')
+const showProgrammes = computed(
+  () =>
+    !run.value &&
+    Boolean(
+      props.programsView ||
+      route.path === '/lms/programs' ||
+      route.path === '/lms/programmes' ||
+      route.query.view === 'programmes',
+    ),
+)
 const section = computed<LmsSection>(() => {
   const raw = route.query.section
   if (
@@ -130,13 +140,13 @@ const navItems = computed<SectionNavItem[]>(() => {
     >
       <template #actions>
         <UButton
-          :to="showProgrammes ? '/lms' : { path: '/lms', query: { view: 'programmes' } }"
+          :to="showProgrammes ? '/lms' : '/lms/programs'"
           color="neutral"
           variant="outline"
           :icon="showProgrammes ? 'i-lucide-arrow-left' : 'i-lucide-route'"
           class="rounded-full"
         >
-          {{ showProgrammes ? 'Alle Kurse' : 'Lernprogramme' }}
+          {{ showProgrammes ? 'Alle Kurse' : 'Lernpfade' }}
         </UButton>
         <UButton
           v-if="!capabilities.academy"

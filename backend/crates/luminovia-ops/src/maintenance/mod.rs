@@ -17,6 +17,7 @@ pub(crate) mod database_dao;
 #[cfg(target_os = "linux")]
 pub(crate) mod database_socket;
 pub(crate) mod dba_indexes_dao;
+pub(crate) mod log_partitioning_dao;
 pub(crate) mod probe_queries;
 use luminovia_domain::{edge_inputs, native_inputs};
 #[cfg(target_os = "linux")]

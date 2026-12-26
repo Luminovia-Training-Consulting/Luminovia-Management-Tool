@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onScopeDispose, ref, shallowRef, toRaw, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onScopeDispose, ref, shallowRef, toRaw, watch } from 'vue'
 import { dateTime, validZone } from '../../../shared/courses/dates'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import CourseStudioBlocksEditor from '~/components/organisms/CourseStudioBlocksEditor.vue'
@@ -14,6 +14,7 @@ import {
   paragraphs,
   curriculum,
   type Curriculum,
+  type Lesson,
   type Studio,
   type StudioChange,
 } from '~/lib/course-studio'
@@ -27,6 +28,9 @@ import {
 import type { CourseWorkspace } from '~/lib/course-workspace'
 import { safeRandomUuid } from '~/lib/random-uuid'
 import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
+
+const CourseStudioPreview = defineAsyncComponent(() => import('./CourseStudioPreview.vue'))
+const reviewKinds = ['request_review', 'approve_review', 'return_review', 'cancel_review', 'publish'] as const
 
 const props = defineProps<{ room: CourseWorkspace; data: Studio }>()
 const emit = defineEmits<{ change: [action: StudioChange] }>()
@@ -42,6 +46,7 @@ const dirty = ref(false)
 const valid = ref(curriculum.safeParse(draft.value).success)
 const validationPending = ref(false)
 const bodyText = ref('')
+const previewOpen = ref(false)
 
 let bodyPendingParse = false
 let bodyTimer: ReturnType<typeof setTimeout> | undefined
@@ -62,14 +67,9 @@ const lesson = computed(() => active.value?.lessons[Number(lessonIndex.value)])
 const canEditBody = computed(() => Boolean(lesson.value && editableRichLesson(lesson.value.body)))
 
 function clearTimers() {
-  if (bodyTimer) {
-    clearTimeout(bodyTimer)
-    bodyTimer = undefined
-  }
-  if (validationTimer) {
-    clearTimeout(validationTimer)
-    validationTimer = undefined
-  }
+  if (bodyTimer) clearTimeout(bodyTimer)
+  if (validationTimer) clearTimeout(validationTimer)
+  bodyTimer = validationTimer = undefined
 }
 
 function syncBodyText() {
@@ -292,6 +292,16 @@ function saveDraft() {
   if (!dirty.value || !valid.value) return
   emit('change', { kind: 'save_draft', content: draft.value })
 }
+function setBlocks(next?: Lesson['blocks']) {
+  if (!lesson.value) return
+  if (next) lesson.value.blocks = next
+  else delete lesson.value.blocks
+}
+function setMaterials(next?: Lesson['material_ids']) {
+  if (!lesson.value) return
+  if (next) lesson.value.material_ids = next
+  else delete lesson.value.material_ids
+}
 async function formatBody(action: FormatAction, href?: string) {
   if (!lesson.value || !canEditBody.value) return
   const el = bodyWrapRef.value?.querySelector('textarea') ?? null
@@ -318,7 +328,12 @@ async function formatBody(action: FormatAction, href?: string) {
 </script>
 <template>
   <div class="grid min-w-0 gap-3">
-    <p>Entwurf {{ data.draft_version }} · Veröffentlichung {{ data.published_version }}</p>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <p>Entwurf {{ data.draft_version }} · Veröffentlichung {{ data.published_version }}</p>
+      <UButton v-if="lesson" size="xs" variant="soft" icon="i-lucide-eye" @click="previewOpen = true">
+        Vorschau
+      </UButton>
+    </div>
     <p v-if="data.review">
       {{ reviewLabels[data.review.state] }}
       <template v-if="data.review.publish_at">
@@ -425,24 +440,13 @@ async function formatBody(action: FormatAction, href?: string) {
               <p class="whitespace-pre-wrap">{{ bodyText }}</p>
             </div>
             <CourseStudioBlocksEditor
+              :lesson-id="lesson.id"
               :blocks="lesson.blocks"
               :material-ids="lesson.material_ids"
               :resources="room.resources"
               :disabled="!allowed('save_draft')"
-              @update:blocks="
-                (next) => {
-                  if (!lesson) return
-                  if (next) lesson.blocks = next
-                  else delete lesson.blocks
-                }
-              "
-              @update:material-ids="
-                (next) => {
-                  if (!lesson) return
-                  if (next) lesson.material_ids = next
-                  else delete lesson.material_ids
-                }
-              "
+              @update:blocks="setBlocks"
+              @update:material-ids="setMaterials"
             />
             <UCheckbox
               :model-value="Boolean(lesson.archived)"
@@ -462,16 +466,7 @@ async function formatBody(action: FormatAction, href?: string) {
       </template>
       <template v-else>
         <div class="flex flex-wrap gap-2">
-          <template
-            v-for="kind in [
-              'request_review',
-              'approve_review',
-              'return_review',
-              'cancel_review',
-              'publish',
-            ] as const"
-            :key="kind"
-          >
+          <template v-for="kind in reviewKinds" :key="kind">
             <UButton
               v-if="allowed(kind)"
               type="button"
@@ -523,5 +518,11 @@ async function formatBody(action: FormatAction, href?: string) {
         </PortalDisclosure>
       </template>
     </template>
+    <CourseStudioPreview
+      v-if="previewOpen && lesson"
+      v-model:open="previewOpen"
+      :lesson="lesson"
+      :body-markdown="bodyText"
+    />
   </div>
 </template>

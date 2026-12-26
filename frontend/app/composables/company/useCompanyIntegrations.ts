@@ -1,3 +1,4 @@
+import { useRuntimeConfig } from '#app'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import type { ToggleGroupChoice } from '~/components/atoms/PortalToggleGroup.vue'
 import type { CompanyContext } from '~/lib/company-directory'
@@ -17,6 +18,7 @@ import {
   type IntegrationKey,
   type IntegrationScope,
 } from '~/lib/company-integrations'
+import { ComplianceApiError, replayWebhookDlq } from '~/lib/compliance-security'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
@@ -48,6 +50,7 @@ function integrationErrorMessage(kind: ReturnType<typeof classifyIntegrationErro
 
 /** Manages API keys, signed webhooks, filters, bulk revocations, exports, and one-time secret state. */
 export function useCompanyIntegrations(options: { ctx: () => CompanyContext; companyId: () => string }) {
+  const runtimeConfig = useRuntimeConfig().public
   const controller = new AbortController()
   let copiedSnippetTimer: ReturnType<typeof setTimeout> | undefined
   onScopeDispose(() => {
@@ -635,6 +638,51 @@ export function useCompanyIntegrations(options: { ctx: () => CompanyContext; com
     }
   }
 
+  async function replayDlq(hook: CompanyWebhook) {
+    const ctx = scopedCtx()
+    if (busy.value || ctx.signal.aborted) return
+    busy.value = true
+    error.value = ''
+    notice.value = ''
+    try {
+      const result = await replayWebhookDlq(
+        {
+          baseUrl: String(runtimeConfig.supabaseUrl ?? ''),
+          accessToken: ctx.session.access_token,
+          apikey: String(runtimeConfig.supabasePublishableKey ?? '') || undefined,
+          signal: ctx.signal,
+        },
+        {
+          subscription_id: hook.id,
+          company_id: options.companyId(),
+        },
+      )
+      if (ctx.signal.aborted) return
+      notice.value =
+        result.replayed !== undefined
+          ? `${result.replayed} fehlgeschlagene Zustellung(en) für „${hook.destination}“ erneut eingereiht.`
+          : `Wiederholung für Webhook „${hook.destination}“ gestartet.`
+      await load()
+    } catch (cause) {
+      if (ctx.signal.aborted) return
+      if (
+        cause instanceof ComplianceApiError &&
+        (cause.status === 503 ||
+          cause.status === 501 ||
+          cause.status === 404 ||
+          cause.code === 'dlq_replay_unavailable')
+      ) {
+        error.value = 'Das erneute Senden fehlgeschlagener Webhook-Zustellungen ist derzeit nicht verfügbar.'
+      } else if (cause instanceof ComplianceApiError && (cause.status === 401 || cause.status === 403)) {
+        error.value = integrationErrorMessage('denied')
+      } else {
+        error.value = 'Fehlgeschlagene Zustellungen konnten nicht erneut eingereiht werden.'
+      }
+    } finally {
+      if (!ctx.signal.aborted) busy.value = false
+    }
+  }
+
   return {
     keys,
     webhooks,
@@ -705,5 +753,6 @@ export function useCompanyIntegrations(options: { ctx: () => CompanyContext; com
     confirmRevokeKey,
     submitWebhook,
     confirmRevokeHook,
+    replayDlq,
   }
 }

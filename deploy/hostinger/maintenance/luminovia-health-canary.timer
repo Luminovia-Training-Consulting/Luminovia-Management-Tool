@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the Luminovia health and disk canary every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=20s
+AccuracySec=30s
+Unit=luminovia-health-canary.service
+
+[Install]
+WantedBy=timers.target

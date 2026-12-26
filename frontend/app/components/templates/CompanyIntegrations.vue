@@ -84,6 +84,7 @@ const {
   confirmRevokeKey,
   submitWebhook,
   confirmRevokeHook,
+  replayDlq,
 } = useCompanyIntegrations({
   ctx: () => props.ctx,
   companyId: () => props.company.id,
@@ -232,6 +233,7 @@ onMounted(() => void load())
         @toggle-select="setHookSelected"
         @copy="copySnippet"
         @request-revoke="confirmingRevokeHook = $event"
+        @replay-dlq="replayDlq"
         @update:delivery-status-filter="onDeliveryFilterChange"
         @update:hook-type="onHookTypeChange"
         @update:hook-key-id="hookKeyId = $event"

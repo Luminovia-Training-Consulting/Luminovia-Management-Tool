@@ -170,7 +170,7 @@ describe('Settings tabs, AccountRetention fallback, and 403 link gating', () => 
       const wrapper = mount(SettingsWorkspace, { global: { stubs } })
       await flushPromises()
       const tabKeys = wrapper.findAll('button[data-tab]').map((b) => b.attributes('data-tab'))
-      expect(tabKeys).toEqual(['account'])
+      expect(tabKeys).toEqual(['account', 'security'])
       wrapper.unmount()
     }
   })
@@ -196,6 +196,7 @@ describe('Settings tabs, AccountRetention fallback, and 403 link gating', () => 
     await flushPromises()
     expect(nonAdmin.findAll('button[data-tab]').map((b) => b.attributes('data-tab'))).toEqual([
       'account',
+      'security',
       'appearance',
       'notifications',
     ])
@@ -208,6 +209,7 @@ describe('Settings tabs, AccountRetention fallback, and 403 link gating', () => 
     await flushPromises()
     expect(admin.findAll('button[data-tab]').map((b) => b.attributes('data-tab'))).toEqual([
       'account',
+      'security',
       'appearance',
       'notifications',
       'retention',
@@ -222,6 +224,7 @@ describe('Settings tabs, AccountRetention fallback, and 403 link gating', () => 
     await flushPromises()
     expect(academy.findAll('button[data-tab]').map((b) => b.attributes('data-tab'))).toEqual([
       'account',
+      'security',
       'notifications',
     ])
     academy.unmount()

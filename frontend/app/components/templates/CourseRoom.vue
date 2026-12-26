@@ -13,10 +13,13 @@ const CourseSubmissions = defineAsyncComponent(() => import('./CourseSubmissions
 const CourseRoomTeaching = defineAsyncComponent(() => import('./CourseRoomTeaching.vue'))
 const CourseRoomMaterials = defineAsyncComponent(() => import('./CourseRoomMaterials.vue'))
 const CoursePeerFeedback = defineAsyncComponent(() => import('./CoursePeerFeedback.vue'))
+const CourseCohortQa = defineAsyncComponent(() => import('./CourseCohortQa.vue'))
+const LessonVideoPlayer = defineAsyncComponent(() => import('~/components/organisms/LessonVideoPlayer.vue'))
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { courseFailure, type CourseFailure } from '~/lib/course-library'
+import { saveLessonProgress, type LessonProgressSummary } from '~/lib/lms-advanced'
 import {
   readWorkspace,
   changeClassroom,
@@ -33,6 +36,7 @@ const props = defineProps<{
   zone: string | null
   standalone?: boolean
   installation?: Installation
+  videoUrl?: string
   section?: 'teaching' | 'materials' | 'assignments' | 'submissions' | 'exams' | 'enrolments' | 'lti'
 }>()
 const route = useRoute()
@@ -48,6 +52,8 @@ const busy = ref(false)
 const retry = ref(0)
 const notice = ref('')
 const error = ref('')
+const videoSaving = ref(false)
+const videoSyncError = ref('')
 
 watch(
   [() => props.run, () => session.value?.user.id, () => permissions.value.join(','), retry],
@@ -93,6 +99,24 @@ watch(
 function refresh() {
   notice.value = ''
   retry.value++
+}
+
+async function syncVideoProgress(summary: LessonProgressSummary) {
+  const baseUrl = String(config.supabaseUrl ?? '')
+  const token = session.value?.access_token
+  if (!baseUrl || !token) return
+  videoSaving.value = true
+  videoSyncError.value = ''
+  try {
+    await saveLessonProgress(
+      { baseUrl, accessToken: token, signal: ctx?.signal },
+      { ...summary, completed: summary.auto_completed },
+    )
+  } catch {
+    videoSyncError.value = 'Videofortschritt konnte nicht gespeichert werden.'
+  } finally {
+    videoSaving.value = false
+  }
 }
 
 async function teach(action: ClassroomChange) {
@@ -146,6 +170,37 @@ async function download(id: string) {
     if (!scope.signal.aborted) busy.value = false
   }
 }
+
+const lmsDisabledMap = {
+  lti: 'Externe Lernwerkzeuge sind nicht verfügbar.',
+  assignments: 'Aufgaben sind nicht verfügbar.',
+  submissions: 'Abgaben sind nicht verfügbar.',
+  exams: 'Prüfungen sind nicht verfügbar.',
+  enrolments: 'Teilnehmenden-Verwaltung ist nicht verfügbar.',
+}
+const disabledNote = computed(() => {
+  if (!props.section || !(props.section in lmsDisabledMap)) return ''
+  const detail = lmsDisabledMap[props.section as keyof typeof lmsDisabledMap]
+  return `Das LMS ist für diesen Kurs deaktiviert. ${detail}`
+})
+const canViewCoursework = computed(() => {
+  const ws = workspace.value
+  return Boolean(ws && (ws.access.staff || ws.access.learner || (!ws.academy && ws.access.client)))
+})
+const canViewExams = computed(() => {
+  const ws = workspace.value
+  return Boolean(ws && (ws.access.staff || ws.access.learner || ws.access.client || ws.exams?.can_edit))
+})
+const showCommunity = computed(() => {
+  const ws = workspace.value
+  return (
+    Boolean(ws?.lms && ctx && (ws.access.staff || ws.access.learner)) &&
+    (!props.section ||
+      props.section === 'teaching' ||
+      props.section === 'assignments' ||
+      props.section === 'submissions')
+  )
+})
 </script>
 <template>
   <div class="grid min-w-0 gap-4 text-sm">
@@ -164,9 +219,9 @@ async function download(id: string) {
           </UBadge>
           <UBadge v-if="!workspace.writable" color="warning" variant="subtle">Lesemodus</UBadge>
           <UBadge v-if="workspace.completion" color="success" variant="subtle">Abgeschlossen</UBadge>
-          <UBadge v-if="zone ?? workspace.zone" color="neutral" variant="outline">{{
-            zone ?? workspace.zone
-          }}</UBadge>
+          <UBadge v-if="zone ?? workspace.zone" color="neutral" variant="outline">
+            {{ zone ?? workspace.zone }}
+          </UBadge>
         </div>
       </div>
       <PortalDisclosure
@@ -185,34 +240,20 @@ async function download(id: string) {
       v-else-if="workspace === null"
       color="info"
       variant="subtle"
-      description="Das LMS ist für diese Installation deaktiviert. Kursdaten, Termine und Aufträge bleiben verfügbar."
+      description="LMS ist deaktiviert. Kursdaten, Termine und Aufträge bleiben verfügbar."
     />
-    <template v-else-if="section === 'lti'">
-      <UAlert
-        v-if="!workspace.lms"
-        color="info"
-        variant="subtle"
-        description="Das LMS ist für diesen Kurs deaktiviert. Externe Lernwerkzeuge sind nicht verfügbar."
-      />
-      <UCard v-else :class="[portalCardClass({ accent: 'lilac' }), 'min-w-0']">
-        <CourseLtiTools :run="run" :read-only="!workspace.writable" />
-      </UCard>
-    </template>
+    <UAlert
+      v-else-if="disabledNote && !workspace.lms"
+      color="info"
+      variant="subtle"
+      :description="disabledNote"
+    />
+    <UCard v-else-if="section === 'lti'" :class="[portalCardClass({ accent: 'lilac' }), 'min-w-0']">
+      <CourseLtiTools :run="run" :read-only="!workspace.writable" />
+    </UCard>
     <template v-else-if="section === 'assignments'">
       <UAlert
-        v-if="!workspace.lms"
-        color="info"
-        variant="subtle"
-        description="Das LMS ist für diesen Kurs deaktiviert. Aufgaben sind nicht verfügbar."
-      />
-      <UAlert
-        v-else-if="
-          !(
-            workspace.access.staff ||
-            workspace.access.learner ||
-            (!workspace.academy && workspace.access.client)
-          )
-        "
+        v-if="!canViewCoursework"
         color="warning"
         variant="subtle"
         description="Kein Zugriff auf die Kursaufgaben."
@@ -236,19 +277,7 @@ async function download(id: string) {
     </template>
     <template v-else-if="section === 'submissions'">
       <UAlert
-        v-if="!workspace.lms"
-        color="info"
-        variant="subtle"
-        description="Das LMS ist für diesen Kurs deaktiviert. Abgaben sind nicht verfügbar."
-      />
-      <UAlert
-        v-else-if="
-          !(
-            workspace.access.staff ||
-            workspace.access.learner ||
-            (!workspace.academy && workspace.access.client)
-          )
-        "
+        v-if="!canViewCoursework"
         color="warning"
         variant="subtle"
         description="Kein Zugriff auf die Kursabgaben."
@@ -263,20 +292,7 @@ async function download(id: string) {
     </template>
     <template v-else-if="section === 'exams'">
       <UAlert
-        v-if="!workspace.lms"
-        color="info"
-        variant="subtle"
-        description="Das LMS ist für diesen Kurs deaktiviert. Prüfungen sind nicht verfügbar."
-      />
-      <UAlert
-        v-else-if="
-          !(
-            workspace.access.staff ||
-            workspace.access.learner ||
-            workspace.access.client ||
-            workspace.exams?.can_edit
-          )
-        "
+        v-if="!canViewExams"
         color="warning"
         variant="subtle"
         description="Kein Zugriff auf die Kursprüfungen."
@@ -291,14 +307,8 @@ async function download(id: string) {
       />
     </template>
     <template v-else-if="section === 'enrolments'">
-      <UAlert
-        v-if="!workspace.lms"
-        color="info"
-        variant="subtle"
-        description="Das LMS ist für diesen Kurs deaktiviert. Teilnehmenden-Verwaltung ist nicht verfügbar."
-      />
       <CourseEnrolments
-        v-else-if="ctx && (workspace.access.manager || workspace.access.client)"
+        v-if="ctx && (workspace.access.manager || workspace.access.client)"
         :ctx="ctx"
         :room="workspace"
         :disabled="busy || locked"
@@ -339,14 +349,27 @@ async function download(id: string) {
       @refresh="refresh"
       @reload="retry++"
     />
+    <PortalDisclosure v-if="workspace?.lms && videoUrl" label="Lektionsvideo">
+      <LessonVideoPlayer
+        class="mt-2"
+        :course-run-id="run"
+        :lesson-id="`${run}:intro`"
+        :src="videoUrl"
+        :saving="videoSaving"
+        :sync-error="videoSyncError"
+        @progress="syncVideoProgress"
+      />
+    </PortalDisclosure>
+    <PortalDisclosure v-if="showCommunity" label="Kurs-Q&A (Kohorte)">
+      <CourseCohortQa
+        class="mt-2"
+        :course-run-id="run"
+        :user-id="session?.user.id ?? ''"
+        :instructor="workspace?.access.staff ?? false"
+      />
+    </PortalDisclosure>
     <CoursePeerFeedback
-      v-if="
-        workspace &&
-        workspace.lms &&
-        ctx &&
-        (workspace.access.staff || workspace.access.learner) &&
-        (!section || section === 'teaching' || section === 'assignments' || section === 'submissions')
-      "
+      v-if="showCommunity && ctx && workspace"
       :key="`${run}:${session?.user.id ?? ''}`"
       :ctx="ctx"
       :course="run"

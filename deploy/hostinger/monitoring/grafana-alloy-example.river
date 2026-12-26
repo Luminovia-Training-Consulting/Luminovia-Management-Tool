@@ -1,0 +1,69 @@
+// Example Grafana Alloy configuration for Grafana Cloud Free Tier.
+// Supply real endpoints and tokens via environment variables only (never commit secrets):
+//   GRAFANA_PROM_REMOTE_WRITE_URL
+//   GRAFANA_PROM_USERNAME
+//   GRAFANA_PROM_TOKEN
+//   GRAFANA_LOKI_URL
+//   GRAFANA_LOKI_USERNAME
+//   GRAFANA_LOKI_TOKEN
+
+prometheus.scrape "luminovia_api" {
+  targets = [{
+    __address__ = "127.0.0.1:18765",
+    job         = "luminovia-api",
+    instance    = "kvm2-primary",
+  }]
+  metrics_path    = "/metrics"
+  scrape_interval = "30s"
+  scrape_timeout  = "5s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_PROM_REMOTE_WRITE_URL")
+    basic_auth {
+      username = sys.env("GRAFANA_PROM_USERNAME")
+      password = sys.env("GRAFANA_PROM_TOKEN")
+    }
+  }
+}
+
+loki.source.journal "luminovia_finance" {
+  matches = "_SYSTEMD_UNIT=luminovia-finance.service"
+  labels = {
+    job  = "luminovia-finance",
+    unit = "luminovia-finance.service",
+  }
+  forward_to = [loki.process.luminovia_json.receiver]
+}
+
+loki.process "luminovia_json" {
+  stage.json {
+    expressions = {
+      level       = "level",
+      event       = "event",
+      route_group = "route_group",
+      status      = "status",
+      load_shed   = "load_shed",
+    }
+  }
+  stage.labels {
+    values = {
+      level       = "",
+      route_group = "",
+      load_shed   = "",
+    }
+  }
+  forward_to = [loki.write.grafana_cloud.receiver]
+}
+
+loki.write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_LOKI_URL")
+    basic_auth {
+      username = sys.env("GRAFANA_LOKI_USERNAME")
+      password = sys.env("GRAFANA_LOKI_TOKEN")
+    }
+  }
+}

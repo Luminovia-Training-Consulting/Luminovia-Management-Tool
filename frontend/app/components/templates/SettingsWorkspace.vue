@@ -21,6 +21,9 @@ const AccountAuthenticator = defineAsyncComponent(
 const AccountLayout = defineAsyncComponent(() => import('~/components/templates/AccountLayout.vue'))
 const AccountPush = defineAsyncComponent(() => import('~/components/templates/AccountPush.vue'))
 const AccountRetention = defineAsyncComponent(() => import('~/components/templates/AccountRetention.vue'))
+const AccountSecuritySessions = defineAsyncComponent(
+  () => import('~/components/templates/AccountSecuritySessions.vue'),
+)
 
 const SETTINGS_TABS = new Set(['account', 'security', 'appearance', 'notifications', 'retention'])
 const route = useRoute()
@@ -68,9 +71,7 @@ const tabItems = computed<TabsItem[]>(() => {
   if (!active) return []
   return [
     { value: 'account', slot: 'account', label: 'Konto' },
-    ...(active.writable && authenticatorEnabled.value
-      ? [{ value: 'security', slot: 'security', label: 'Sicherheit' }]
-      : []),
+    ...(active.writable ? [{ value: 'security', slot: 'security', label: 'Sicherheit' }] : []),
     ...(!active.academy && isOperational.value
       ? [{ value: 'appearance', slot: 'appearance', label: 'Darstellung' }]
       : []),
@@ -197,11 +198,14 @@ watch(
         <AccountPanel :ctx="ctx" :factor-count="factorCount" />
       </template>
       <template #security>
-        <AccountAuthenticator
-          v-if="ctx.writable && authenticatorEnabled"
-          :ctx="ctx"
-          @factors-changed="factorCount = $event"
-        />
+        <div v-if="ctx.writable" class="grid gap-5">
+          <AccountAuthenticator
+            v-if="authenticatorEnabled"
+            :ctx="ctx"
+            @factors-changed="factorCount = $event"
+          />
+          <AccountSecuritySessions :ctx="ctx" />
+        </div>
       </template>
       <template #appearance>
         <AccountLayout

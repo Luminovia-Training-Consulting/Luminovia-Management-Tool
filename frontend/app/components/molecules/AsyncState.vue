@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { getRecentErrorRequestId, normalizeRequestId } from '~/lib/request-correlation'
 
 export type AsyncStateVariant =
   | 'default'
@@ -54,6 +55,7 @@ const props = withDefaults(
     message?: string
     variant?: AsyncStateVariant
     count?: number
+    requestId?: string
   }>(),
   { variant: 'rows' },
 )
@@ -62,6 +64,11 @@ defineEmits<{ retry: [] }>()
 const itemCount = computed(() => Math.max(1, Math.floor(props.count ?? defaultCounts[props.variant])))
 const loadingLabel = computed(() => props.message || states.loading[0])
 const emptyDescription = computed(() => props.message ?? (props.title ? undefined : states.empty[0]))
+const refId = computed(() =>
+  props.state === 'unavailable' || props.state === 'denied'
+    ? (normalizeRequestId(props.requestId) ?? getRecentErrorRequestId())
+    : undefined,
+)
 const rootClass = computed(() =>
   props.state === 'loading' && props.variant === 'inline'
     ? 'inline-flex min-h-5 items-center'
@@ -218,6 +225,7 @@ const rootClass = computed(() =>
         />
         <p v-if="title" class="font-medium text-foreground">{{ title }}</p>
         <p>{{ message || states[state][0] }}</p>
+        <p v-if="refId" class="font-mono text-xs text-muted tabular-nums">Ref: #{{ refId }}</p>
         <div
           v-if="state === 'unavailable' || (state === 'denied' && $slots.actions)"
           class="flex flex-wrap justify-center gap-2"
