@@ -20,7 +20,7 @@ pub(super) async fn followups(
         .from(("private", "progress_followups"))
         .order_by(("progress_followups", "created_at"), Order::Desc)
         .order_by(("progress_followups", "id"), Order::Desc)
-        .limit(limit as u64);
+        .limit(u64::try_from(limit).unwrap_or(0));
     if let Some(at) = at {
         query.and_where(
             Expr::tuple([Expr::col("created_at"), Expr::col("id")]).lt(Expr::tuple([

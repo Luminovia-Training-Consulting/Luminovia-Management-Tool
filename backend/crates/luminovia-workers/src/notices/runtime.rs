@@ -7,7 +7,28 @@ use luminovia_db::{
     mail_notice_relay::ProtectedMailRelay,
     mail_notice_round::{RoundOptions, TokioClock, run_round_with_stop},
 };
+use serde_json::json;
 use std::{env, io, path::Path, time::Duration};
+
+fn emit_stdout(event: serde_json::Value) {
+    println!("{event}");
+}
+
+fn emit_stderr(event: serde_json::Value) {
+    eprintln!("{event}");
+}
+
+fn emit_batch_complete(counts: &luminovia_db::mail_notice_round::RoundCounts) {
+    emit_stdout(json!({
+        "status": "batch_complete",
+        "accepted": counts.accepted,
+        "retry": counts.retry,
+        "failed": counts.failed,
+        "uncertain": counts.uncertain,
+        "suppressed": counts.suppressed,
+        "rpc_errors": counts.rpc_errors,
+    }));
+}
 
 fn invalid() -> io::Error {
     io::Error::new(
@@ -70,17 +91,17 @@ pub async fn main_with_args(args: &[std::ffi::OsString]) -> i32 {
         return 2;
     }
     if !run && !check {
-        println!("{{\"status\":\"dry_run\",\"network_calls\":0}}");
+        emit_stdout(json!({ "status": "dry_run", "network_calls": 0 }));
         return 0;
     }
     if env::var("PORTAL_NOTIFICATION_MAIL_ENABLED").as_deref() != Ok("true") {
-        println!("{{\"status\":\"disabled\",\"network_calls\":0}}");
+        emit_stdout(json!({ "status": "disabled", "network_calls": 0 }));
         return 0;
     }
     match execute(run, check, watch, watch_academy).await {
         Ok(code) => code,
         Err(_) => {
-            eprintln!("{{\"status\":\"configuration_invalid\"}}");
+            emit_stderr(json!({ "status": "configuration_invalid" }));
             2
         }
     }
@@ -164,7 +185,7 @@ async fn execute(run: bool, check: bool, watch: bool, watch_academy: bool) -> io
     )
     .map_err(|_| invalid())?;
     if check {
-        println!("{{\"status\":\"configuration_valid\",\"network_calls\":0}}");
+        emit_stdout(json!({ "status": "configuration_valid", "network_calls": 0 }));
         return Ok(0);
     }
     let looping = watch || watch_academy;
@@ -197,7 +218,7 @@ async fn execute(run: bool, check: bool, watch: bool, watch_academy: bool) -> io
     let code = loop {
         // A signal received before starting or between leased items halts cleanly.
         if stop.load(Ordering::Acquire) {
-            println!("{{\"status\":\"shutdown\"}}");
+            emit_stdout(json!({ "status": "shutdown" }));
             break 0;
         }
         let stopped = || stop.load(Ordering::Acquire);
@@ -206,14 +227,11 @@ async fn execute(run: bool, check: bool, watch: bool, watch_academy: bool) -> io
                 .await
             {
                 Ok(c) => {
-                    println!(
-                        "{{\"status\":\"batch_complete\",\"accepted\":{},\"retry\":{},\"failed\":{},\"uncertain\":{},\"suppressed\":{},\"rpc_errors\":{}}}",
-                        c.accepted, c.retry, c.failed, c.uncertain, c.suppressed, c.rpc_errors
-                    );
+                    emit_batch_complete(&c);
                     break i32::from(c.retry + c.failed + c.uncertain + c.rpc_errors > 0);
                 }
                 Err(_) => {
-                    eprintln!("{{\"status\":\"rpc_unavailable\"}}");
+                    emit_stderr(json!({ "status": "rpc_unavailable" }));
                     break 1;
                 }
             }
@@ -222,31 +240,28 @@ async fn execute(run: bool, check: bool, watch: bool, watch_academy: bool) -> io
             let result =
                 run_round_with_stop(&mut queue, &mut delivery, &TokioClock, options, stopped).await;
             if let Ok(c) = &result {
-                println!(
-                    "{{\"status\":\"batch_complete\",\"accepted\":{},\"retry\":{},\"failed\":{},\"uncertain\":{},\"suppressed\":{},\"rpc_errors\":{}}}",
-                    c.accepted, c.retry, c.failed, c.uncertain, c.suppressed, c.rpc_errors
-                );
+                emit_batch_complete(c);
             }
             result
         })
         .await
         .is_err()
         {
-            eprintln!("{{\"status\":\"rpc_unavailable\"}}");
+            emit_stderr(json!({ "status": "rpc_unavailable" }));
         }
         if stop.load(Ordering::Acquire) {
-            println!("{{\"status\":\"shutdown\"}}");
+            emit_stdout(json!({ "status": "shutdown" }));
             break 0;
         }
         let wait_stop = notify.notified();
         tokio::pin!(wait_stop);
         if stop.load(Ordering::Acquire) {
-            println!("{{\"status\":\"shutdown\"}}");
+            emit_stdout(json!({ "status": "shutdown" }));
             break 0;
         }
         tokio::select! {
             _ = &mut wait_stop => {
-                println!("{{\"status\":\"shutdown\"}}");
+                emit_stdout(json!({ "status": "shutdown" }));
                 break 0;
             }
             result = queue.wait_mail_wakeup(mail_seq, sweep) => {
@@ -255,7 +270,7 @@ async fn execute(run: bool, check: bool, watch: bool, watch_academy: bool) -> io
                     Err(_) => {
                         tokio::select! {
                             _ = &mut wait_stop => {
-                                println!("{{\"status\":\"shutdown\"}}");
+                                emit_stdout(json!({ "status": "shutdown" }));
                                 break 0;
                             }
                             _ = tokio::time::sleep(sweep) => {}

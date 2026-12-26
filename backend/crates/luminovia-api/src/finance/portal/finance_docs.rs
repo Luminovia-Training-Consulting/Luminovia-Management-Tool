@@ -727,6 +727,7 @@ fn einvoice_error_failure(err: &EinvoiceError) -> Failure {
         EinvoiceError::InvalidSellerIban => {
             (StatusCode::UNPROCESSABLE_ENTITY, "invalid_seller_iban")
         }
+        EinvoiceError::InvalidSellerBic => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_seller_bic"),
         EinvoiceError::MissingSellerContact => {
             (StatusCode::UNPROCESSABLE_ENTITY, "missing_seller_contact")
         }
@@ -746,6 +747,7 @@ fn einvoice_error_failure(err: &EinvoiceError) -> Failure {
             StatusCode::UNPROCESSABLE_ENTITY,
             "missing_electronic_address",
         ),
+        EinvoiceError::InvalidEmail { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_email"),
         EinvoiceError::MissingPaymentInstructions => (
             StatusCode::UNPROCESSABLE_ENTITY,
             "missing_payment_instructions",
@@ -1111,30 +1113,29 @@ async fn handle_dunning_notice_pdf(request: Request) -> Result<Response, Failure
 }
 
 async fn fetch_ecb_fx_rates(state: &EcbFxState) -> FxRateSnapshot {
-    if let Some(cached) = state.cache.get(ECB_CACHE_KEY).await {
-        return cached;
-    }
-    if state.is_circuit_open() {
-        return ecb_fx::fallback_snapshot();
-    }
-    match fetch_and_parse_ecb_xml(state).await {
-        Ok(snapshot) => {
-            state.clear_failure();
-            state
-                .cache
-                .insert(ECB_CACHE_KEY.to_owned(), snapshot.clone())
-                .await;
-            snapshot
-        }
-        Err(()) => {
-            state.record_failure();
-            tracing::warn!(
-                target: "luminovia_api::ecb_fx",
-                "ECB FX feed unavailable; serving cached fallback"
-            );
-            ecb_fx::fallback_snapshot()
-        }
-    }
+    let result = state
+        .cache
+        .try_get_with(ECB_CACHE_KEY.to_owned(), async {
+            if state.is_circuit_open() {
+                return Err(());
+            }
+            match fetch_and_parse_ecb_xml(state).await {
+                Ok(snapshot) => {
+                    state.clear_failure();
+                    Ok(snapshot)
+                }
+                Err(()) => {
+                    state.record_failure();
+                    tracing::warn!(
+                        target: "luminovia_api::ecb_fx",
+                        "ECB FX feed unavailable; serving cached fallback"
+                    );
+                    Err(())
+                }
+            }
+        })
+        .await;
+    result.unwrap_or_else(|_| ecb_fx::fallback_snapshot())
 }
 
 async fn fetch_and_parse_ecb_xml(state: &EcbFxState) -> Result<FxRateSnapshot, ()> {
@@ -2027,7 +2028,11 @@ mod tests {
 
         // Outage opens circuit breaker and serves fallback without retrying during cooldown
         fail_mode.store(true, Ordering::SeqCst);
-        let outage_state = EcbFxState::new(url, Duration::from_secs(300), Duration::from_secs(300));
+        let outage_state = EcbFxState::new(
+            url.clone(),
+            Duration::from_secs(300),
+            Duration::from_secs(300),
+        );
         let fb1 = fetch_ecb_fx_rates(&outage_state).await;
         assert_eq!(fb1.source, FxSource::CachedFallback);
         assert_eq!(hits.load(Ordering::SeqCst), 2);
@@ -2035,6 +2040,24 @@ mod tests {
         let fb2 = fetch_ecb_fx_rates(&outage_state).await;
         assert_eq!(fb2.source, FxSource::CachedFallback);
         assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+        // Concurrent cold-cache fetches coalesce into a single upstream request via try_get_with
+        fail_mode.store(false, Ordering::SeqCst);
+        let concurrent_state = Arc::new(EcbFxState::new(
+            url,
+            Duration::from_secs(300),
+            Duration::from_secs(300),
+        ));
+        let (r1, r2, r3, r4) = tokio::join!(
+            fetch_ecb_fx_rates(&concurrent_state),
+            fetch_ecb_fx_rates(&concurrent_state),
+            fetch_ecb_fx_rates(&concurrent_state),
+            fetch_ecb_fx_rates(&concurrent_state),
+        );
+        for snap in [r1, r2, r3, r4] {
+            assert_eq!(snap.source, FxSource::EcbLive);
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
 
         let _ = stop_tx.send(true);
     }

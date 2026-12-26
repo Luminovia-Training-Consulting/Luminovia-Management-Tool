@@ -6,12 +6,14 @@ import {
   loadCourseScormPackages,
   readCourseScormRuntime,
   saveCourseScormRuntime,
+  scorm2004ToCommitPayload,
   scormErrorMessages,
   type CourseScormPackage,
   type ScormCommitPayload,
   type ScormPackageList,
   type ScormRuntimeState,
 } from '~/lib/scorm-course'
+import type { Scorm2004Cmi } from '~/lib/lms-advanced'
 import type { ScormLaunch, ScormPackageReview } from '~/lib/scorm-package'
 import { scormRuntimeAddress, type ScormRuntimeConfig } from '~/lib/scorm-runtime-address'
 import { assertCurrent } from '~/lib/portal-setup'
@@ -611,6 +613,10 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
     }
   }
 
+  async function commitRuntime2004(cmi: Scorm2004Cmi) {
+    await commitRuntime(scorm2004ToCommitPayload(cmi))
+  }
+
   function retryRuntimeCommit() {
     if (runtimeSaving.value || !lastFailedCommit) return
     const payload = lastFailedCommit
@@ -702,6 +708,7 @@ export function useCourseScormMaterials(opts: UseCourseScormMaterialsOptions) {
     retryRuntimeCommit,
     selectRuntimeLesson,
     commitRuntime,
+    commitRuntime2004,
     confirmWithdraw,
   }
 }

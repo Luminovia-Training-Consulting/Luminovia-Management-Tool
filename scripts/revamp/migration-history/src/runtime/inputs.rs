@@ -32,6 +32,13 @@ const REQUIRED_FILES: &[&str] = &[
     "deploy/hostinger/updates/luminovia-update.service",
     "deploy/hostinger/updates/luminovia-update.timer",
     "deploy/hostinger/maintenance/configure-os-daily.sh",
+    "deploy/hostinger/maintenance/99-luminovia-bbr.conf",
+    "deploy/hostinger/maintenance/apply-kvm2-network-tuning.sh",
+    "deploy/hostinger/maintenance/luminovia-backup-ping.sh",
+    "deploy/hostinger/maintenance/luminovia-health-canary.service",
+    "deploy/hostinger/maintenance/luminovia-health-canary.sh",
+    "deploy/hostinger/maintenance/luminovia-health-canary.timer",
+    "deploy/hostinger/maintenance/luminovia-unit-failure@.service",
     "deploy/hostinger/backups/extension-recovery.json",
 ];
 const OPTIONAL_FILES: &[&str] = &[

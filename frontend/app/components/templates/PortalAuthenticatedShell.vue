@@ -415,7 +415,7 @@ function search(term: string) {
     :recent-routes="recentRoutes"
     :title="title"
     :parent-link="headerParentLink"
-    :current-path="route.fullPath"
+    :current-path="path"
     :build="build"
     :brand="brandName"
     :brand-logo="brandMark"

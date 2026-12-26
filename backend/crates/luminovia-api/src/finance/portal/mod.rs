@@ -658,6 +658,7 @@ async fn dispatch(
                 dashboard: &gateway.dashboard,
                 allowed_origin: &gateway.allowed,
                 sse_hub: Arc::clone(&gateway.sse_hub),
+                read_cache: super::read_cache::active_read_cache(),
             },
             headers,
             request_id,

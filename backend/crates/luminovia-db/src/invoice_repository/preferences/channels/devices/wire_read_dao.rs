@@ -26,6 +26,7 @@ fn devices_query(now: String) -> sea_query::SelectStatement {
         )
         .order_by(("notice_devices", "created_at"), Order::Asc)
         .order_by(("notice_devices", "id"), Order::Asc)
+        .limit(50)
         .to_owned()
 }
 

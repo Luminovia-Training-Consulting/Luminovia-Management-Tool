@@ -1,4 +1,4 @@
-import type { Lesson } from './course-studio'
+import type { Curriculum, Lesson } from './course-studio'
 import type { DripScheduleRule } from './lms-advanced'
 import { safeRandomUuid } from './random-uuid'
 
@@ -355,5 +355,58 @@ export function applyMarkdownFormat(
     text: `${before}${lead}${prefixed}${after}`,
     start: start + lead.length,
     end: start + lead.length + prefixed.length,
+  }
+}
+
+export function cloneCurriculum(value: Curriculum): Curriculum {
+  return JSON.parse(JSON.stringify(value)) as Curriculum
+}
+
+export function resolveCurriculumSelection(
+  next: Curriculum,
+  prevModuleId: string | undefined,
+  prevLessonId: string | undefined,
+  fallbackModuleIndex: string,
+  fallbackLessonIndex: string,
+): { moduleIndex: string; lessonIndex: string } {
+  const modIdx = prevModuleId ? next.modules.findIndex((m) => m.id === prevModuleId) : -1
+  const resolvedMod =
+    modIdx >= 0 ? modIdx : Math.min(Number(fallbackModuleIndex) || 0, Math.max(0, next.modules.length - 1))
+  const mod = next.modules[resolvedMod]
+  const lesIdx = mod && prevLessonId ? mod.lessons.findIndex((l) => l.id === prevLessonId) : -1
+  const resolvedLes = mod
+    ? lesIdx >= 0
+      ? lesIdx
+      : Math.min(Number(fallbackLessonIndex) || 0, Math.max(0, mod.lessons.length - 1))
+    : 0
+  return { moduleIndex: String(resolvedMod), lessonIndex: String(resolvedLes) }
+}
+
+export function setLessonOptional<K extends 'blocks' | 'advanced_blocks' | 'drip' | 'material_ids'>(
+  target: Lesson | undefined,
+  key: K,
+  value: Lesson[K],
+): void {
+  if (!target) return
+  if (Array.isArray(value) ? value.length > 0 : Boolean(value)) target[key] = value
+  else delete target[key]
+}
+
+export function parseOptionalInt(raw: unknown): number | null {
+  const text = raw == null ? '' : String(raw).trim()
+  if (!text) return null
+  const parsed = Number(text)
+  return Number.isFinite(parsed) ? Math.trunc(parsed) : null
+}
+
+export function cleanDripScheduleRule(merged: DripScheduleRule): DripScheduleRule | undefined {
+  const hasDate = Boolean(merged.unlock_at)
+  const hasDays = typeof merged.days_after_enrolment === 'number' && merged.days_after_enrolment > 0
+  const hasPrereq = Boolean(merged.prerequisite_lesson_id)
+  if (!hasDate && !hasDays && !hasPrereq) return undefined
+  return {
+    ...(hasDate ? { unlock_at: merged.unlock_at } : {}),
+    ...(hasDays ? { days_after_enrolment: merged.days_after_enrolment } : {}),
+    ...(hasPrereq ? { prerequisite_lesson_id: merged.prerequisite_lesson_id } : {}),
   }
 }

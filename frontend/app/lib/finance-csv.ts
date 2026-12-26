@@ -94,6 +94,7 @@ export interface DatevEntry {
   account?: string
   contraAccount?: string
   taxRule?: TaxRule
+  bookingCategory?: 'revenue' | 'expense'
   buKey?: string
 }
 
@@ -379,11 +380,19 @@ export function datevCsv(rows: readonly DatevEntry[], meta: DatevMeta = {}): str
     ...rows.map((row) => {
       const parsedAmount = parseDatevNumber(row.amount)
       const dc = datevDebitCredit(row.debitCredit, parsedAmount)
+      const isExpense = row.bookingCategory === 'expense'
       const mapping = row.taxRule
-        ? accountMapping(chart, dc === 'H' ? 'customer_credit_note' : 'customer_invoice', row.taxRule)
+        ? accountMapping(
+            chart,
+            isExpense ? 'lecturer_invoice' : dc === 'H' ? 'customer_credit_note' : 'customer_invoice',
+            row.taxRule,
+          )
         : null
-      const account = row.account ?? mapping?.contraAccount ?? '10000'
-      const contraAccount = row.contraAccount ?? mapping?.account ?? (chart === 'skr04' ? '4400' : '8400')
+      const account = row.account ?? (isExpense ? mapping?.account : mapping?.contraAccount) ?? '10000'
+      const contraAccount =
+        row.contraAccount ??
+        (isExpense ? mapping?.contraAccount : mapping?.account) ??
+        (chart === 'skr04' ? '4400' : '8400')
       const buKey = row.buKey !== undefined ? row.buKey : (mapping?.buKey ?? '')
       const baseAmount =
         row.baseAmount !== undefined && String(row.baseAmount).trim() !== ''

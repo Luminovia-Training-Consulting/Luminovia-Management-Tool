@@ -3,8 +3,8 @@ import { ref } from 'vue'
 import type { NotificationItem } from '~/lib/notifications'
 import type { NotificationAction } from '~/lib/notification-actions'
 
-defineProps<{ item: NotificationItem; time: string; internal: boolean; busy: boolean }>()
-defineEmits<{ action: [value: NotificationAction]; open: [id: string] }>()
+const props = defineProps<{ item: NotificationItem; time: string; internal: boolean; busy: boolean }>()
+const emit = defineEmits<{ action: [value: NotificationAction]; open: [id: string] }>()
 const appeal = ref(false),
   reason = ref('')
 const labels = {
@@ -13,9 +13,23 @@ const labels = {
   approved: 'Einspruch angenommen',
   rejected: 'Einspruch abgelehnt',
 }
+
+function onRowClick(event: MouseEvent) {
+  const target = event.target instanceof Element ? event.target : null
+  if (target?.closest('button, a, input, textarea, select, form, label')) return
+  if (!props.item.read_at) emit('open', props.item.id)
+}
+
+function onOpenClick() {
+  if (!props.item.read_at) emit('open', props.item.id)
+}
+
+function onOpenAuxClick(event: MouseEvent) {
+  if (event.button === 1 && !props.item.read_at) emit('open', props.item.id)
+}
 </script>
 <template>
-  <div class="flex items-start gap-3 py-4">
+  <div class="flex items-start gap-3 py-4" :class="!item.read_at && 'cursor-pointer'" @click="onRowClick">
     <UIcon
       :name="item.read_at ? 'i-lucide-mail-open' : 'i-lucide-mail'"
       aria-hidden="true"
@@ -37,6 +51,7 @@ const labels = {
         <template v-if="item.appeal_status === 'available' && item.appeal_claim_id">
           <UButton
             v-if="!appeal"
+            type="button"
             color="primary"
             variant="solid"
             size="sm"
@@ -94,10 +109,12 @@ const labels = {
           variant="outline"
           size="sm"
           class="rounded-full"
-          @click="$emit('open', item.id)"
+          @click="onOpenClick"
+          @auxclick="onOpenAuxClick"
           >Öffnen</UButton
         >
         <UButton
+          type="button"
           color="neutral"
           variant="ghost"
           size="sm"

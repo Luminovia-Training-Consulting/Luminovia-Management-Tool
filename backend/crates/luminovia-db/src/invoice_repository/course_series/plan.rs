@@ -137,8 +137,7 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         .ok_or(DENIED)?;
     let mut runs = Vec::with_capacity(p.p_runs.len());
     let mut defaults = Vec::with_capacity(p.p_runs.len());
-    let mut locked_classes = std::collections::HashSet::new();
-    let mut presets = PresetCache::new();
+    let mut requested_classes = std::collections::BTreeSet::new();
     for row in &p.p_runs {
         if row.as_object().is_none_or(|o| {
             o.keys().any(|k| {
@@ -155,6 +154,32 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         }) {
             return Err(BAD);
         }
+        if !row["class_id"].is_null() {
+            requested_classes.insert(id(text(&row["class_id"])?)?);
+        }
+    }
+    if !requested_classes.is_empty() {
+        let class_refs: Vec<&str> = requested_classes.iter().map(String::as_str).collect();
+        let (sql, args) = crate::invoice_repository::builder::statement(
+            sea_query::Query::select()
+                .expr_as(crate::invoice_repository::builder::text("id"), "id")
+                .from(("private", "calendar_classes"))
+                .and_where(crate::invoice_repository::builder::uuid_set(
+                    "id",
+                    &class_refs,
+                ))
+                .order_by("id", sea_query::Order::Asc)
+                .lock(sea_query::LockType::KeyShare),
+        );
+        let found: Vec<String> = sqlx::query_scalar_with(sql, args)
+            .fetch_all(&mut *db)
+            .await?;
+        if found.len() != requested_classes.len() {
+            return Err(DENIED);
+        }
+    }
+    let mut presets = PresetCache::new();
+    for row in &p.p_runs {
         let (mode, venue) = (text(&row["delivery_type"])?, text(&row["venue"])?);
         if !matches!(mode, "online" | "onsite")
             || venue.chars().count() > 500
@@ -166,14 +191,7 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         let class = if row["class_id"].is_null() {
             None
         } else {
-            let key = id(text(&row["class_id"])?)?;
-            if locked_classes.insert(key.clone()) {
-                crate::invoice_repository::row_dao::calendar_classes(&key)
-                    .optional(&mut *db)
-                    .await?
-                    .ok_or(DENIED)?;
-            }
-            Some(key)
+            Some(id(text(&row["class_id"])?)?)
         };
         let config = preset(db, &org, row, &mut presets).await?;
         runs.push(calendar::Run::new(class, mode, venue, &config.1, slots));

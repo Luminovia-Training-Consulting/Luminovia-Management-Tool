@@ -91,6 +91,9 @@ fn host_tool(path: &str) -> bool {
             "updates/updater.py"
                 | "maintenance/atomic_recovery.py"
                 | "maintenance/configure-os-daily.sh"
+                | "maintenance/apply-kvm2-network-tuning.sh"
+                | "maintenance/luminovia-backup-ping.sh"
+                | "maintenance/luminovia-health-canary.sh"
                 | "backups/complete_backup.py"
         )
     )

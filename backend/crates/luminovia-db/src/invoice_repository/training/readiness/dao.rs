@@ -363,8 +363,11 @@ pub(super) async fn load_bundle(
     let mut bundle = Bundle::default();
     let mut rows = sqlx::query_as_with::<_, BundleRow, _>(sql, args).fetch(db);
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        if !push_bundle_row(row?, &mut bundle)? {
-            return Err(ReadError::Invalid);
+        match push_bundle_row(row?, &mut bundle) {
+            Ok(true) => {}
+            Ok(false) => return Err(ReadError::Invalid),
+            Err(ReadError::Invalid) => continue,
+            Err(err) => return Err(err),
         }
     }
     Ok(bundle)

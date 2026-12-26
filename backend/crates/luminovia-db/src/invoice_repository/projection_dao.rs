@@ -972,9 +972,6 @@ keyed! {single, &str;
         Col("published"), Null("archived_at",false,Some("active")), Col("status")] limit 50001;
     editor_templates_for_id => "editor_templates" ("id") [Null("building_block_id",true,None),
         Null("building_block_source_id",true,None)];
-    enrol_write_members_for_room_id => "enrol_write_members" ("room_id") [Null("removed_at",false,None)] lock Update;
-    enrol_write_origins_for_room_id => "enrol_write_origins" ("room_id") [Col("assignment"), Col("manual"),
-        Col("unknown")] lock Update;
     evaluation_courses_for_id => "evaluation_courses" ("id") [Col("manager"), Col("client"), Col("teacher"),
         Col("learner"), Text("organisation_id"), Col("title"), Col("name"), Col("edition"), Text("expires_at"),
         Col("verified"), Text("actor"), Col("customer")];

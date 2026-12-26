@@ -569,7 +569,6 @@ struct RateLimiters {
     enquiry: DefaultKeyedRateLimiter<IpAddr, StateInformationMiddleware>,
     invite: DefaultKeyedRateLimiter<IpAddr, StateInformationMiddleware>,
     public_rpc: DefaultKeyedRateLimiter<IpAddr, StateInformationMiddleware>,
-    checks: AtomicU64,
 }
 
 impl RateLimiters {
@@ -601,7 +600,6 @@ impl RateLimiters {
             enquiry: new_bucket_limiter(enquiry),
             invite: new_bucket_limiter(invite),
             public_rpc: new_bucket_limiter(public_rpc),
-            checks: AtomicU64::new(0),
         }
     }
 
@@ -622,8 +620,18 @@ impl RateLimiters {
             enquiry: new_bucket_limiter(enquiry),
             invite: new_bucket_limiter(invite),
             public_rpc: new_bucket_limiter(public_rpc),
-            checks: AtomicU64::new(0),
         }
+    }
+
+    fn sweep(&self) {
+        self.login.retain_recent();
+        self.login.shrink_to_fit();
+        self.enquiry.retain_recent();
+        self.enquiry.shrink_to_fit();
+        self.invite.retain_recent();
+        self.invite.shrink_to_fit();
+        self.public_rpc.retain_recent();
+        self.public_rpc.shrink_to_fit();
     }
 
     fn limiter(
@@ -647,17 +655,6 @@ impl RateLimiters {
                 reset_secs: 0,
                 retry_after_secs: 0,
             };
-        }
-        let checks = self.checks.fetch_add(1, Ordering::Relaxed);
-        if checks > 0 && checks & 0xfff == 0 {
-            self.login.retain_recent();
-            self.login.shrink_to_fit();
-            self.enquiry.retain_recent();
-            self.enquiry.shrink_to_fit();
-            self.invite.retain_recent();
-            self.invite.shrink_to_fit();
-            self.public_rpc.retain_recent();
-            self.public_rpc.shrink_to_fit();
         }
         let limiter = self.limiter(bucket);
         match limiter.check_key(&key) {
@@ -849,47 +846,82 @@ async fn rate_limit_middleware(
 }
 
 const DEFAULT_HEAVY_CONCURRENCY_CAP: usize = 2;
+const DEFAULT_FAST_EXPORT_CONCURRENCY_CAP: usize = 4;
 const MIN_HEAVY_CONCURRENCY_CAP: usize = 1;
 const MAX_HEAVY_CONCURRENCY_CAP: usize = 16;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeavyRouteTier {
+    FastExport,
+    HeavyRender,
+}
+
 struct HeavyRouteLimiter {
-    semaphore: Arc<tokio::sync::Semaphore>,
-    cap: usize,
+    heavy_semaphore: Arc<tokio::sync::Semaphore>,
+    heavy_cap: usize,
+    fast_export_semaphore: Arc<tokio::sync::Semaphore>,
+    fast_export_cap: usize,
 }
 
 impl HeavyRouteLimiter {
-    fn with_cap(cap: usize) -> Self {
-        let clamped = cap.clamp(MIN_HEAVY_CONCURRENCY_CAP, MAX_HEAVY_CONCURRENCY_CAP);
+    fn with_caps(heavy_cap: usize, fast_export_cap: usize) -> Self {
+        let heavy_clamped = heavy_cap.clamp(MIN_HEAVY_CONCURRENCY_CAP, MAX_HEAVY_CONCURRENCY_CAP);
+        let export_clamped =
+            fast_export_cap.clamp(MIN_HEAVY_CONCURRENCY_CAP, MAX_HEAVY_CONCURRENCY_CAP);
         Self {
-            semaphore: Arc::new(tokio::sync::Semaphore::new(clamped)),
-            cap: clamped,
+            heavy_semaphore: Arc::new(tokio::sync::Semaphore::new(heavy_clamped)),
+            heavy_cap: heavy_clamped,
+            fast_export_semaphore: Arc::new(tokio::sync::Semaphore::new(export_clamped)),
+            fast_export_cap: export_clamped,
         }
     }
 
-    fn from_env() -> Self {
-        let cap = std::env::var("LUMINOVIA_HEAVY_CONCURRENCY_CAP")
+    fn parse_cap_env(name: &str, default: usize) -> usize {
+        std::env::var(name)
             .ok()
             .and_then(|v| v.trim().parse::<usize>().ok())
-            .unwrap_or(DEFAULT_HEAVY_CONCURRENCY_CAP);
-        Self::with_cap(cap)
+            .unwrap_or(default)
+    }
+
+    fn from_env() -> Self {
+        let heavy_cap = Self::parse_cap_env(
+            "LUMINOVIA_HEAVY_CONCURRENCY_CAP",
+            DEFAULT_HEAVY_CONCURRENCY_CAP,
+        );
+        let export_cap = Self::parse_cap_env(
+            "LUMINOVIA_EXPORT_CONCURRENCY_CAP",
+            DEFAULT_FAST_EXPORT_CONCURRENCY_CAP,
+        );
+        Self::with_caps(heavy_cap, export_cap)
+    }
+
+    fn try_acquire(
+        &self,
+        tier: HeavyRouteTier,
+    ) -> Result<tokio::sync::OwnedSemaphorePermit, tokio::sync::TryAcquireError> {
+        let semaphore = match tier {
+            HeavyRouteTier::FastExport => &self.fast_export_semaphore,
+            HeavyRouteTier::HeavyRender => &self.heavy_semaphore,
+        };
+        Arc::clone(semaphore).try_acquire_owned()
     }
 }
 
-fn is_heavy_route(path: &str) -> bool {
-    matches!(
-        path,
+fn classify_heavy_route(path: &str) -> Option<HeavyRouteTier> {
+    match path {
+        "/functions/v1/portal-api/v1/invoice_e_document"
+        | "/functions/v1/portal-api/v1/sepa_payout_xml"
+        | "/functions/v1/portal-api/v1/gdpr_self_export" => Some(HeavyRouteTier::FastExport),
         "/functions/v1/portal-api/v1/certificate_pdf"
-            | "/functions/v1/portal-api/v1/invoice_e_document"
-            | "/functions/v1/portal-api/v1/sepa_payout_xml"
-            | "/functions/v1/portal-api/v1/dunning_notice_pdf"
-            | "/functions/v1/portal-api/v1/gdpr_self_export"
-            | "/rest/v1/rpc/import_chat_archive"
-            | "/rest/v1/rpc/preview_training_block_import"
-            | "/rest/v1/rpc/import_training_blocks"
-            | "/rest/v1/rpc/company_import_course_json"
-            | "/rest/v1/rpc/company_import_course_json_batch_item"
-            | "/rest/v1/rpc/course_catalogue_json_apply"
-    )
+        | "/functions/v1/portal-api/v1/dunning_notice_pdf"
+        | "/rest/v1/rpc/import_chat_archive"
+        | "/rest/v1/rpc/preview_training_block_import"
+        | "/rest/v1/rpc/import_training_blocks"
+        | "/rest/v1/rpc/company_import_course_json"
+        | "/rest/v1/rpc/company_import_course_json_batch_item"
+        | "/rest/v1/rpc/course_catalogue_json_apply" => Some(HeavyRouteTier::HeavyRender),
+        _ => None,
+    }
 }
 
 async fn heavy_route_shedding(
@@ -897,10 +929,13 @@ async fn heavy_route_shedding(
     request: Request,
     next: Next,
 ) -> Response {
-    if request.method() == axum::http::Method::OPTIONS || !is_heavy_route(request.uri().path()) {
+    if request.method() == axum::http::Method::OPTIONS {
         return next.run(request).await;
     }
-    let Ok(_permit) = Arc::clone(&limiter.semaphore).try_acquire_owned() else {
+    let Some(tier) = classify_heavy_route(request.uri().path()) else {
+        return next.run(request).await;
+    };
+    let Ok(_permit) = limiter.try_acquire(tier) else {
         metrics.record_load_shed();
         let id = request_id_from_extensions(request.extensions());
         let mut response = api_error(StatusCode::SERVICE_UNAVAILABLE, "heavy_route_busy", id);
@@ -1565,9 +1600,10 @@ async fn run_auth_revocation_listener(
                 {
                     sse_hub.publish_payload(notification.payload());
                 }
-                Ok(notification) => {
+                Ok(notification) if notification.channel() == AUTH_REVOKE_CHANNEL => {
                     handle_auth_revoke_payload(notification.payload(), &read_cache, &sse_hub).await;
                 }
+                Ok(_) => {}
                 Err(_) => {
                     needs_resync = true;
                     tracing::warn!(
@@ -1584,6 +1620,26 @@ async fn run_auth_revocation_listener(
             _ = tokio::time::sleep(backoff) => {},
         }
         backoff = (backoff.saturating_mul(2)).min(AUTH_REVOKE_BACKOFF_MAX);
+    }
+}
+
+const RATE_LIMIT_SWEEP_INTERVAL: Duration = Duration::from_secs(60);
+
+async fn run_rate_limit_sweeper(
+    limiters: Arc<RateLimiters>,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+) {
+    let mut interval = tokio::time::interval(RATE_LIMIT_SWEEP_INTERVAL);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    interval.tick().await;
+    loop {
+        tokio::select! {
+            biased;
+            _ = wait_for_shutdown(&mut shutdown) => return,
+            _ = interval.tick() => {
+                limiters.sweep();
+            }
+        }
     }
 }
 
@@ -1613,13 +1669,20 @@ pub async fn run() -> Result<(), &'static str> {
     let heavy_limiter = Arc::new(HeavyRouteLimiter::from_env());
     tracing::info!(
         target: "luminovia_api::startup",
-        heavy_concurrency_cap = heavy_limiter.cap,
-        "configured heavy-route concurrency cap"
+        heavy_concurrency_cap = heavy_limiter.heavy_cap,
+        fast_export_concurrency_cap = heavy_limiter.fast_export_cap,
+        "configured heavy-route concurrency caps"
     );
     let (revoke_stop_tx, revoke_stop_rx) = tokio::sync::watch::channel(false);
     let sse_hub = Arc::new(finance::portal::SseHub::new(revoke_stop_rx.clone()));
     let app = core_router(application, Arc::clone(&metrics));
     let app = finance::portal::configured(app, repository, dashboard, Arc::clone(&sse_hub))?;
+    let sweep_task = rate_limiters.enabled.then(|| {
+        tokio::spawn(run_rate_limit_sweeper(
+            Arc::clone(&rate_limiters),
+            revoke_stop_rx.clone(),
+        ))
+    });
     let app = edge_layers(app, metrics, rate_limiters, heavy_limiter);
     let app = api_log::attach(app);
     let revoke_task = auth_revocation_listener_options().map(|opts| {
@@ -1635,6 +1698,9 @@ pub async fn run() -> Result<(), &'static str> {
         let _ = revoke_stop_tx.send(true);
     };
     let result = serve(listener, app, shutdown_fut).await;
+    if let Some(task) = sweep_task {
+        let _ = timeout(Duration::from_secs(2), task).await;
+    }
     if let Some(task) = revoke_task {
         let _ = timeout(Duration::from_secs(2), task).await;
     }
@@ -2720,16 +2786,30 @@ mod tests {
         use axum::routing::post;
         use tokio::sync::{Semaphore, watch};
 
-        assert_eq!(HeavyRouteLimiter::with_cap(0).cap, 1);
-        assert_eq!(HeavyRouteLimiter::with_cap(2).cap, 2);
-        assert_eq!(HeavyRouteLimiter::with_cap(99).cap, 16);
+        let clamped_low = HeavyRouteLimiter::with_caps(0, 0);
+        assert_eq!(clamped_low.heavy_cap, 1);
+        assert_eq!(clamped_low.fast_export_cap, 1);
+        let nominal = HeavyRouteLimiter::with_caps(2, 4);
+        assert_eq!(nominal.heavy_cap, 2);
+        assert_eq!(nominal.fast_export_cap, 4);
+        let clamped_high = HeavyRouteLimiter::with_caps(99, 99);
+        assert_eq!(clamped_high.heavy_cap, 16);
+        assert_eq!(clamped_high.fast_export_cap, 16);
 
-        for heavy in [
-            "/functions/v1/portal-api/v1/certificate_pdf",
+        for fast_export in [
             "/functions/v1/portal-api/v1/invoice_e_document",
             "/functions/v1/portal-api/v1/sepa_payout_xml",
-            "/functions/v1/portal-api/v1/dunning_notice_pdf",
             "/functions/v1/portal-api/v1/gdpr_self_export",
+        ] {
+            assert_eq!(
+                classify_heavy_route(fast_export),
+                Some(HeavyRouteTier::FastExport),
+                "{fast_export}"
+            );
+        }
+        for heavy in [
+            "/functions/v1/portal-api/v1/certificate_pdf",
+            "/functions/v1/portal-api/v1/dunning_notice_pdf",
             "/rest/v1/rpc/import_chat_archive",
             "/rest/v1/rpc/preview_training_block_import",
             "/rest/v1/rpc/import_training_blocks",
@@ -2737,11 +2817,18 @@ mod tests {
             "/rest/v1/rpc/company_import_course_json_batch_item",
             "/rest/v1/rpc/course_catalogue_json_apply",
         ] {
-            assert!(is_heavy_route(heavy), "{heavy}");
+            assert_eq!(
+                classify_heavy_route(heavy),
+                Some(HeavyRouteTier::HeavyRender),
+                "{heavy}"
+            );
         }
-        assert!(!is_heavy_route("/health/live"));
-        assert!(!is_heavy_route("/metrics"));
-        assert!(!is_heavy_route("/rest/v1/rpc/ordinary_op"));
+        assert_eq!(classify_heavy_route("/health/live"), None);
+        assert_eq!(classify_heavy_route("/metrics"), None);
+        assert_eq!(classify_heavy_route("/rest/v1/rpc/ordinary_op"), None);
+
+        let rate_limiters = Arc::new(RateLimiters::from_env());
+        rate_limiters.sweep();
 
         let entered = Arc::new(Semaphore::new(0));
         let (release_tx, release_rx) = watch::channel(false);
@@ -2749,7 +2836,7 @@ mod tests {
         let release_for_handler = release_rx.clone();
 
         let metrics = Arc::new(Metrics::default());
-        let heavy_limiter = Arc::new(HeavyRouteLimiter::with_cap(2));
+        let heavy_limiter = Arc::new(HeavyRouteLimiter::with_caps(2, 1));
         let app = api_log::attach(router_with_limits(
             Router::new()
                 .route(
@@ -2770,11 +2857,15 @@ mod tests {
                     .options(|| async { StatusCode::NO_CONTENT }),
                 )
                 .route(
+                    "/functions/v1/portal-api/v1/dunning_notice_pdf",
+                    post(|| async { "dunning-ok" }),
+                )
+                .route(
                     "/functions/v1/portal-api/v1/invoice_e_document",
                     post(|| async { "xml-ok" }),
                 ),
             Arc::clone(&metrics),
-            Arc::new(RateLimiters::from_env()),
+            rate_limiters,
             heavy_limiter,
         ));
 
@@ -2795,10 +2886,10 @@ mod tests {
         .await
         .expect("two heavy requests did not enter handler");
 
-        // Third concurrent heavy request across heavy routes is shed with 503.
+        // Third concurrent heavy render across the HeavyRender tier is shed with 503.
         let shed = exchange(
             address,
-            b"POST /functions/v1/portal-api/v1/invoice_e_document HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            b"POST /functions/v1/portal-api/v1/dunning_notice_pdf HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         )
         .await;
         let (headers, body) = shed.split_once("\r\n\r\n").unwrap();
@@ -2813,6 +2904,16 @@ mod tests {
         assert_eq!(problem["status"], 503);
         assert_eq!(problem["code"], "heavy_route_busy");
         assert_eq!(problem["request_id"], req_id);
+
+        // Fast export tier remains available even while HeavyRender tier is saturated.
+        let fast_export = exchange(
+            address,
+            b"POST /functions/v1/portal-api/v1/invoice_e_document HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        let (fast_headers, fast_body) = fast_export.split_once("\r\n\r\n").unwrap();
+        assert!(fast_headers.starts_with("HTTP/1.1 200 "), "{fast_headers}");
+        assert_eq!(fast_body, "xml-ok");
 
         // OPTIONS preflight bypasses concurrency shedding.
         let preflight = exchange(

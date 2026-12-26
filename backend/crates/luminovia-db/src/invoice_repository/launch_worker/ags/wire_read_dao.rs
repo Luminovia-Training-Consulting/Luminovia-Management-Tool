@@ -53,7 +53,7 @@ fn list_query(
                 .or(Expr::col("resource_link_id").eq(wire_uuid(link))),
         )
         .order_by("id", sea_query::Order::Asc)
-        .limit(limit as u64);
+        .limit(u64::try_from(limit).unwrap_or(0));
     query
 }
 

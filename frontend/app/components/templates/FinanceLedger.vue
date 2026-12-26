@@ -86,6 +86,7 @@ function exportDatevSkr04() {
       bookingText: `${row.number} ${row.organisation_name ?? ''}`.trim(),
       account: row.kind === 'customer_invoice' ? '10000' : '5900',
       contraAccount: row.kind === 'customer_invoice' ? '4400' : '70000',
+      bookingCategory: row.kind === 'customer_invoice' ? 'revenue' : 'expense',
       taxRule: 'standard19',
     })),
     { description: 'Rechnungsbuch (SKR04)', chartOfAccounts: 'skr04' },

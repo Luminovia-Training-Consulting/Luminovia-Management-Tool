@@ -66,10 +66,30 @@ const quietText = computed(() =>
   ),
 )
 
-function onItemLinkClick(event: MouseEvent, item: NotificationItem) {
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+function markItemReadIfUnread(item: NotificationItem) {
   if (!item.read_at) emit('markRead', item.id, true)
-  open.value = false
+}
+
+function onRowClick(event: MouseEvent, item: NotificationItem) {
+  const target = event.target instanceof Element ? event.target : null
+  if (target?.closest('button')) return
+  markItemReadIfUnread(item)
+  if (
+    target?.closest('a') &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey &&
+    event.button === 0
+  ) {
+    open.value = false
+  }
+}
+
+function onItemAuxClick(event: MouseEvent, item: NotificationItem) {
+  const target = event.target instanceof Element ? event.target : null
+  if (target?.closest('button')) return
+  if (event.button === 1) markItemReadIfUnread(item)
 }
 
 function closePopover() {
@@ -186,7 +206,9 @@ function closePopover() {
               v-for="item in items"
               :key="item.id"
               class="flex items-start gap-2.5 px-4 py-3 transition-colors hover:bg-surface-muted/50"
-              :class="!item.read_at && 'bg-primary/5'"
+              :class="!item.read_at && 'cursor-pointer bg-primary/5'"
+              @click="onRowClick($event, item)"
+              @auxclick="onItemAuxClick($event, item)"
             >
               <UIcon
                 :name="item.read_at ? 'i-lucide-mail-open' : 'i-lucide-mail'"
@@ -200,7 +222,6 @@ function closePopover() {
                   :to="item.href"
                   class="block text-sm leading-snug text-default hover:underline focus-visible:outline-none focus-visible:underline"
                   :class="!item.read_at && 'font-semibold'"
-                  @click="onItemLinkClick($event, item)"
                 >
                   {{ item.title || titleText }}
                 </RouterLink>

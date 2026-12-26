@@ -12,6 +12,11 @@ THRESHOLD="${LUMINOVIA_DISK_WARN_PERCENT:-80}"
 HOST="$(hostname -s 2>/dev/null || hostname || echo unknown)"
 REASONS=()
 
+MAINTENANCE_MARKER="/opt/luminovia-portal/www/maintenance.enabled"
+if [[ -e "${MAINTENANCE_MARKER}" || -L "${MAINTENANCE_MARKER}" ]]; then
+  exit 0
+fi
+
 if ! [[ "${THRESHOLD}" =~ ^[0-9]+$ ]]; then
   THRESHOLD=80
 fi

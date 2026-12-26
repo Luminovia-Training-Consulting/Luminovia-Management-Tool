@@ -250,26 +250,30 @@ impl InvoiceRepository {
             let settings = readiness::load(&mut tx, &ids).await?;
             tx.commit().await?;
             let mut output = vec![];
+            let actor_id = session.actor.to_string();
             for (r, id) in rows.iter().zip(&ids) {
-                let course = &courses[id];
-                let checks = settings.get(id).ok_or(ReadError::Invalid)?;
+                let Some(course) = courses.get(id) else {
+                    continue;
+                };
+                let Some(checks) = settings.get(id) else {
+                    continue;
+                };
                 match &request.0 {
-                    Request::Overview(_) => output.push(overview(
-                        course,
-                        checks,
-                        r,
-                        now,
-                        &session.actor.to_string(),
-                    )?),
+                    Request::Overview(_) => {
+                        if let Ok(item) = overview(course, checks, r, now, &actor_id) {
+                            output.push(item);
+                        }
+                    }
                     Request::Cards(_) => return Err(ReadError::Invalid),
                     Request::Next(_) => {
-                        let items = checks.evaluate(course, now)?;
-                        let step = items
-                            .iter()
-                            .filter(|v| v.pending())
-                            .min_by_key(|v| !v.blocking())
-                            .map(|v| json!({"code":v.code,"responsible":v.responsible}));
-                        output.push(json!({"id":id,"step":step}));
+                        if let Ok(items) = checks.evaluate(course, now) {
+                            let step = items
+                                .iter()
+                                .filter(|v| v.pending())
+                                .min_by_key(|v| !v.blocking())
+                                .map(|v| json!({"code":v.code,"responsible":v.responsible}));
+                            output.push(json!({"id":id,"step":step}));
+                        }
                     }
                 }
             }

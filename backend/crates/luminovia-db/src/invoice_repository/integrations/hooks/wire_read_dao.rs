@@ -69,7 +69,7 @@ pub(super) async fn capacity(
                     .or(Expr::col("same_key"))
                     .or(Expr::col("same_alias")),
             )
-            .limit(limit as u64),
+            .limit(u64::try_from(limit).unwrap_or(0)),
     );
     sqlx::query_with(sql, args).fetch_all(db).await
 }

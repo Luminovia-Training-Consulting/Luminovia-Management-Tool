@@ -26,7 +26,7 @@ pub(super) async fn organisations(
             .from(("private", "analytics_organisations"))
             .order_by("name", sea_query::Order::Asc)
             .order_by("id", sea_query::Order::Asc)
-            .limit(limit as u64),
+            .limit(u64::try_from(limit).unwrap_or(0)),
     );
     sqlx::query_as_with(sql, args).fetch_all(db).await
 }
@@ -47,7 +47,7 @@ pub(super) fn sessions(
         .and_where(Expr::col("ends_at").gt(bound(start, "timestamptz")));
     add_optional_scope(&mut q, "lecturer_id", owner);
     add_optional_scope(&mut q, "organisation_id", org);
-    q.limit(limit as u64).take()
+    q.limit(u64::try_from(limit).unwrap_or(0)).take()
 }
 
 #[derive(Clone, Copy)]
@@ -109,7 +109,7 @@ pub(super) fn cash(
         ));
     }
     add_optional_scope(&mut q, scope_column, scope);
-    q.limit(limit as u64).take()
+    q.limit(u64::try_from(limit).unwrap_or(0)).take()
 }
 
 pub(super) async fn rows(
@@ -228,7 +228,7 @@ pub(super) fn claims(
         );
     add_optional_scope(&mut q, "lecturer_id", owner);
     add_optional_scope(&mut q, "organisation_id", org);
-    q.limit(limit as u64).take()
+    q.limit(u64::try_from(limit).unwrap_or(0)).take()
 }
 fn job_query(start: &str, stop: &str, org: Option<&str>) -> SelectStatement {
     let slots = Query::select()

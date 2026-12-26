@@ -6,8 +6,12 @@ import {
   buildDeletionAttempt,
   confirmEntityDeletion,
   deletableKindLabels,
+  deletableKindTitles,
   deletionContactChoices,
   deletionFailure,
+  deletionFailureMessages,
+  extractDeletionRequestId,
+  formatDeletionFailure,
   humanizeDeletionDependency,
   invalidateDeletionDomain,
   previewEntityDeletion,
@@ -17,10 +21,12 @@ import {
   type DeletableKind,
   type DeletionAttempt,
   type DeletionContext,
+  type DeletionFailure,
   type DeletionPlan,
   type DeletionReceipt,
 } from '~/lib/entity-removal'
 import { getNumberFormatter } from '~/lib/format-cache'
+import { formatErrorWithRequestId } from '~/lib/request-correlation'
 import { selectItem } from '~/lib/select-items'
 import { abortSignalAny } from '~/lib/abort-signal'
 
@@ -42,45 +48,12 @@ const emit = defineEmits<{
 
 const toast = useToast()
 
-const titles: Record<DeletableKind, string> = {
-  account: 'Account endgültig löschen',
-  announcement: 'Ankündigung endgültig löschen',
-  assignment: 'Einsatz endgültig löschen',
-  availability: 'Verfügbarkeit endgültig löschen',
-  building_block: 'Baustein endgültig löschen',
-  chat_room: 'Chatraum endgültig löschen',
-  contract: 'Vertrag endgültig löschen',
-  course_review: 'Kursbewertung endgültig löschen',
-  course_run: 'Durchführung endgültig löschen',
-  course_session: 'Unterrichtstermin endgültig löschen',
-  course_template: 'Kursvorlage endgültig löschen',
-  document: 'Dokument endgültig löschen',
-  forum_post: 'Forenbeitrag endgültig löschen',
-  forum_thread: 'Forendiskussion endgültig löschen',
-  global_event: 'Globalen Termin endgültig löschen',
-  invoice: 'Rechnung endgültig löschen',
-  job: 'Auftrag endgültig löschen',
-  message: 'Nachricht endgültig löschen',
-  organisation: 'Unternehmen endgültig löschen',
-  organisation_contact: 'Ansprechperson endgültig löschen',
-  personal_event: 'Persönlichen Termin endgültig löschen',
-  resource_comment: 'Kommentar endgültig löschen',
-  saved_job_view: 'Gespeicherte Ansicht endgültig löschen',
-  topic: 'Thema endgültig löschen',
-  wiki_page: 'Wikiseite endgültig löschen',
-}
-const failureMessages = {
-  session: 'Deine Sitzung hat sich geändert. Bitte melde dich erneut an.',
-  denied: 'Du hast keine Berechtigung für diese endgültige Löschung.',
-  changed: 'Die Löschvorschau ist abgelaufen oder der Datensatz wurde geändert. Bitte prüfe erneut.',
-  unavailable: 'Der Löschdienst ist derzeit nicht erreichbar. Bitte versuche es erneut.',
-} as const
 const countFormatter = getNumberFormatter('de', {})
-
 const plan = shallowRef<DeletionPlan>()
 const attempt = shallowRef<DeletionAttempt>()
 const receipt = shallowRef<DeletionReceipt>()
-const failure = ref<keyof typeof failureMessages>()
+const failure = ref<DeletionFailure>()
+const failureRequestId = ref<string>()
 const error = ref('')
 const loading = ref(false)
 const busy = ref(false)
@@ -155,6 +128,7 @@ function resetState(preserveNotice = false) {
   attempt.value = undefined
   receipt.value = undefined
   failure.value = undefined
+  failureRequestId.value = undefined
   error.value = ''
   loading.value = false
   busy.value = false
@@ -193,7 +167,10 @@ async function loadPreview(preserveNotice = false) {
       seedReassignmentFromPlan(next)
     }
   } catch (cause) {
-    if (!signal.aborted) failure.value = deletionFailure(cause)
+    if (!signal.aborted) {
+      failure.value = deletionFailure(cause)
+      failureRequestId.value = extractDeletionRequestId(cause)
+    }
   } finally {
     if (controller === ctrl) controller = undefined
     if (!signal.aborted) loading.value = false
@@ -231,7 +208,7 @@ async function loadChoices(append = false) {
     choiceCursor.value = page.next_cursor
   } catch (cause) {
     if (!props.ctx.signal.aborted) {
-      reassignError.value = failureMessages[deletionFailure(cause)]
+      reassignError.value = formatDeletionFailure(cause)
     }
   } finally {
     if (!props.ctx.signal.aborted) choicesLoading.value = false
@@ -273,7 +250,7 @@ async function applyReassignment() {
     await loadPreview(true)
   } catch (cause) {
     if (!signal.aborted) {
-      const message = failureMessages[deletionFailure(cause)]
+      const message = formatDeletionFailure(cause)
       reassignError.value = message
       toast.add({ title: 'Übertragung fehlgeschlagen', description: message, color: 'error' })
     }
@@ -326,7 +303,7 @@ async function execute(action: (signal: AbortSignal) => Promise<void>) {
     await action(signal)
   } catch (cause) {
     if (!signal.aborted) {
-      const message = failureMessages[deletionFailure(cause)]
+      const message = formatDeletionFailure(cause)
       error.value = message
       toast.add({ title: 'Löschung fehlgeschlagen', description: message, color: 'error' })
     }
@@ -359,7 +336,7 @@ async function confirm() {
       )
       attempt.value = currentAttempt
     } catch (cause) {
-      error.value = failureMessages[deletionFailure(cause)]
+      error.value = formatDeletionFailure(cause)
       return
     }
   }
@@ -382,7 +359,7 @@ async function resume() {
 <template>
   <UModal
     :open="props.open"
-    :title="titles[props.kind]"
+    :title="deletableKindTitles[props.kind]"
     :description="props.targetLabel"
     :dismissible="!busy && !reassignBusy"
     @update:open="onDialogOpen"
@@ -398,19 +375,32 @@ async function resume() {
         />
         <AsyncState v-if="loading" state="loading" />
         <template v-else-if="failure">
-          <AsyncState v-if="failure === 'unavailable'" state="unavailable" @retry="loadPreview()" />
-          <AsyncState v-else-if="failure === 'denied'" state="denied" :message="failureMessages.denied" />
+          <AsyncState
+            v-if="failure === 'unavailable'"
+            state="unavailable"
+            :message="formatErrorWithRequestId(deletionFailureMessages.unavailable, failureRequestId)"
+            @retry="loadPreview()"
+          />
+          <AsyncState
+            v-else-if="failure === 'denied'"
+            state="denied"
+            :message="formatErrorWithRequestId(deletionFailureMessages.denied, failureRequestId)"
+          />
           <div v-else class="grid gap-3">
-            <UAlert color="error" variant="subtle" role="alert" :description="failureMessages[failure]" />
+            <UAlert
+              color="error"
+              variant="subtle"
+              role="alert"
+              :description="formatErrorWithRequestId(deletionFailureMessages[failure], failureRequestId)"
+            />
             <UButton
               v-if="failure === 'changed'"
               color="neutral"
               variant="outline"
               class="justify-self-start"
               @click="loadPreview()"
+              >Neu prüfen</UButton
             >
-              Neu prüfen
-            </UButton>
           </div>
         </template>
         <template v-else-if="plan">

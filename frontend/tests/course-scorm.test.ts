@@ -4,7 +4,14 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { scormRuntimeAddress } from '../app/lib/scorm-runtime-address'
-import { scormCommitPayloadSchema, scormTotalTime } from '../app/lib/scorm-course'
+import {
+  scorm2004InitialCmi,
+  scorm2004ToCommitPayload,
+  scormCommitPayloadSchema,
+  scormPackageSchema,
+  scormTotalTime,
+} from '../app/lib/scorm-course'
+import type { Scorm2004ApiBridge } from '../app/lib/lms-advanced'
 import { scormStaticDocument, loadScormStaticPackage } from '../app/lib/scorm-static-package'
 import { computed, effectScope, shallowRef } from 'vue'
 import ScormPackageReviewForm from '../app/components/organisms/ScormPackageReviewForm.vue'
@@ -308,5 +315,120 @@ describe('SCORM components', () => {
     expect(rpc).toHaveBeenCalledWith('course_scorm_packages', { p_run_id: runId })
     expect(state.visible.value).toBe(false)
     scope.stop()
+  })
+
+  it('supports SCORM 2004 metadata, CMI round-trip conversion, and reactive API_1484_11 commits', async () => {
+    const parsedPkg = scormPackageSchema.safeParse({
+      id: pkgId,
+      title: 'SCORM 2004 Kurs',
+      sha256: 'c'.repeat(64),
+      lessons: [{ id: 'au-1', title: 'AU 1' }],
+      completed: [],
+      playback: 'runtime',
+      scorm_version: '2004',
+      cmi5: { registration: 'reg-1', activityId: 'https://example.org/au-1', moveOn: 'passed' },
+    })
+    expect(parsedPkg.success).toBe(true)
+
+    const initial = scorm2004InitialCmi({
+      revision: 2,
+      cmi: {
+        'cmi.core.lesson_status': 'incomplete',
+        'cmi.core.lesson_location': 'slide-4',
+        'cmi.suspend_data': 'saved-state',
+        'cmi.core.score.raw': '75',
+      },
+      total_elapsed_cs: 9000,
+      student_id: 'stu-2',
+      can_write: true,
+    })
+    expect(initial.completion_status).toBe('incomplete')
+    expect(initial.location).toBe('slide-4')
+    expect(initial.score_raw).toBe(75)
+    expect(initial.total_time).toBe('PT1M30S')
+
+    const projected = scorm2004ToCommitPayload({
+      completion_status: 'completed',
+      success_status: 'passed',
+      score_scaled: 0.85,
+      location: 'slide-9',
+      suspend_data: 'done',
+      exit: 'normal',
+      session_time: 'PT2M5.5S',
+    })
+    expect(projected).toEqual({
+      'cmi.core.lesson_status': 'passed',
+      'cmi.core.lesson_location': 'slide-9',
+      'cmi.suspend_data': 'done',
+      'cmi.core.score.raw': '85',
+      'cmi.core.score.min': '',
+      'cmi.core.score.max': '',
+      'cmi.core.exit': '',
+      'cmi.core.session_time': '0000:02:05.50',
+    })
+
+    const runtimeUrl = new URL(
+      `https://${launchId.replaceAll('-', '')}.scorm.isolated.example/launch#${launchId}`,
+    )
+    const win = window as Window & { API_1484_11?: Scorm2004ApiBridge }
+    delete win.API_1484_11
+
+    const view = mount(ScormActiveFrame, {
+      props: {
+        summary: {
+          id: pkgId,
+          title: 'SCORM 2004 Kurs',
+          sha256: 'c'.repeat(64),
+          lessons: [{ id: 'au-1', title: 'AU 1' }],
+          completed: [],
+          playback: 'runtime',
+          scorm_version: '2004',
+          cmi5: { moveOn: 'passed' },
+        },
+        archive: null,
+        archiveError: false,
+        lessonId: 'au-1',
+        launchId,
+        runtimeUrl,
+        runtimeState: null,
+        runtimeError: false,
+        saving: false,
+        saved: false,
+        scormVersion: '2004',
+        cmi5: { moveOn: 'passed' },
+      },
+    })
+    await flushPromises()
+    expect(view.text()).toContain('SCORM 2004 (API_1484_11)')
+    expect(win.API_1484_11).toBeDefined()
+
+    await view.setProps({
+      runtimeState: {
+        revision: 3,
+        cmi: { 'cmi.core.lesson_location': 'bookmark-7', 'cmi.suspend_data': 'abc' },
+        total_elapsed_cs: 6000,
+        student_id: 'stu-2',
+        can_write: true,
+      },
+    })
+    await flushPromises()
+    const bridge = win.API_1484_11!
+    expect(bridge.Initialize('')).toBe('true')
+    expect(bridge.GetValue('cmi.location')).toBe('bookmark-7')
+    expect(bridge.GetValue('cmi.suspend_data')).toBe('abc')
+    expect(bridge.SetValue('cmi.completion_status', 'completed')).toBe('true')
+    expect(bridge.SetValue('cmi.success_status', 'passed')).toBe('true')
+    expect(bridge.SetValue('cmi.score.scaled', '0.92')).toBe('true')
+    expect(bridge.Commit('')).toBe('true')
+
+    const emitted = view.emitted('commit2004')
+    expect(emitted).toHaveLength(1)
+    expect((emitted![0]![0] as { completion_status: string; success_status: string }).completion_status).toBe(
+      'completed',
+    )
+    expect((emitted![0]![0] as { success_status: string }).success_status).toBe('passed')
+
+    view.unmount()
+    expect(win.API_1484_11).toBeUndefined()
   })
 })

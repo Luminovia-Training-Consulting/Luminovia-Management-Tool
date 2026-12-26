@@ -434,29 +434,103 @@ pub(super) async fn jobs_by_ids(db: &mut PgConnection, keys: &[String]) -> Resul
     bounded(sqlx::query_with(sql, args).fetch_all(db).await?)
 }
 
-pub(super) async fn jobs(
+pub(super) const DISCOVERY_HYDRATION_CAP: u64 = 1000;
+pub(super) const RECOMMENDED_HYDRATION_CAP: u64 = 500;
+
+pub(super) struct JobPreFilter<'a> {
+    pub key: Option<&'a str>,
+    pub active: bool,
+    pub exclude_own: bool,
+    pub now: Option<Timestamp>,
+    pub status: Option<&'a str>,
+    pub currency: Option<&'a str>,
+    pub rate_unit: Option<&'a str>,
+    pub cap: u64,
+}
+
+pub(super) async fn jobs_filtered(
     db: &mut PgConnection,
-    key: Option<&str>,
-    active: bool,
-    exclude_own: bool,
+    filter: &JobPreFilter<'_>,
 ) -> Result<Vec<PgRow>> {
     let mut q = job_select();
-    q.and_where(match key {
+    q.and_where(match filter.key {
         Some(id) => Expr::col(("j", "id")).eq(uuid(id)),
         None => Expr::col(("j", "visible")),
     });
-    if active {
+    if filter.active {
         q.and_where(Expr::col(("j", "status")).eq("published"));
+        if let Some(now) = filter.now {
+            q.join_subquery(
+                JoinType::InnerJoin,
+                slot_bounds_subquery(false),
+                "st",
+                Expr::col(("st", "job_id")).equals(("j", "id")),
+            )
+            .join_subquery(
+                JoinType::LeftJoin,
+                confirmed_counts_subquery(),
+                "cap",
+                Expr::col(("cap", "job_id")).equals(("j", "id")),
+            )
+            .and_where(
+                Expr::col(("t", "claim_deadline"))
+                    .is_null()
+                    .or(Expr::col(("t", "claim_deadline")).gt(ts_param(now))),
+            )
+            .and_where(Expr::col(("st", "first_starts_at")).gt(ts_param(now)))
+            .and_where(
+                Expr::from(Func::coalesce([
+                    Expr::col(("cap", "confirmed_count")),
+                    Expr::val(0i64),
+                ]))
+                .lt(Expr::col(("j", "capacity")).cast_as("bigint")),
+            );
+        }
     }
-    if exclude_own {
+    if let Some(status) = filter.status.filter(|s| !s.is_empty()) {
+        q.and_where(Expr::col(("j", "status")).eq(status));
+    }
+    if let Some(currency) = filter.currency.filter(|s| !s.is_empty()) {
+        q.and_where(Expr::col(("j", "currency")).eq(currency));
+    }
+    if let Some(unit) = filter.rate_unit.filter(|s| !s.is_empty()) {
+        q.and_where(Expr::col(("j", "rate_unit")).eq(unit));
+    }
+    if filter.exclude_own {
         q.and_where(
             Expr::col(("j", "assigned"))
                 .and(Expr::col(("j", "teacher")))
                 .not(),
         );
     }
-    let (sql, args) = statement(q.limit(LIMIT as u64));
+    if filter.key.is_none() {
+        q.order_by(("j", "created_at"), Order::Desc)
+            .order_by(("j", "id"), Order::Asc);
+    }
+    let (sql, args) = statement(q.limit(std::cmp::Ord::min(filter.cap, LIMIT as u64)));
     bounded(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+pub(super) async fn jobs(
+    db: &mut PgConnection,
+    key: Option<&str>,
+    active: bool,
+    exclude_own: bool,
+) -> Result<Vec<PgRow>> {
+    jobs_filtered(
+        db,
+        &JobPreFilter {
+            key,
+            active,
+            exclude_own,
+            now: None,
+            status: None,
+            currency: None,
+            rate_unit: None,
+            cap: DISCOVERY_HYDRATION_CAP,
+        },
+    )
+    .await
 }
 
 pub(super) async fn slots(

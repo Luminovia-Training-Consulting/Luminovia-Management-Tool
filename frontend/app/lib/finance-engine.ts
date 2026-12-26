@@ -1562,6 +1562,7 @@ export function skr04DatevRows(
     bookingText: `${inv.number} ${inv.user_name}`.trim(),
     account: outgoing ? '10000' : '5900',
     contraAccount: outgoing ? '4400' : '70000',
+    bookingCategory: (outgoing ? 'revenue' : 'expense') as 'revenue' | 'expense',
     taxRule: 'standard19' as TaxRule,
   }))
 }

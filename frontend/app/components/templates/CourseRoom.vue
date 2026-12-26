@@ -68,6 +68,8 @@ watch(
       workspace.value = undefined
       notice.value = ''
       state.value = 'loading'
+      videoSaving.value = false
+      videoSyncError.value = ''
     }
     busy.value = false
     locked.value = false
@@ -96,6 +98,8 @@ watch(
   { immediate: true, flush: 'sync' },
 )
 
+const trimmedVideoUrl = computed(() => props.videoUrl?.trim() ?? '')
+
 function refresh() {
   notice.value = ''
   retry.value++
@@ -104,18 +108,21 @@ function refresh() {
 async function syncVideoProgress(summary: LessonProgressSummary) {
   const baseUrl = String(config.supabaseUrl ?? '')
   const token = session.value?.access_token
-  if (!baseUrl || !token) return
+  const signal = ctx?.signal
+  if (!baseUrl || !token || !signal || signal.aborted) return
   videoSaving.value = true
   videoSyncError.value = ''
   try {
     await saveLessonProgress(
-      { baseUrl, accessToken: token, signal: ctx?.signal },
+      { baseUrl, accessToken: token, signal },
       { ...summary, completed: summary.auto_completed },
     )
+    if (signal.aborted || ctx?.signal !== signal) return
   } catch {
+    if (signal.aborted || ctx?.signal !== signal) return
     videoSyncError.value = 'Videofortschritt konnte nicht gespeichert werden.'
   } finally {
-    videoSaving.value = false
+    if (!signal.aborted && ctx?.signal === signal) videoSaving.value = false
   }
 }
 
@@ -349,12 +356,12 @@ const showCommunity = computed(() => {
       @refresh="refresh"
       @reload="retry++"
     />
-    <PortalDisclosure v-if="workspace?.lms && videoUrl" label="Lektionsvideo">
+    <PortalDisclosure v-if="workspace?.lms && trimmedVideoUrl" label="Lektionsvideo">
       <LessonVideoPlayer
         class="mt-2"
         :course-run-id="run"
         :lesson-id="`${run}:intro`"
-        :src="videoUrl"
+        :src="trimmedVideoUrl"
         :saving="videoSaving"
         :sync-error="videoSyncError"
         @progress="syncVideoProgress"

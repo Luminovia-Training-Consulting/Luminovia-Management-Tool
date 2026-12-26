@@ -3,7 +3,13 @@ import { z } from 'zod'
 import { usePortal } from './usePortal'
 import { usePortalAuth } from './usePortalAuth'
 import type { CourseDetail } from '~/lib/course-library'
-import { deletionAccess, deletionReceiptSchema, deletionRequest } from '~/lib/entity-removal'
+import {
+  deletionAccess,
+  deletionReceiptSchema,
+  deletionRequest,
+  formatDeletionFailure,
+  type DeletionFailure,
+} from '~/lib/entity-removal'
 import type { TemplateContext } from '~/lib/template-library'
 import {
   mayDeleteRun,
@@ -29,10 +35,13 @@ async function loadRunOperations(ctx: TemplateContext): Promise<TemplateReceipt[
     .items.filter((item) => item.kind === 'course_run' && item.status !== 'completed')
 }
 
-const messages = {
+const messages: Record<DeletionFailure, string> = {
   denied: 'Keine Berechtigung zum Löschen dieser Durchführung.',
   session: 'Die Sitzung ist abgelaufen. Bitte erneut anmelden.',
   changed: 'Die Vorschau ist nicht mehr gültig. Prüfe den Löschumfang erneut.',
+  misconfigured:
+    'Der Löschdienst ist falsch konfiguriert oder der Endpunkt wurde nicht gefunden (HTTP 404/405).',
+  invalid_response: 'Die Antwort des Löschdienstes entspricht nicht dem erwarteten Format.',
   unavailable: 'Der Löschdienst ist zurzeit nicht erreichbar.',
 }
 export function useCourseRemoval(
@@ -105,7 +114,7 @@ export function useCourseRemoval(
           if (!signal.aborted) pending.value = rows
         })
         .catch((error) => {
-          if (!signal.aborted && isRetry) failure.value = messages[templateFailure(error)]
+          if (!signal.aborted && isRetry) failure.value = formatDeletionFailure(error, messages)
         })
         .finally(() => {
           if (!signal.aborted) loading.value = false
@@ -125,7 +134,7 @@ export function useCourseRemoval(
       const data = await reviewRun({ ...ctx, signal }, course.value.id)
       if (!signal.aborted) plan.value = data
     } catch (error) {
-      if (!signal.aborted) previewError.value = messages[templateFailure(error)]
+      if (!signal.aborted) previewError.value = formatDeletionFailure(error, messages)
     } finally {
       if (!signal.aborted) checking.value = false
     }
@@ -156,7 +165,7 @@ export function useCourseRemoval(
       if (ctx.signal.aborted) return
       const state = templateFailure(error)
       if (state !== 'unavailable') attempt.value = undefined
-      failure.value = messages[state]
+      failure.value = formatDeletionFailure(error, messages)
     } finally {
       if (!ctx.signal.aborted) saving.value = false
     }

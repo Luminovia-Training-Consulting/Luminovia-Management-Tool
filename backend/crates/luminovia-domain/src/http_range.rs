@@ -38,7 +38,7 @@ pub enum RangeError {
     Unsatisfiable { total: u64 },
 }
 
-/// Parses a single RFC 9110 §14.1.2 `bytes=` range header against a resource of `total` bytes.
+/// Parses a single strict `bytes=` range header against a resource of `total` bytes.
 ///
 /// Supports `bytes=start-end`, `bytes=start-`, and `bytes=-suffix`. Rejects
 /// non-`bytes=` units, multi-range headers, empty `bytes=-`, leading `+` or
@@ -48,6 +48,24 @@ pub fn parse_single_byte_range(header: &str, total: u64) -> Result<ByteRange, Ra
     let spec = header
         .strip_prefix("bytes=")
         .ok_or(RangeError::InvalidSyntax)?;
+    parse_byte_range_spec(spec, total)
+}
+
+/// Parses a single RFC 9110 §14.1.2 `Range` header value against `total` bytes,
+/// trimming optional surrounding HTTP whitespace (`SP` / `HTAB`) and matching
+/// the `bytes` range unit case-insensitively.
+pub fn parse_single_byte_range_rfc9110(header: &str, total: u64) -> Result<ByteRange, RangeError> {
+    let trimmed = header.trim_matches([' ', '\t']);
+    let Some((unit, spec)) = trimmed.split_once('=') else {
+        return Err(RangeError::InvalidSyntax);
+    };
+    if !unit.eq_ignore_ascii_case("bytes") {
+        return Err(RangeError::InvalidSyntax);
+    }
+    parse_byte_range_spec(spec, total)
+}
+
+fn parse_byte_range_spec(spec: &str, total: u64) -> Result<ByteRange, RangeError> {
     if spec.contains(',') {
         return Err(RangeError::InvalidSyntax);
     }
@@ -231,6 +249,26 @@ mod tests {
         );
         assert_eq!(
             parse_single_byte_range("items=0-5", 0),
+            Err(RangeError::InvalidSyntax)
+        );
+    }
+
+    #[test]
+    fn parses_rfc9110_whitespace_and_case_insensitive_unit() {
+        assert_eq!(
+            parse_single_byte_range_rfc9110(" BYTES=5-999\t", 10),
+            Ok(ByteRange {
+                start: 5,
+                end: 9,
+                total: 10,
+            })
+        );
+        assert_eq!(
+            parse_single_byte_range_rfc9110("bytes= 0-5", 10),
+            Err(RangeError::InvalidSyntax)
+        );
+        assert_eq!(
+            parse_single_byte_range_rfc9110("items=0-5", 10),
             Err(RangeError::InvalidSyntax)
         );
     }

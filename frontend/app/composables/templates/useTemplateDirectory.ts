@@ -10,7 +10,7 @@ import { membershipCompanies } from '~/lib/company-contracts'
 import { companyLimit } from '~/lib/company-directory'
 import { canManageTemplates, mayPlan, planCompanies } from '~/lib/course-planning'
 import { downloadCsv } from '~/lib/csv-export'
-import { deletionAccess } from '~/lib/entity-removal'
+import { deletionAccess, formatDeletionFailure, type DeletionFailure } from '~/lib/entity-removal'
 import { deCollator } from '~/lib/format-cache'
 import { sessionRequest } from '~/lib/order-request'
 import { fetchPortalQuery, invalidateDomainQueries } from '~/lib/query-client'
@@ -44,10 +44,13 @@ import {
   type TemplateReceipt,
 } from '~/lib/template-removal'
 
-const explanations = {
+const explanations: Record<DeletionFailure, string> = {
   denied: 'Für diese Vorlage fehlt die Löschberechtigung oder die Vorlage ist noch in Verwendung.',
   session: 'Die Anmeldung hat sich geändert. Bitte melde dich erneut an.',
   changed: 'Die Vorschau ist abgelaufen oder der Löschumfang hat sich geändert. Prüfe die Vorlage erneut.',
+  misconfigured:
+    'Der Löschdienst ist falsch konfiguriert oder der Endpunkt wurde nicht gefunden (HTTP 404/405).',
+  invalid_response: 'Die Antwort des Löschdienstes entspricht nicht dem erwarteten Format.',
   unavailable: 'Der Löschdienst ist momentan nicht verfügbar.',
 }
 
@@ -198,7 +201,8 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       more.value = batch.length === templateLimit
     } catch (error) {
       if (ctx.signal.aborted) return
-      const kind = templateFailure(error) === 'unavailable' ? 'unavailable' : 'denied'
+      const reason = templateFailure(error)
+      const kind = reason === 'denied' || reason === 'session' ? 'denied' : 'unavailable'
       if (isInitialRefresh && kind === 'unavailable') {
         operationError.value = 'Aktualisierung fehlgeschlagen. Bestehende Vorlagen bleiben sichtbar.'
         return
@@ -252,7 +256,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
     } catch (error) {
       if (ctx.signal.aborted) return
       authority.value = undefined
-      if (explicit) accessError.value = explanations[templateFailure(error)]
+      if (explicit) accessError.value = formatDeletionFailure(error, explanations)
     }
   }
   watch(
@@ -341,7 +345,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       linked.value = result.linked
       plan.value = result.plan
     } catch (error) {
-      if (!signal.aborted) reviewError.value = explanations[templateFailure(error)]
+      if (!signal.aborted) reviewError.value = formatDeletionFailure(error, explanations)
     } finally {
       if (!signal.aborted) checking.value = false
     }
@@ -380,7 +384,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       if (ctx.signal.aborted) return
       const reason = templateFailure(error)
       if (!operation && reason === 'changed') uncertain.value = undefined
-      operationError.value = explanations[reason]
+      operationError.value = formatDeletionFailure(error, explanations)
     } finally {
       if (!ctx.signal.aborted) saving.value = false
     }

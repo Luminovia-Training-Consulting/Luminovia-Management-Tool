@@ -140,6 +140,8 @@ pub enum EinvoiceError {
     MissingBuyerVatIdForReverseCharge,
     #[error("seller IBAN failed ISO 13616 mod-97 validation")]
     InvalidSellerIban,
+    #[error("seller BIC failed ISO 9362 validation")]
+    InvalidSellerBic,
     #[error("XRechnung 3.0 requires a non-empty seller contact_name (BR-DE-2 / BR-DE-5)")]
     MissingSellerContact,
     #[error(
@@ -157,6 +159,8 @@ pub enum EinvoiceError {
         "XRechnung 3.0 requires a valid {role} electronic address email (PEPPOL-EN16931-R010/R020)"
     )]
     MissingElectronicAddress { role: &'static str },
+    #[error("invalid {role} email address format")]
+    InvalidEmail { role: &'static str },
     #[error("XRechnung 3.0 requires seller iban or account_number (BR-DE-1 / BR-DE-23-a)")]
     MissingPaymentInstructions,
     #[error("line {0} unit_price_cents must not be negative (BR-27)")]
@@ -429,6 +433,11 @@ pub fn validate_en16931(
     {
         return Err(EinvoiceError::InvalidSellerIban);
     }
+    if let Some(bic) = non_empty_trimmed(&invoice.seller.bic)
+        && super::sepa::validate_bic(bic).is_err()
+    {
+        return Err(EinvoiceError::InvalidSellerBic);
+    }
 
     if profile == EinvoiceProfile::XRechnung30 {
         if non_empty_trimmed(&invoice.seller.iban).is_none()
@@ -468,6 +477,24 @@ pub fn validate_en16931(
         }
         if !non_empty_trimmed(&invoice.buyer.email).is_some_and(is_valid_br_de_28_email) {
             return Err(EinvoiceError::MissingElectronicAddress { role: "buyer" });
+        }
+    } else {
+        if let Some(email) = non_empty_trimmed(&invoice.seller.contact_email)
+            && !is_valid_br_de_28_email(email)
+        {
+            return Err(EinvoiceError::InvalidSellerContactEmail);
+        }
+        for (role, party) in [("seller", &invoice.seller), ("buyer", &invoice.buyer)] {
+            if let Some(email) = non_empty_trimmed(&party.email)
+                && !is_valid_br_de_28_email(email)
+            {
+                return Err(EinvoiceError::InvalidEmail { role });
+            }
+        }
+        if let Some(email) = non_empty_trimmed(&invoice.buyer.contact_email)
+            && !is_valid_br_de_28_email(email)
+        {
+            return Err(EinvoiceError::InvalidEmail { role: "buyer" });
         }
     }
 
@@ -789,6 +816,13 @@ pub fn render_cii_xml(
         EinvoiceProfile::XRechnung30 => GUIDELINE_XRECHNUNG_30,
     };
 
+    let seller_bic = match non_empty_trimmed(&invoice.seller.bic) {
+        Some(bic) => {
+            Some(super::sepa::validate_bic(bic).map_err(|_| EinvoiceError::InvalidSellerBic)?)
+        }
+        None => None,
+    };
+
     let ctx = CiiRenderContext {
         invoice,
         profile,
@@ -799,6 +833,7 @@ pub fn render_cii_xml(
         line_nets: &line_nets,
         currency,
         guideline,
+        seller_bic: seller_bic.as_deref(),
     };
     let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), ' ', 2);
     write_cii_document(&mut writer, &ctx)
@@ -818,6 +853,7 @@ struct CiiRenderContext<'a> {
     line_nets: &'a [i64],
     currency: &'a str,
     guideline: &'a str,
+    seller_bic: Option<&'a str>,
 }
 
 fn write_cii_document(
@@ -915,13 +951,12 @@ fn write_cii_document(
                                             .write_inner_content(|acc| {
                                                 write_text(acc, "ram:IBANID", &compact_iban)
                                             })?;
-                                        if let Some(bic) = non_empty_trimmed(&invoice.seller.bic) {
-                                            let bic_upper = bic.to_ascii_uppercase();
+                                        if let Some(bic) = ctx.seller_bic {
                                             pm.create_element(
                                                 "ram:PayeeSpecifiedCreditorFinancialInstitution",
                                             )
                                             .write_inner_content(|inst| {
-                                                write_text(inst, "ram:BICID", &bic_upper)
+                                                write_text(inst, "ram:BICID", bic)
                                             })?;
                                         }
                                         Ok(())
@@ -936,13 +971,12 @@ fn write_cii_document(
                                             .write_inner_content(|acc| {
                                                 write_text(acc, "ram:ProprietaryID", account_number)
                                             })?;
-                                        if let Some(bic) = non_empty_trimmed(&invoice.seller.bic) {
-                                            let bic_upper = bic.to_ascii_uppercase();
+                                        if let Some(bic) = ctx.seller_bic {
                                             pm.create_element(
                                                 "ram:PayeeSpecifiedCreditorFinancialInstitution",
                                             )
                                             .write_inner_content(|inst| {
-                                                write_text(inst, "ram:BICID", &bic_upper)
+                                                write_text(inst, "ram:BICID", bic)
                                             })?;
                                         }
                                         Ok(())
@@ -1681,6 +1715,46 @@ mod tests {
         assert_eq!(
             validate_en16931(&zero_qty, EinvoiceProfile::ZugferdEn16931),
             Err(EinvoiceError::NonPositiveQuantity(0))
+        );
+
+        let mut bad_bic = base.clone();
+        bad_bic.seller.bic = Some("BAD!".to_owned());
+        assert_eq!(
+            validate_en16931(&bad_bic, EinvoiceProfile::ZugferdEn16931),
+            Err(EinvoiceError::InvalidSellerBic)
+        );
+        let mut spaced_bic = base.clone();
+        spaced_bic.seller.bic = Some("cobadeff xxx".to_owned());
+        let bic_xml = render_cii_xml(&spaced_bic, EinvoiceProfile::ZugferdEn16931)
+            .expect("valid BIC with spaces normalizes");
+        assert!(bic_xml.contains("<ram:BICID>COBADEFFXXX</ram:BICID>"));
+
+        let mut zf_no_emails = base.clone();
+        zf_no_emails.seller.email = None;
+        zf_no_emails.seller.contact_email = None;
+        zf_no_emails.buyer.email = None;
+        zf_no_emails.buyer.contact_email = None;
+        assert!(validate_en16931(&zf_no_emails, EinvoiceProfile::ZugferdEn16931).is_ok());
+
+        let mut zf_bad_seller_email = zf_no_emails.clone();
+        zf_bad_seller_email.seller.email = Some("invalid-email".to_owned());
+        assert_eq!(
+            validate_en16931(&zf_bad_seller_email, EinvoiceProfile::ZugferdEn16931),
+            Err(EinvoiceError::InvalidEmail { role: "seller" })
+        );
+
+        let mut zf_bad_buyer_email = zf_no_emails.clone();
+        zf_bad_buyer_email.buyer.email = Some("a@b.de".to_owned());
+        assert_eq!(
+            validate_en16931(&zf_bad_buyer_email, EinvoiceProfile::ZugferdEn16931),
+            Err(EinvoiceError::InvalidEmail { role: "buyer" })
+        );
+
+        let mut zf_bad_contact_email = zf_no_emails;
+        zf_bad_contact_email.seller.contact_email = Some("foo.@bar.de".to_owned());
+        assert_eq!(
+            validate_en16931(&zf_bad_contact_email, EinvoiceProfile::ZugferdEn16931),
+            Err(EinvoiceError::InvalidSellerContactEmail)
         );
 
         let mut empty_lines = base;

@@ -385,9 +385,9 @@ fn compile_for_exporter<T: typst::foundations::Output>(
 
 /// Compiles a Typst markup document inside [`SandboxedWorld`] into PDF bytes.
 ///
-/// Enforces concurrency slot limits (max 2, 15s timeout), `.notdef` glyph checks
-/// on `text_to_validate`, unconditional `comemo::evict(0)` cleanup via [`EvictGuard`],
-/// page count limit, output byte limit, and optional PDF/A-3b conformance.
+/// Validates `.notdef` glyphs on `text_to_validate` before acquiring a concurrency
+/// slot (max 2, 15s timeout), then runs compilation with unconditional `comemo::evict(0)`
+/// cleanup via [`EvictGuard`], page count limit, output byte limit, and optional PDF/A-3b conformance.
 pub fn compile_typst_pdf(
     source: &str,
     assets: BTreeMap<String, Vec<u8>>,
@@ -400,8 +400,8 @@ pub fn compile_typst_pdf(
     let max_pages = opts.max_pages.min(HARD_MAX_PAGES);
     let max_bytes = opts.max_bytes.min(HARD_MAX_BYTES);
 
-    let _slot = TYPST_SLOTS.acquire(SLOT_ACQUIRE_TIMEOUT)?;
     validate_glyphs(text_to_validate)?;
+    let _slot = TYPST_SLOTS.acquire(SLOT_ACQUIRE_TIMEOUT)?;
 
     let _evict = EvictGuard::new();
     let world = SandboxedWorld::new(source, assets, opts.issued_on.as_deref())?;

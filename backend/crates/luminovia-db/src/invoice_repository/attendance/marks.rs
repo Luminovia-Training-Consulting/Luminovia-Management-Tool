@@ -366,9 +366,31 @@ pub(super) async fn import(db: &mut PgConnection, input: Import) -> Result<Value
         }
         let mut entry: Mark = serde_json::from_value(row.clone()).map_err(|_| BAD)?;
         entry.user_id = id(&entry.user_id)?;
-        timestamp(&entry.arrival_at, true)?;
-        timestamp(&entry.departure_at, true)?;
-        if entry.note.contains('\0')
+        let present = match entry.status.as_str() {
+            "present" => true,
+            "absent" | "excused" => false,
+            _ => return Err(BAD),
+        };
+        bounded(&entry.note, 0, 1000)?;
+        bounded(
+            &entry.reason,
+            if entry.expected_version > 0 { 3 } else { 0 },
+            500,
+        )?;
+        let arrival = timestamp(&entry.arrival_at, true)?;
+        let departure = timestamp(&entry.departure_at, true)?;
+        if entry.expected_version < 0
+            || (!present && (arrival.is_some() || departure.is_some()))
+            || arrival.is_some_and(|at| {
+                at > session.end
+                    || session.start.as_microsecond() - at.as_microsecond() > 3_600_000_000
+            })
+            || departure.is_some_and(|at| {
+                at < session.start
+                    || at.as_microsecond() - session.end.as_microsecond() > 3_600_000_000
+            })
+            || arrival.zip(departure).is_some_and(|(a, d)| d < a)
+            || entry.note.contains('\0')
             || entry.reason.contains('\0')
             || entry.status.contains('\0')
             || entries.insert(entry.user_id.clone(), entry).is_some()

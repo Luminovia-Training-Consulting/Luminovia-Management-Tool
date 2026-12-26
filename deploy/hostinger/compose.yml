@@ -46,6 +46,13 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     networks: [ backend ]
+    healthcheck:
+      test: [ "CMD-SHELL", "nc -z 127.0.0.1 80 && nc -z 127.0.0.1 443" ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
     mem_limit: 128m
     oom_score_adj: -300
     cpu_shares: 1024

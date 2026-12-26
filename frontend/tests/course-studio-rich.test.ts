@@ -204,4 +204,103 @@ describe('course-studio-rich helpers', () => {
     expect(JSON.stringify(savedLesson.body)).toContain('bold')
     view.unmount()
   })
+
+  it('validates and round-trips advanced_blocks and drip rules including 0/null duration handling', async () => {
+    const videoBlockId = '44444444-4444-4444-8444-444444444444'
+    const calloutBlockId = '55555555-5555-4555-8555-555555555555'
+    const validCurriculum = {
+      modules: [
+        {
+          id: modId,
+          title: 'Modul',
+          description: '',
+          lessons: [
+            {
+              id: lessonId,
+              title: 'Lektion',
+              objectives: '',
+              duration_minutes: 15,
+              body: { type: 'doc' as const, content: [] },
+              advanced_blocks: [
+                {
+                  id: videoBlockId,
+                  kind: 'video' as const,
+                  title: 'Intro Video',
+                  text: 'Beschreibung',
+                  url: 'https://cdn.example.org/intro.mp4',
+                  duration_seconds: 0,
+                },
+                {
+                  id: calloutBlockId,
+                  kind: 'callout' as const,
+                  title: 'Wichtig',
+                  text: 'Merksatz',
+                },
+              ],
+              drip: {
+                unlock_at: '2027-01-10',
+                days_after_enrolment: 7,
+              },
+            },
+          ],
+        },
+      ],
+    }
+    expect(curriculum.safeParse(validCurriculum).success).toBe(true)
+
+    const badVideo = structuredClone(validCurriculum)
+    badVideo.modules[0]!.lessons[0]!.advanced_blocks[0]!.url = 'javascript:alert(1)'
+    expect(curriculum.safeParse(badVideo).success).toBe(false)
+
+    const dupBlock = structuredClone(validCurriculum)
+    dupBlock.modules[0]!.lessons[0]!.advanced_blocks[1]!.id = videoBlockId
+    expect(curriculum.safeParse(dupBlock).success).toBe(false)
+
+    const { default: CourseStudioBlocksEditor } =
+      await import('../app/components/organisms/CourseStudioBlocksEditor.vue')
+    const blocksView = mount(CourseStudioBlocksEditor, {
+      props: {
+        lessonId,
+        resources: [],
+        advancedBlocks: [
+          {
+            id: videoBlockId,
+            kind: 'video',
+            title: 'Null Dauer',
+            text: '',
+            url: '',
+            duration_seconds: null,
+          },
+          {
+            id: calloutBlockId,
+            kind: 'video',
+            title: 'Null Zahl',
+            text: '',
+            url: '',
+            duration_seconds: 0,
+          },
+        ],
+      },
+    })
+    await flushPromises()
+    const numberInputs = blocksView.findAll('input[type="number"]')
+    expect((numberInputs[0]!.element as HTMLInputElement).value).toBe('')
+    expect((numberInputs[1]!.element as HTMLInputElement).value).toBe('0')
+    blocksView.unmount()
+
+    const { default: CourseStudioPreview } =
+      await import('../app/components/organisms/CourseStudioPreview.vue')
+    const preview = mount(CourseStudioPreview, {
+      attachTo: document.body,
+      props: {
+        open: true,
+        lesson: validCurriculum.modules[0]!.lessons[0]!,
+      },
+    })
+    await flushPromises()
+    expect(document.body.textContent).toContain('Intro Video')
+    expect(document.body.textContent).toContain('Merksatz')
+    expect(document.body.textContent).toContain('Freigabe am')
+    preview.unmount()
+  })
 })

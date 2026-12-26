@@ -116,7 +116,27 @@ describe('entity removal helpers', () => {
     expect(deletionFailure({ context: { status: 409 } })).toBe('changed')
     expect(deletionFailure({ context: { status: 400 } })).toBe('changed')
     expect(deletionFailure(new Error('review_expired'))).toBe('changed')
+    expect(deletionFailure({ context: { status: 404 } })).toBe('misconfigured')
+    expect(deletionFailure({ context: { status: 405 } })).toBe('misconfigured')
+    expect(deletionFailure({ code: 'config_error' })).toBe('misconfigured')
+    expect(deletionFailure({ name: 'ZodError', issues: [] })).toBe('invalid_response')
+    expect(deletionFailure(new Error('target_mismatch'))).toBe('invalid_response')
+    expect(deletionFailure({ context: { status: 503 } })).toBe('unavailable')
     expect(deletionFailure(new Error('network_down'))).toBe('unavailable')
+  })
+
+  it('coerces numeric and string request_id values into formatted failure messages', async () => {
+    const { extractDeletionRequestId, formatDeletionFailure } = await import('~/lib/entity-removal')
+    expect(extractDeletionRequestId({ request_id: 42019 })).toBe('42019')
+    expect(extractDeletionRequestId({ requestId: ' req_abc-1 ' })).toBe('req_abc-1')
+    expect(extractDeletionRequestId({ details: { request_id: 77 } })).toBe('77')
+    const formatted = formatDeletionFailure({ context: { status: 404 }, request_id: 9001 })
+    expect(formatted).toContain('HTTP 404/405')
+    expect(formatted).toContain('(Ref: #9001)')
+    expect(formatted).not.toContain('nicht erreichbar')
+    const schemaMsg = formatDeletionFailure({ name: 'ZodError', issues: [], requestId: 'zod-ref-1' })
+    expect(schemaMsg).toContain('Format')
+    expect(schemaMsg).toContain('(Ref: #zod-ref-1)')
   })
 
   it.each<DeletableKind>(['account', 'contract', 'document'])(

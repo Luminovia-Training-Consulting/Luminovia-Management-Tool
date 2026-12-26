@@ -87,7 +87,7 @@ function syncHeaderHeight() {
 }
 
 watch(
-  () => [props.title, props.parentLink?.to, props.parentLink?.label, props.currentPath],
+  () => [props.title, props.parentLink?.to, props.parentLink?.label],
   () => {
     void nextTick(syncHeaderHeight)
   },

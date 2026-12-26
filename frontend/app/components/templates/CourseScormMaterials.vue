@@ -298,11 +298,14 @@ onBeforeUnmount(() => {
           :runtime-error="state.runtimeError.value"
           :saving="state.runtimeSaving.value"
           :saved="state.runtimeSaved.value"
+          :scorm-version="state.activePackage.value.scorm_version ?? '1.2'"
+          :cmi5="state.activePackage.value.cmi5"
           @select-lesson="
             (lessonId) =>
               state.activePackage.value && state.selectRuntimeLesson(state.activePackage.value, lessonId)
           "
           @commit="state.commitRuntime"
+          @commit2004="state.commitRuntime2004"
           @frame-error="state.runtimeError.value = true"
         />
         <ScormStaticPlayer

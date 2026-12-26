@@ -485,23 +485,33 @@ async fn disclose(db: &mut PgConnection, observed: jiff::Timestamp) -> Result<()
     let mut ids = Vec::<String>::new();
     let mut scheduled = Vec::<(String, i32)>::new();
     dao::visit_release_inputs(db, |row| {
-        match disclosure(&row)? {
-            Disclosure::Immediate => ids.push(row.try_get::<String, _>("id")?),
-            Disclosure::Scheduled(hours) => {
-                scheduled.push((row.try_get::<String, _>("id")?, hours))
+        let mode = row
+            .try_get::<Option<&str>, _>(3)?
+            .filter(|m| *m != "inherit");
+        let effective = match mode {
+            Some(m) => m,
+            None => row.try_get::<&str, _>(1)?,
+        };
+        match effective {
+            "on_confirmation" => ids.push(row.try_get::<String, _>(0)?),
+            "scheduled" => {
+                let hours = mode
+                    .and(row.try_get::<Option<i32>, _>(4)?)
+                    .or(row.try_get::<Option<i32>, _>(2)?);
+                if let Some(hours) = hours {
+                    scheduled.push((row.try_get::<String, _>(0)?, hours));
+                }
             }
-            Disclosure::Hidden => {}
+            _ => {}
         }
         Ok(())
     })
     .await?;
     if !scheduled.is_empty() {
-        let starts = super::period::earliest(
-            db,
-            super::amendments::REVEAL_STARTS,
-            scheduled.iter().map(|(id, _)| id.as_str()).collect(),
-        )
-        .await?;
+        let scheduled_refs: Vec<&str> = scheduled.iter().map(|(id, _)| id.as_str()).collect();
+        let starts =
+            super::period::earliest(db, super::amendments::REVEAL_STARTS, scheduled_refs).await?;
+        ids.reserve(scheduled.len());
         for (id, hours) in scheduled {
             if let Some(&start) = starts.get(id.as_str())
                 && reveal_at(start, hours)?.as_microsecond() <= now

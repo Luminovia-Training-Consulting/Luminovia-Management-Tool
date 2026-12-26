@@ -6,8 +6,10 @@ use axum::{
 };
 use http_body_util::Full;
 use hyper::body::Bytes;
+pub(super) use luminovia_domain::http_range::is_streamable_media_mime;
 use luminovia_domain::{
     api_key_prefix,
+    http_range::{RangeError, parse_single_byte_range_rfc9110},
     problem::{ApiError, PROBLEM_JSON},
 };
 use serde_json::Value;
@@ -50,85 +52,16 @@ pub(super) enum ByteRangeParse {
     Invalid,
 }
 
-fn parse_u64_digits(raw: &str) -> Option<u64> {
-    if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    raw.parse::<u64>().ok()
-}
-
 /// Parse a single RFC 9110 §14.1.2 `bytes=` range against representation length `total`.
 pub(super) fn parse_single_byte_range(header: &str, total: u64) -> ByteRangeParse {
-    let trimmed = header.trim_matches([' ', '\t']);
-    let Some((unit, spec)) = trimmed.split_once('=') else {
-        return ByteRangeParse::Invalid;
-    };
-    if !unit.eq_ignore_ascii_case("bytes") || spec.contains(',') {
-        return ByteRangeParse::Invalid;
+    match parse_single_byte_range_rfc9110(header, total) {
+        Ok(range) => ByteRangeParse::Range {
+            start: range.start,
+            end: range.end,
+        },
+        Err(RangeError::Unsatisfiable { .. }) => ByteRangeParse::Unsatisfiable,
+        Err(RangeError::InvalidSyntax) => ByteRangeParse::Invalid,
     }
-    let Some((start_raw, end_raw)) = spec.split_once('-') else {
-        return ByteRangeParse::Invalid;
-    };
-    if end_raw.contains('-') {
-        return ByteRangeParse::Invalid;
-    }
-    match (start_raw, end_raw) {
-        ("", "") => ByteRangeParse::Invalid,
-        ("", suffix_raw) => {
-            let Some(suffix) = parse_u64_digits(suffix_raw) else {
-                return ByteRangeParse::Invalid;
-            };
-            if suffix == 0 || total == 0 {
-                return ByteRangeParse::Unsatisfiable;
-            }
-            ByteRangeParse::Range {
-                start: total.saturating_sub(suffix),
-                end: total - 1,
-            }
-        }
-        (start_raw, "") => {
-            let Some(start) = parse_u64_digits(start_raw) else {
-                return ByteRangeParse::Invalid;
-            };
-            if total == 0 || start >= total {
-                return ByteRangeParse::Unsatisfiable;
-            }
-            ByteRangeParse::Range {
-                start,
-                end: total - 1,
-            }
-        }
-        (start_raw, end_raw) => {
-            let (Some(start), Some(end)) = (parse_u64_digits(start_raw), parse_u64_digits(end_raw))
-            else {
-                return ByteRangeParse::Invalid;
-            };
-            if start > end {
-                return ByteRangeParse::Invalid;
-            }
-            if total == 0 || start >= total {
-                return ByteRangeParse::Unsatisfiable;
-            }
-            ByteRangeParse::Range {
-                start,
-                end: end.min(total - 1),
-            }
-        }
-    }
-}
-
-/// Return whether a MIME type supports HTTP byte-range media streaming.
-pub(super) fn is_streamable_media_mime(mime: &str) -> bool {
-    let base = mime.split(';').next().unwrap_or_default().trim();
-    if base.eq_ignore_ascii_case("video/mp4")
-        || base.eq_ignore_ascii_case("video/webm")
-        || base.eq_ignore_ascii_case("video/ogg")
-    {
-        return true;
-    }
-    base.split_once('/').is_some_and(|(top, sub)| {
-        top.eq_ignore_ascii_case("audio") && !sub.is_empty() && !sub.contains('/')
-    })
 }
 
 /// Reject ambiguous headers before passing credentials to any service.

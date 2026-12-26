@@ -119,11 +119,24 @@ pub(super) async fn save_if_linked(
                 obj.remove("course_template_id");
                 obj.remove("teaching_language");
             }
+            let job_refs: Vec<&str> = jobs.iter().map(String::as_str).collect();
+            let (sql, args) = crate::invoice_repository::builder::statement(
+                sea_query::Query::select()
+                    .expr_as(crate::invoice_repository::builder::text("id"), "id")
+                    .column("lifecycle_version")
+                    .from(("private", "lifecycle_offer"))
+                    .and_where(crate::invoice_repository::builder::uuid_set(
+                        "id", &job_refs,
+                    )),
+            );
+            let mut versions: std::collections::HashMap<String, i32> =
+                sqlx::query_as_with::<_, (String, i32), _>(sql, args)
+                    .fetch_all(&mut *db)
+                    .await?
+                    .into_iter()
+                    .collect();
             for (idx, job) in jobs.iter().enumerate() {
-                let version: i32 =
-                    crate::invoice_repository::projection_dao::lifecycle_offer_for_id_details(job)
-                        .scalar_one(&mut *db)
-                        .await?;
+                let version: i32 = versions.remove(job).ok_or(ReadError::Invalid)?;
                 let request_id: String = crate::invoice_repository::request_keys::fresh()?;
                 let job_patch = if idx == 0 {
                     patch.clone()

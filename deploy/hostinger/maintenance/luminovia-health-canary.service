@@ -5,14 +5,23 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+DynamicUser=yes
 EnvironmentFile=-/etc/luminovia/observability.env
 ExecStart=/opt/luminovia-portal/source/deploy/hostinger/maintenance/luminovia-health-canary.sh
 TimeoutStartSec=30s
 UMask=0077
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectHome=true
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
 ProtectSystem=strict
-RestrictSUIDSGID=true
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryMax=32M
 StandardOutput=journal
 StandardError=journal

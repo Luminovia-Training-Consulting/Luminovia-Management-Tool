@@ -291,12 +291,6 @@ impl Check {
         self.code == "delivery"
     }
 }
-fn target<'a>(
-    all: &'a mut HashMap<String, Checks>,
-    run_id: &str,
-) -> Result<&'a mut Checks, ReadError> {
-    all.get_mut(run_id).ok_or(ReadError::Invalid)
-}
 pub(super) fn from_bundle(
     bundle: Bundle,
     exams: Vec<PgRow>,
@@ -319,7 +313,9 @@ pub(super) fn from_bundle(
     }
     let mut papers = crate::invoice_repository::exam_papers::Papers::default();
     for row in exams {
-        papers.observe(&row)?;
+        if papers.observe(&row).is_err() {
+            continue;
+        }
     }
     for run in papers.ready_runs() {
         if let Some(checks) = data.get_mut(&run) {
@@ -327,28 +323,50 @@ pub(super) fn from_bundle(
         }
     }
     for row in &bundle.contacts {
-        target(&mut data, &row.run_id)?.contact.add(row);
+        if let Some(checks) = data.get_mut(&row.run_id) {
+            checks.contact.add(row);
+        }
     }
     for (run_id, id, config) in bundle.overrides {
-        target(&mut data, &run_id)?.overrides.insert(id, config);
+        if let Some(checks) = data.get_mut(&run_id) {
+            checks.overrides.insert(id, config);
+        }
     }
     for (run_id, lecturer, day, key) in bundle.prepared {
-        target(&mut data, &run_id)?
-            .prepared
-            .insert((lecturer, day), key);
+        if let Some(checks) = data.get_mut(&run_id) {
+            checks.prepared.insert((lecturer, day), key);
+        }
     }
     for (run_id, lecturer, key) in bundle.access {
-        target(&mut data, &run_id)?.access.insert(lecturer, key);
+        if let Some(checks) = data.get_mut(&run_id) {
+            checks.access.insert(lecturer, key);
+        }
     }
     for (run_id, lecturer) in bundle.outlines {
-        target(&mut data, &run_id)?.outlines.insert(lecturer);
+        if let Some(checks) = data.get_mut(&run_id) {
+            checks.outlines.insert(lecturer);
+        }
     }
+    let mut corrupt_runs = HashSet::<String>::new();
     for (run_id, job, start, end, session) in bundle.staff_slots {
-        target(&mut data, &run_id)?
+        if corrupt_runs.contains(&run_id) {
+            continue;
+        }
+        let Some(checks) = data.get_mut(&run_id) else {
+            continue;
+        };
+        let (Ok(start_ts), Ok(end_ts)) = (stamp(&start), stamp(&end)) else {
+            corrupt_runs.insert(run_id);
+            continue;
+        };
+        checks
             .links
-            .entry((job, (stamp(&start)?, stamp(&end)?)))
+            .entry((job, (start_ts, end_ts)))
             .or_default()
             .insert(session);
+    }
+    for run_id in corrupt_runs {
+        data.remove(&run_id);
     }
     Ok(data)
 }

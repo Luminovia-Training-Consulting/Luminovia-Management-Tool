@@ -282,7 +282,21 @@ pub(in crate::invoice_repository::jobs) async fn recommended(
     }
     let busy = ranking::occupied(db).await?;
     let mut entries = HashMap::new();
-    for (key, j) in load(db, None, true, true).await? {
+    let open_rows = dao::jobs_filtered(
+        db,
+        &dao::JobPreFilter {
+            key: None,
+            active: true,
+            exclude_own: true,
+            now: Some(actor.now),
+            status: None,
+            currency: None,
+            rate_unit: None,
+            cap: dao::RECOMMENDED_HYDRATION_CAP,
+        },
+    )
+    .await?;
+    for (key, j) in hydrate_entries(db, open_rows).await? {
         if !j.open(actor.now)? || ranking::conflicts(&busy, &j.times) {
             continue;
         }

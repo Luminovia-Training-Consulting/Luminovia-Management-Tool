@@ -6,7 +6,7 @@ use qrcode::{Color, EcLevel, QrCode};
 
 use crate::pdf::PdfError;
 
-const MAX_QR_CONTENT_BYTES: usize = 1024;
+const MAX_QR_CONTENT_BYTES: usize = 2048;
 const QUIET_ZONE_MODULES: usize = 4;
 const DARK_COLOR_HEX: &str = "#131f3d";
 const LIGHT_COLOR_HEX: &str = "#ffffff";
@@ -33,7 +33,7 @@ pub fn render_qr_svg(content: &str) -> Result<String, PdfError> {
         return Err(PdfError::Unavailable);
     }
 
-    let mut path_data = String::with_capacity(expected_len.saturating_mul(2));
+    let mut path_data = String::with_capacity(expected_len.saturating_mul(5));
     for (row_idx, row) in colors.chunks_exact(width).enumerate() {
         let y = row_idx
             .checked_add(QUIET_ZONE_MODULES)
@@ -105,6 +105,7 @@ mod tests {
             Err(PdfError::Unavailable)
         ));
 
+        assert_eq!(MAX_QR_CONTENT_BYTES, 2048);
         let exact = "A".repeat(MAX_QR_CONTENT_BYTES);
         assert!(render_qr_svg(&exact).is_ok());
 

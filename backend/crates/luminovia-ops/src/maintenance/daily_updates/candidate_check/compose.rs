@@ -481,6 +481,14 @@ pub(super) async fn render_candidate_configuration(
         { "target": 8444, "published": ports.api.to_string(), "host_ip": "127.0.0.1", "protocol": "tcp" },
         { "target": 8445, "published": ports.mail.to_string(), "host_ip": "127.0.0.1", "protocol": "tcp" },
     ]);
+    merged_services["web"]["healthcheck"] = json!({
+        "test": ["CMD-SHELL", "nc -z 127.0.0.1 8443 && nc -z 127.0.0.1 8080"],
+        "interval": "30s",
+        "timeout": "5s",
+        "retries": 3,
+        "start_period": "30s",
+        "start_interval": "5s",
+    });
     let web_vols = merged_services["web"]["volumes"]
         .as_array_mut()
         .ok_or_else(|| "Missing web volumes".to_owned())?;

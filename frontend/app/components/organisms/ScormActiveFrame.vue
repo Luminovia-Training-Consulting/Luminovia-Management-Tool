@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import type { RuntimeScormArchive } from '~/composables/courses/useCourseScormMaterials'
 import {
+  scorm2004InitialCmi,
   scormCommitPayloadSchema,
   scormTotalTime,
   type CourseScormPackage,
@@ -48,6 +49,8 @@ const assetFormat = ref<'blob' | 'bytes' | null>(null)
 const frameStatus = ref<'loading' | 'playing' | 'error'>('loading')
 let readyTimer: ReturnType<typeof setTimeout> | undefined
 let sentLaunch = false
+let apiMounted = false
+let apiHydratedFor = ''
 let prevApi1484: Scorm2004ApiBridge | undefined
 
 const lessonItems = computed<PortalSelectItem[]>(() =>
@@ -60,22 +63,26 @@ const launchPath = computed(
 
 function mountApi1484() {
   const win = window as ScormWindow
-  if (prevApi1484 === undefined) prevApi1484 = win.API_1484_11
-  const cmi = props.runtimeState?.cmi
-  const location = cmi?.['cmi.location'] ?? cmi?.['cmi.core.lesson_location'] ?? ''
-  win.API_1484_11 = createScorm2004ApiBridge(
-    { location, suspend_data: cmi?.['cmi.suspend_data'] ?? '' },
-    (next) => {
-      if (props.runtimeState?.can_write) emit('commit2004', next)
-    },
-  )
+  const nextKey = `${props.launchId}:${props.runtimeState?.revision ?? 'none'}:${props.scormVersion ?? '1.2'}`
+  if (apiMounted && apiHydratedFor === nextKey) return
+  if (!apiMounted) {
+    prevApi1484 = win.API_1484_11
+    apiMounted = true
+  }
+  apiHydratedFor = nextKey
+  win.API_1484_11 = createScorm2004ApiBridge(scorm2004InitialCmi(props.runtimeState), (next) => {
+    if (props.runtimeState?.can_write) emit('commit2004', next)
+  })
 }
 
 function unmountApi1484() {
+  if (!apiMounted) return
   const win = window as ScormWindow
   if (prevApi1484 !== undefined) win.API_1484_11 = prevApi1484
   else delete win.API_1484_11
   prevApi1484 = undefined
+  apiMounted = false
+  apiHydratedFor = ''
 }
 
 function clearTimer() {
@@ -203,6 +210,13 @@ watch(
 watch([assetFormat, () => props.runtimeState, () => props.archive, launchPath], () => {
   void transferAssets()
 })
+
+watch(
+  () => [props.launchId, props.runtimeState, props.scormVersion] as const,
+  () => {
+    if (typeof window !== 'undefined') mountApi1484()
+  },
+)
 
 onMounted(() => {
   mountApi1484()

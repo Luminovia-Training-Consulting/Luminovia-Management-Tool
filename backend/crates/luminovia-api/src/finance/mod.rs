@@ -283,7 +283,7 @@ pub(crate) mod read_cache {
     use std::{
         collections::HashMap,
         sync::{
-            Arc, Mutex,
+            Arc, Mutex, Weak,
             atomic::{AtomicU64, Ordering},
         },
         time::Duration,
@@ -294,6 +294,59 @@ pub(crate) mod read_cache {
     const USER_CACHE_TTL: Duration = Duration::from_secs(3);
     const USER_CACHE_CAPACITY: u64 = 2048;
     const MAX_USER_EPOCHS: usize = 4096;
+    const DOMAIN_COUNT: usize = 5;
+
+    static ACTIVE_CACHE: Mutex<Option<Weak<ReadCache>>> = Mutex::new(None);
+
+    pub(crate) fn register_active(cache: &Arc<ReadCache>) {
+        *ACTIVE_CACHE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::downgrade(cache));
+    }
+
+    pub(crate) fn active_read_cache() -> Option<Arc<ReadCache>> {
+        ACTIVE_CACHE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .and_then(Weak::upgrade)
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub(crate) enum CacheDomain {
+        Courses = 0,
+        Calendar = 1,
+        Jobs = 2,
+        Finance = 3,
+        Portal = 4,
+    }
+
+    impl CacheDomain {
+        pub(crate) const fn as_index(self) -> usize {
+            self as usize
+        }
+
+        pub(crate) const fn notify_payload(self) -> &'static str {
+            match self {
+                Self::Courses => "domain:courses",
+                Self::Calendar => "domain:calendar",
+                Self::Jobs => "domain:jobs",
+                Self::Finance => "domain:finance",
+                Self::Portal => "domain:portal",
+            }
+        }
+
+        fn parse_notify(payload: &str) -> Option<Self> {
+            match payload {
+                "domain:courses" => Some(Self::Courses),
+                "domain:calendar" => Some(Self::Calendar),
+                "domain:jobs" => Some(Self::Jobs),
+                "domain:finance" => Some(Self::Finance),
+                "domain:portal" => Some(Self::Portal),
+                _ => None,
+            }
+        }
+    }
 
     #[derive(Clone, Debug, PartialEq, Eq, Hash)]
     struct PublicCacheKey {
@@ -308,6 +361,7 @@ pub(crate) mod read_cache {
         assurance: u8,
         session_id: String,
         global_epoch: u64,
+        domain_epoch: u64,
         user_epoch: u64,
         path: &'static str,
         body_sha256: [u8; 32],
@@ -360,6 +414,16 @@ pub(crate) mod read_cache {
         }
     }
 
+    pub(super) fn domain_for_user_path(path: &str) -> CacheDomain {
+        match path {
+            "/rest/v1/rpc/course_library" => CacheDomain::Courses,
+            "/rest/v1/rpc/calendar_course_runs" => CacheDomain::Calendar,
+            "/rest/v1/rpc/job_dashboard" => CacheDomain::Jobs,
+            "/rest/v1/rpc/dashboard_financial_summary" => CacheDomain::Finance,
+            _ => CacheDomain::Portal,
+        }
+    }
+
     fn canonical_body_hash(body: &[u8]) -> [u8; 32] {
         let normalized = if body.iter().all(u8::is_ascii_whitespace) {
             b"{}".to_vec()
@@ -378,6 +442,7 @@ pub(crate) mod read_cache {
         user: Cache<UserCacheKey, Bytes>,
         public_epoch: AtomicU64,
         global_epoch: AtomicU64,
+        domain_epochs: [AtomicU64; DOMAIN_COUNT],
         user_epoch_seq: AtomicU64,
         user_epochs: Mutex<HashMap<String, u64>>,
     }
@@ -395,6 +460,13 @@ pub(crate) mod read_cache {
                     .build(),
                 public_epoch: AtomicU64::new(0),
                 global_epoch: AtomicU64::new(0),
+                domain_epochs: [
+                    AtomicU64::new(0),
+                    AtomicU64::new(0),
+                    AtomicU64::new(0),
+                    AtomicU64::new(0),
+                    AtomicU64::new(0),
+                ],
                 user_epoch_seq: AtomicU64::new(0),
                 user_epochs: Mutex::new(HashMap::new()),
             }
@@ -408,6 +480,10 @@ pub(crate) mod read_cache {
         pub(crate) fn invalidate_all(&self) {
             self.global_epoch.fetch_add(1, Ordering::AcqRel);
             self.user.invalidate_all();
+        }
+
+        pub(crate) fn invalidate_domain(&self, domain: CacheDomain) {
+            self.domain_epochs[domain.as_index()].fetch_add(1, Ordering::AcqRel);
         }
 
         pub(crate) fn invalidate_user(&self, user_id: &str) {
@@ -426,6 +502,10 @@ pub(crate) mod read_cache {
         }
 
         pub(crate) fn handle_notify(&self, payload: &str) {
+            if let Some(domain) = CacheDomain::parse_notify(payload) {
+                self.invalidate_domain(domain);
+                return;
+            }
             match payload {
                 "all" | "global" => self.invalidate_all(),
                 "public" => self.invalidate_public(),
@@ -470,6 +550,7 @@ pub(crate) mod read_cache {
             F: FnOnce() -> Fut,
             Fut: std::future::Future<Output = Result<Bytes, E>>,
         {
+            let domain = domain_for_user_path(path);
             let user_epoch = self
                 .user_epochs
                 .lock()
@@ -482,6 +563,7 @@ pub(crate) mod read_cache {
                 assurance: scope.assurance,
                 session_id: scope.session_id.clone(),
                 global_epoch: self.global_epoch.load(Ordering::Acquire),
+                domain_epoch: self.domain_epochs[domain.as_index()].load(Ordering::Acquire),
                 user_epoch,
                 path,
                 body_sha256: canonical_body_hash(body),
@@ -672,6 +754,74 @@ pub(crate) mod read_cache {
                 canonical_body_hash(br#"{"a":2}"#)
             );
         }
+
+        #[tokio::test]
+        async fn domain_epoch_invalidation_preserves_unrelated_domains() {
+            let cache = ReadCache::new();
+            let scope = test_scope(
+                "00000000-0000-4000-8000-000000000009",
+                Assurance::Aal2,
+                "sess-domain",
+            );
+            let course_loads = AtomicUsize::new(0);
+            let finance_loads = AtomicUsize::new(0);
+
+            let c1 = cache
+                .get_or_load_user(&scope, "/rest/v1/rpc/course_library", b"{}", || async {
+                    Ok::<_, &'static str>(Bytes::from(format!(
+                        "c{}",
+                        course_loads.fetch_add(1, Ordering::SeqCst) + 1
+                    )))
+                })
+                .await
+                .unwrap();
+            let f1 = cache
+                .get_or_load_user(
+                    &scope,
+                    "/rest/v1/rpc/dashboard_financial_summary",
+                    b"{}",
+                    || async {
+                        Ok::<_, &'static str>(Bytes::from(format!(
+                            "f{}",
+                            finance_loads.fetch_add(1, Ordering::SeqCst) + 1
+                        )))
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(c1, Bytes::from_static(b"c1"));
+            assert_eq!(f1, Bytes::from_static(b"f1"));
+
+            cache.handle_notify("domain:courses");
+
+            let c2 = cache
+                .get_or_load_user(&scope, "/rest/v1/rpc/course_library", b"{}", || async {
+                    Ok::<_, &'static str>(Bytes::from(format!(
+                        "c{}",
+                        course_loads.fetch_add(1, Ordering::SeqCst) + 1
+                    )))
+                })
+                .await
+                .unwrap();
+            let f2 = cache
+                .get_or_load_user(
+                    &scope,
+                    "/rest/v1/rpc/dashboard_financial_summary",
+                    b"{}",
+                    || async {
+                        Ok::<_, &'static str>(Bytes::from(format!(
+                            "f{}",
+                            finance_loads.fetch_add(1, Ordering::SeqCst) + 1
+                        )))
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(c2, Bytes::from_static(b"c2"));
+            assert_eq!(f2, Bytes::from_static(b"f1"));
+            assert_eq!(course_loads.load(Ordering::SeqCst), 2);
+            assert_eq!(finance_loads.load(Ordering::SeqCst), 1);
+        }
     }
 }
 
@@ -697,6 +847,7 @@ pub(crate) async fn configured_routes(
         return Err("invalid portal route contract");
     }
     let read_cache = Arc::new(read_cache::ReadCache::new());
+    read_cache::register_active(&read_cache);
     let enabled = base.is_some() && key.is_some();
     let (router, dashboard) = routes_with_cache_and_repo(base, key, Arc::clone(&read_cache))?;
     let names = [
@@ -1417,6 +1568,7 @@ async fn summary(
                 Ok(session) => session,
                 Err(status) => return api_error(status, "authentication_required", id),
             };
+            let actor_uid = session.actor.to_string();
             let body = match read_rpc_body(body, body_limit).await {
                 Ok(bytes) => bytes,
                 Err((status, slug)) => return api_error(status, slug, id),
@@ -1424,8 +1576,14 @@ async fn summary(
             if EDITOR_ROUTES.contains(&uri.path()) {
                 return match reader.edit_course(session, uri.path(), &body).await {
                     Ok(data) => {
-                        apply_post_mutation_cache_invalidation(reader, &read_cache, uri.path())
-                            .await;
+                        apply_post_mutation_cache_invalidation(
+                            reader,
+                            &read_cache,
+                            uri.path(),
+                            &body,
+                            &actor_uid,
+                        )
+                        .await;
                         ([(header::CONTENT_TYPE, "application/json")], data).into_response()
                     }
                     Err(error) => editor_failure(error, id),
@@ -1433,7 +1591,14 @@ async fn summary(
             }
             return match reader.import_company(session, uri.path(), &body).await {
                 Ok(data) => {
-                    apply_post_mutation_cache_invalidation(reader, &read_cache, uri.path()).await;
+                    apply_post_mutation_cache_invalidation(
+                        reader,
+                        &read_cache,
+                        uri.path(),
+                        &body,
+                        &actor_uid,
+                    )
+                    .await;
                     ([(header::CONTENT_TYPE, "application/json")], data).into_response()
                 }
                 Err(error) => import_failure(error, id),
@@ -1455,6 +1620,7 @@ async fn summary(
             Ok(s) => s,
             Err(status) => return api_error(status, "authentication_required", id),
         };
+        let actor_uid = session.actor.to_string();
         let body = match read_rpc_body(body, body_limit).await {
             Ok(bytes) => bytes,
             Err((status, slug)) => return api_error(status, slug, id),
@@ -1573,12 +1739,26 @@ async fn summary(
         return match result {
             Ok(_) if no_content(uri.path()) => {
                 apply_post_mutation_auth_invalidation(reader, &read_cache, uri.path(), &body).await;
-                apply_post_mutation_cache_invalidation(reader, &read_cache, uri.path()).await;
+                apply_post_mutation_cache_invalidation(
+                    reader,
+                    &read_cache,
+                    uri.path(),
+                    &body,
+                    &actor_uid,
+                )
+                .await;
                 StatusCode::NO_CONTENT.into_response()
             }
             Ok(output) => {
                 apply_post_mutation_auth_invalidation(reader, &read_cache, uri.path(), &body).await;
-                apply_post_mutation_cache_invalidation(reader, &read_cache, uri.path()).await;
+                apply_post_mutation_cache_invalidation(
+                    reader,
+                    &read_cache,
+                    uri.path(),
+                    &body,
+                    &actor_uid,
+                )
+                .await;
                 (
                     [
                         (header::CONTENT_TYPE, "application/json"),
@@ -1800,11 +1980,63 @@ fn is_public_config_mutation(path: &str) -> bool {
     )
 }
 
-fn is_mutating_rpc(path: &str) -> bool {
+fn pricing_action(body: &[u8]) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_slice(body).ok()?;
+    value
+        .as_object()?
+        .get("p_action")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+}
+
+fn is_pricing_mutation(path: &str, body: &[u8]) -> bool {
+    if !PRICING_ROUTES.contains(&path) {
+        return false;
+    }
+    match path.strip_prefix("/rest/v1/rpc/") {
+        Some("training_offer_compensation") => pricing_action(body).as_deref() == Some("save"),
+        Some("training_commercial_presets") => {
+            matches!(pricing_action(body).as_deref(), Some("save" | "archive"))
+        }
+        Some(
+            "configure_compensation_policy"
+            | "save_lecturer_compensation"
+            | "set_job_commission"
+            | "set_job_commission_daily"
+            | "set_job_commission_fixed_total"
+            | "save_internal_course_prices",
+        ) => true,
+        _ => false,
+    }
+}
+
+fn is_self_scoped_mutation(path: &str) -> bool {
+    matches!(
+        path.strip_prefix("/rest/v1/rpc/"),
+        Some(
+            "save_profile_details"
+                | "save_my_preferences"
+                | "update_my_notification_settings"
+                | "save_availability_preferences"
+                | "save_planner_preferences"
+                | "save_push_device"
+                | "revoke_push_device"
+                | "save_planner_subscription"
+                | "revoke_planner_subscription"
+                | "mark_notification_read"
+                | "mark_all_notifications_read"
+                | "edit_resource_comment"
+                | "withdraw_resource_comment"
+        )
+    )
+}
+
+fn is_mutating_rpc(path: &str, body: &[u8]) -> bool {
     if let Some(is_write) = PortalRequest::requires_write(path) {
         return is_write;
     }
     IMPORT_ROUTES.contains(&path)
+        || is_pricing_mutation(path, body)
         || matches!(
             path,
             "/rest/v1/rpc/save_course_template"
@@ -1823,29 +2055,101 @@ fn is_mutating_rpc(path: &str) -> bool {
                 | "/rest/v1/rpc/resolve_invoice_review_request"
                 | "/rest/v1/rpc/set_company_lecturer"
                 | "/rest/v1/rpc/set_company_lecturer_block"
-                | "/rest/v1/rpc/configure_compensation_policy"
-                | "/rest/v1/rpc/save_lecturer_compensation"
-                | "/rest/v1/rpc/set_job_commission"
-                | "/rest/v1/rpc/set_job_commission_daily"
-                | "/rest/v1/rpc/set_job_commission_fixed_total"
-                | "/rest/v1/rpc/save_internal_course_prices"
         )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InvalidateScope {
+    None,
+    PublicAndGlobal,
+    UserSelf,
+    Domains(&'static [read_cache::CacheDomain]),
+    Global,
+}
+
+fn cache_invalidation_scope(path: &str, body: &[u8]) -> InvalidateScope {
+    use read_cache::CacheDomain;
+    if !is_mutating_rpc(path, body) {
+        return InvalidateScope::None;
+    }
+    if is_public_config_mutation(path) {
+        return InvalidateScope::PublicAndGlobal;
+    }
+    if is_self_scoped_mutation(path) {
+        return InvalidateScope::UserSelf;
+    }
+    if is_pricing_mutation(path, body) {
+        return InvalidateScope::Domains(&[CacheDomain::Finance, CacheDomain::Jobs]);
+    }
+    let rpc = path.strip_prefix("/rest/v1/rpc/").unwrap_or("");
+    if EDITOR_ROUTES.contains(&path)
+        || IMPORT_ROUTES.contains(&path)
+        || matches!(
+            path,
+            "/rest/v1/rpc/save_course_template"
+                | "/rest/v1/rpc/save_course_run"
+                | "/rest/v1/rpc/submit_course_review"
+                | "/rest/v1/rpc/delete_course_review"
+                | "/rest/v1/rpc/moderate_course_review"
+                | "/rest/v1/rpc/save_course_evaluation"
+        )
+        || rpc.starts_with("course_content_")
+        || rpc.starts_with("course_h5p_")
+        || rpc.starts_with("course_scorm_")
+        || rpc.starts_with("save_course_")
+    {
+        return InvalidateScope::Domains(&[CacheDomain::Courses, CacheDomain::Calendar]);
+    }
+    if matches!(path, SAVE_DELIVERY | SAVE_VENUE) || rpc.contains("calendar") {
+        return InvalidateScope::Domains(&[CacheDomain::Calendar, CacheDomain::Courses]);
+    }
+    if rpc.contains("job_") || rpc.contains("claim") || rpc.contains("assignment") {
+        return InvalidateScope::Domains(&[CacheDomain::Jobs, CacheDomain::Calendar]);
+    }
+    if rpc.contains("invoice")
+        || rpc.contains("commission")
+        || rpc.contains("compensation")
+        || rpc.contains("settlement")
+        || rpc.contains("expense")
+        || rpc.contains("credit_note")
+    {
+        return InvalidateScope::Domains(&[CacheDomain::Finance, CacheDomain::Jobs]);
+    }
+    InvalidateScope::Global
 }
 
 async fn apply_post_mutation_cache_invalidation(
     reader: &luminovia_db::invoice_repository::InvoiceRepository,
     read_cache: &read_cache::ReadCache,
     path: &str,
+    body: &[u8],
+    actor_uid: &str,
 ) {
-    if !is_mutating_rpc(path) {
-        return;
+    match cache_invalidation_scope(path, body) {
+        InvalidateScope::None => {}
+        InvalidateScope::PublicAndGlobal => {
+            read_cache.invalidate_public();
+            let _ = reader.emit_cache_invalidate("public").await;
+            read_cache.invalidate_all();
+            let _ = reader.emit_cache_invalidate("all").await;
+        }
+        InvalidateScope::UserSelf => {
+            read_cache.invalidate_user(actor_uid);
+            let _ = reader
+                .emit_cache_invalidate(&format!("user:{actor_uid}"))
+                .await;
+        }
+        InvalidateScope::Domains(domains) => {
+            for &domain in domains {
+                read_cache.invalidate_domain(domain);
+                let _ = reader.emit_cache_invalidate(domain.notify_payload()).await;
+            }
+        }
+        InvalidateScope::Global => {
+            read_cache.invalidate_all();
+            let _ = reader.emit_cache_invalidate("all").await;
+        }
     }
-    if is_public_config_mutation(path) {
-        read_cache.invalidate_public();
-        let _ = reader.emit_cache_invalidate("public").await;
-    }
-    read_cache.invalidate_all();
-    let _ = reader.emit_cache_invalidate("all").await;
 }
 
 async fn apply_post_mutation_auth_invalidation(
@@ -1881,8 +2185,9 @@ async fn apply_post_mutation_auth_invalidation(
 #[cfg(test)]
 mod auth_invalidation_tests {
     use super::{
-        AuthInvalidation, RequestId, auth_invalidation_for, extract_active_flag,
-        extract_target_user_id, parse_logout_scope, routes,
+        AuthInvalidation, InvalidateScope, RequestId, auth_invalidation_for,
+        cache_invalidation_scope, extract_active_flag, extract_target_user_id, parse_logout_scope,
+        read_cache::CacheDomain, routes,
     };
     use axum::{
         Extension, Router,
@@ -1900,6 +2205,46 @@ mod auth_invalidation_tests {
     };
     use tokio::net::TcpListener;
     use tower::ServiceExt;
+
+    #[test]
+    fn pricing_and_domain_invalidation_scopes_are_targeted() {
+        assert_eq!(
+            cache_invalidation_scope(
+                "/rest/v1/rpc/training_offer_compensation",
+                br#"{"p_action":"read"}"#
+            ),
+            InvalidateScope::None
+        );
+        assert_eq!(
+            cache_invalidation_scope(
+                "/rest/v1/rpc/training_offer_compensation",
+                br#"{"p_action":"save"}"#
+            ),
+            InvalidateScope::Domains(&[CacheDomain::Finance, CacheDomain::Jobs])
+        );
+        assert_eq!(
+            cache_invalidation_scope(
+                "/rest/v1/rpc/training_commercial_presets",
+                br#"{"p_action":"list"}"#
+            ),
+            InvalidateScope::None
+        );
+        assert_eq!(
+            cache_invalidation_scope(
+                "/rest/v1/rpc/training_commercial_presets",
+                br#"{"p_action":"archive"}"#
+            ),
+            InvalidateScope::Domains(&[CacheDomain::Finance, CacheDomain::Jobs])
+        );
+        assert_eq!(
+            cache_invalidation_scope("/rest/v1/rpc/save_profile_details", b"{}"),
+            InvalidateScope::UserSelf
+        );
+        assert_eq!(
+            cache_invalidation_scope("/rest/v1/rpc/save_course_template", b"{}"),
+            InvalidateScope::Domains(&[CacheDomain::Courses, CacheDomain::Calendar])
+        );
+    }
 
     #[test]
     fn extracts_canonical_target_user_id_and_active_flag() {

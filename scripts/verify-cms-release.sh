@@ -24,10 +24,12 @@ fi
 # Repository branch permissions authorise pushes to main. The release gate
 # attests the exact tested head, regardless of how its commit entered main.
 for workflow in ci.yml security.yml; do
-  runs="$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?branch=main&event=push&head_sha=$TARGET_SHA&per_page=100")" || exit 1
-  state="$(jq -r --arg repo "$GH_REPO" --arg sha "$TARGET_SHA" --arg path ".github/workflows/$workflow" '
-    [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push"
-      and .path == $path and .repository.full_name == $repo and .head_repository.full_name == $repo)]
+  runs="$(gh api --paginate "repos/$GH_REPO/actions/workflows/$workflow/runs?branch=main&event=push&head_sha=$TARGET_SHA&per_page=100")" || exit 1
+  state="$(jq -sr --arg repo "$GH_REPO" --arg sha "$TARGET_SHA" --arg path ".github/workflows/$workflow" '
+    (if type != "array" or any(.[]; type != "object" or (.workflow_runs | type != "array"))
+      then error("invalid workflow runs response") else [.[].workflow_runs[]] end)
+    | map(select(.head_sha == $sha and .head_branch == "main" and .event == "push"
+      and .path == $path and .repository.full_name == $repo and .head_repository.full_name == $repo))
     | sort_by(.created_at, .id) | last // {}
     | if .status == "completed" then (.conclusion // "missing") else (.status // "missing") end
   ' <<< "$runs")" || exit 1

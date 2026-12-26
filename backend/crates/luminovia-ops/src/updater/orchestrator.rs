@@ -56,18 +56,20 @@ const NATIVE_DATABASE_GUARD_PATH: &str = "/usr/local/libexec/luminovia-native-da
 const UPDATE_BACKUP_FORMAT: &str = "luminovia-automatic-update-backup-v1";
 const UPDATE_BACKUP_ARTIFACTS: [&str; 3] = ["database.dump", "roles.sql", "storage.tar"];
 
-const NATIVE_TIMERS: [&str; 4] = [
+const NATIVE_TIMERS: [&str; 5] = [
     "luminovia-maintenance.timer",
     "luminovia-alerts.timer",
     "luminovia-publication.timer",
     "luminovia-auth-events.timer",
+    "luminovia-health-canary.timer",
 ];
 
-const NATIVE_ONESHOT_SERVICES: [&str; 4] = [
+const NATIVE_ONESHOT_SERVICES: [&str; 5] = [
     "luminovia-maintenance.service",
     "luminovia-alerts.service",
     "luminovia-publication.service",
     "luminovia-auth-events.service",
+    "luminovia-health-canary.service",
 ];
 
 const NATIVE_PROXY_SOCKETS: [&str; 9] = [
@@ -180,7 +182,7 @@ fn is_active_systemd_state(state: &str) -> bool {
 fn native_unit_stop_timeout_secs(unit: &str) -> u64 {
     match unit {
         "luminovia-notices.service" | "luminovia-push.service" => 300,
-        "luminovia-worker@files.service" => 240,
+        "luminovia-worker@files.service" => 255,
         "luminovia-webhook.service"
         | "luminovia-invite-http.service"
         | "luminovia-deletions-http.service"
@@ -188,10 +190,69 @@ fn native_unit_stop_timeout_secs(unit: &str) -> u64 {
         | "luminovia-alerts.service"
         | "luminovia-publication.service"
         | "luminovia-auth-events.service"
-        | "luminovia-worker@platform.service" => 90,
-        "luminovia-finance.service" => 75,
+        | "luminovia-worker@platform.service"
+        | "luminovia-finance.service" => 90,
         "luminovia-website-enquiry.service" => 60,
+        "luminovia-worker@launch.service" | "luminovia-health-canary.service" => 45,
         _ => 30,
+    }
+}
+
+const FINANCE_SERVICE_DROPIN_CONTENT: &str =
+    "[Service]\nEnvironment=PORTAL_RATE_LIMIT_TRUST_PROXY=1\nMemoryMax=512M\n";
+
+fn write_finance_dropin_file(systemd_base: &Path) -> io::Result<PathBuf> {
+    let dir = systemd_base.join("luminovia-finance.service.d");
+    match fs::symlink_metadata(&dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "finance drop-in directory is not a plain directory",
+                ));
+            }
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            fs::create_dir_all(&dir)?;
+            #[cfg(unix)]
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o755))?;
+        }
+        Err(err) => return Err(err),
+    }
+    let path = dir.join("luminovia-runtime.conf");
+    if let Ok(meta) = fs::symlink_metadata(&path) {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "finance drop-in file is not a regular file",
+            ));
+        }
+        if fs::read_to_string(&path).ok().as_deref() == Some(FINANCE_SERVICE_DROPIN_CONTENT) {
+            return Ok(path);
+        }
+    }
+    let tmp = dir.join(".luminovia-runtime.conf.tmp");
+    fs::write(&tmp, FINANCE_SERVICE_DROPIN_CONTENT)?;
+    #[cfg(unix)]
+    fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644))?;
+    if let Err(err) = fs::rename(&tmp, &path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
+    }
+    Ok(path)
+}
+
+fn sync_finance_service_dropin_at(
+    persistent_systemd_dir: &Path,
+    runtime_systemd_dir: &Path,
+) -> OrchestratorResult<PathBuf> {
+    match write_finance_dropin_file(persistent_systemd_dir) {
+        Ok(path) => Ok(path),
+        Err(err) if err.kind() == io::ErrorKind::ReadOnlyFilesystem => {
+            write_finance_dropin_file(runtime_systemd_dir)
+                .map_err(|_| UpdateFailure::new("finance_dropin_sync_failed"))
+        }
+        Err(_) => Err(UpdateFailure::new("finance_dropin_sync_failed")),
     }
 }
 
@@ -1591,6 +1652,10 @@ pub(crate) trait HostDriver {
 
     fn configure_compose_profile(&mut self, _profile: ComposeProfile) {}
 
+    fn sync_finance_service_dropin(&self) -> OrchestratorResult<()> {
+        Ok(())
+    }
+
     fn unpause_web_if_paused<'a>(&'a mut self) -> BoxFuture<'a, OrchestratorResult<bool>> {
         Box::pin(async move { Ok(false) })
     }
@@ -1905,6 +1970,14 @@ impl HostDriver for SystemHostDriver {
             .await?;
             Ok(true)
         })
+    }
+
+    fn sync_finance_service_dropin(&self) -> OrchestratorResult<()> {
+        sync_finance_service_dropin_at(
+            Path::new("/etc/systemd/system"),
+            Path::new("/run/systemd/system"),
+        )
+        .map(|_| ())
     }
 
     fn run_candidate_verifier<'a>(
@@ -2874,6 +2947,7 @@ impl<D: HostDriver> UpdateController<D> {
             return Ok(());
         }
         if daemon_reload {
+            self.driver.sync_finance_service_dropin()?;
             self.driver
                 .command(
                     "/usr/bin/systemctl",
@@ -8263,10 +8337,12 @@ mod tests {
             "luminovia-alerts.timer",
             "luminovia-publication.timer",
             "luminovia-auth-events.timer",
+            "luminovia-health-canary.timer",
             "luminovia-maintenance.service",
             "luminovia-alerts.service",
             "luminovia-publication.service",
             "luminovia-auth-events.service",
+            "luminovia-health-canary.service",
             "luminovia-branding-proxy.socket",
             "luminovia-deletions-proxy.socket",
             "luminovia-documents-proxy.socket",
@@ -8296,6 +8372,7 @@ mod tests {
         // Timers stop before oneshots, sockets stop before dependents, dependents stop before core.
         let pos = |u: &str| names.iter().position(|x| *x == u).unwrap();
         assert!(pos("luminovia-maintenance.timer") < pos("luminovia-maintenance.service"));
+        assert!(pos("luminovia-health-canary.timer") < pos("luminovia-health-canary.service"));
         assert!(pos("luminovia-login-proxy.socket") < pos("luminovia-worker@entry.service"));
         assert!(pos("luminovia-notices.service") < pos("luminovia-worker@mail.service"));
         assert!(pos("luminovia-push.service") < pos("luminovia-worker@mail.service"));
@@ -8307,11 +8384,71 @@ mod tests {
         // Stop timeouts must cover systemd TimeoutStopSec headroom.
         assert!(native_unit_stop_timeout_secs("luminovia-notices.service") >= 270);
         assert!(native_unit_stop_timeout_secs("luminovia-push.service") >= 270);
+        assert_eq!(
+            native_unit_stop_timeout_secs("luminovia-worker@files.service"),
+            255
+        );
+        assert_eq!(
+            native_unit_stop_timeout_secs("luminovia-worker@platform.service"),
+            90
+        );
+        assert_eq!(
+            native_unit_stop_timeout_secs("luminovia-finance.service"),
+            90
+        );
+        assert_eq!(
+            native_unit_stop_timeout_secs("luminovia-website-enquiry.service"),
+            60
+        );
+        assert_eq!(
+            native_unit_stop_timeout_secs("luminovia-worker@launch.service"),
+            45
+        );
+        assert_eq!(
+            native_unit_stop_timeout_secs("luminovia-health-canary.service"),
+            45
+        );
         assert!(native_unit_stop_timeout_secs("luminovia-webhook.service") >= 65);
         assert!(native_unit_stop_timeout_secs("luminovia-invite-http.service") >= 78);
         assert!(native_unit_stop_timeout_secs("luminovia-deletions-http.service") >= 55);
         assert!(native_unit_stop_timeout_secs("luminovia-worker@entry.service") >= 18);
-        assert!(native_unit_stop_timeout_secs("luminovia-finance.service") >= 12);
+    }
+
+    #[test]
+    fn finance_service_dropin_sync_preserves_proxy_trust_and_memory_limit() {
+        let tmp = TempDir::new().unwrap();
+        let etc_systemd = tmp.path().join("etc-systemd");
+        let run_systemd = tmp.path().join("run-systemd");
+        fs::create_dir_all(&etc_systemd).unwrap();
+        fs::create_dir_all(&run_systemd).unwrap();
+
+        let written = sync_finance_service_dropin_at(&etc_systemd, &run_systemd).unwrap();
+        assert_eq!(
+            written,
+            etc_systemd.join("luminovia-finance.service.d/luminovia-runtime.conf")
+        );
+        let body = fs::read_to_string(&written).unwrap();
+        assert!(body.contains("Environment=PORTAL_RATE_LIMIT_TRUST_PROXY=1"));
+        assert!(body.contains("MemoryMax=512M"));
+        assert_eq!(
+            sync_finance_service_dropin_at(&etc_systemd, &run_systemd).unwrap(),
+            written
+        );
+        assert!(!run_systemd.join("luminovia-finance.service.d").exists());
+
+        #[cfg(unix)]
+        {
+            let link_root = tmp.path().join("symlink-etc");
+            fs::create_dir_all(&link_root).unwrap();
+            std::os::unix::fs::symlink(&run_systemd, link_root.join("luminovia-finance.service.d"))
+                .unwrap();
+            assert_eq!(
+                sync_finance_service_dropin_at(&link_root, &run_systemd)
+                    .unwrap_err()
+                    .code,
+                "finance_dropin_sync_failed"
+            );
+        }
     }
 
     #[tokio::test]

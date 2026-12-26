@@ -138,4 +138,100 @@ describe('DATEV Buchungsstapel CSV export', () => {
     expect(mixedLines[2]!.startsWith('100,00;S;EUR;')).toBe(true)
     expect(mixedLines[3]!.startsWith('80,00;S;CHF;')).toBe(true)
   })
+
+  it('emits Vorsteuer BU-Schlüssel 9 for expense rows and Umsatzsteuer 3 for revenue rows in SKR04', () => {
+    const csv = datevCsv(
+      [
+        {
+          amount: '1190.00',
+          debitCredit: 'S',
+          currency: 'EUR',
+          documentDate: '2026-12-15',
+          reference: 'RE-2026-100',
+          bookingText: 'Kundenrechnung Seminar',
+          account: '10000',
+          contraAccount: '4400',
+          bookingCategory: 'revenue',
+          taxRule: 'standard19',
+        },
+        {
+          amount: '595.00',
+          debitCredit: 'S',
+          currency: 'EUR',
+          documentDate: '2026-12-16',
+          reference: 'GS-DOZ-01',
+          bookingText: 'Dozentengutschrift',
+          account: '5900',
+          contraAccount: '70000',
+          bookingCategory: 'expense',
+          taxRule: 'standard19',
+        },
+        {
+          amount: '238.00',
+          debitCredit: 'S',
+          currency: 'EUR',
+          documentDate: '2026-12-17',
+          reference: 'ER-DOZ-02',
+          bookingText: 'Fremdleistung Default-Konten',
+          bookingCategory: 'expense',
+          taxRule: 'standard19',
+        },
+      ],
+      { chartOfAccounts: 'skr04', description: 'SKR04 Vorsteuer Test' },
+    )
+    const lines = csv
+      .replace(/^\uFEFF/, '')
+      .trimEnd()
+      .split('\r\n')
+    expect(lines).toHaveLength(5)
+    const revenueFields = lines[2]!.split(';')
+    expect(revenueFields[6]).toBe('10000')
+    expect(revenueFields[7]).toBe('4400')
+    expect(revenueFields[8]).toBe('3')
+
+    const expenseFields = lines[3]!.split(';')
+    expect(expenseFields[6]).toBe('5900')
+    expect(expenseFields[7]).toBe('70000')
+    expect(expenseFields[8]).toBe('9')
+
+    const defaultedExpenseFields = lines[4]!.split(';')
+    expect(defaultedExpenseFields[6]).toBe('5900')
+    expect(defaultedExpenseFields[7]).toBe('70000')
+    expect(defaultedExpenseFields[8]).toBe('9')
+  })
+
+  it('sets bookingCategory via skr04DatevRows for outgoing revenue and incoming expense invoices', async () => {
+    const { skr04DatevRows } = await import('../app/lib/finance-engine')
+    const sample = [
+      {
+        number: 'INV-1',
+        user_name: 'Muster GmbH',
+        currency: 'EUR',
+        total_amount: 1190,
+        status: 'open',
+        issued_on: '2026-12-20',
+      },
+    ]
+    const outgoing = skr04DatevRows(sample, true)
+    expect(outgoing[0]?.bookingCategory).toBe('revenue')
+    const outgoingRow = datevCsv(outgoing, { chartOfAccounts: 'skr04' })
+      .replace(/^\uFEFF/, '')
+      .trimEnd()
+      .split('\r\n')[2]!
+      .split(';')
+    expect(outgoingRow[6]).toBe('10000')
+    expect(outgoingRow[7]).toBe('4400')
+    expect(outgoingRow[8]).toBe('3')
+
+    const incoming = skr04DatevRows(sample, false)
+    expect(incoming[0]?.bookingCategory).toBe('expense')
+    const incomingRow = datevCsv(incoming, { chartOfAccounts: 'skr04' })
+      .replace(/^\uFEFF/, '')
+      .trimEnd()
+      .split('\r\n')[2]!
+      .split(';')
+    expect(incomingRow[6]).toBe('5900')
+    expect(incomingRow[7]).toBe('70000')
+    expect(incomingRow[8]).toBe('9')
+  })
 })

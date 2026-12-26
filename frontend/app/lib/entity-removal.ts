@@ -4,6 +4,7 @@ import { assertCurrent } from './portal-setup'
 import { sessionRequest } from './order-request'
 import { fetchPortalQuery, invalidateDomainQueries } from './query-client'
 import { safeRandomUuid } from './random-uuid'
+import { formatErrorWithRequestId, normalizeRequestId, recordErrorRequestId } from './request-correlation'
 
 export const deletableKinds = [
   'account',
@@ -60,6 +61,34 @@ export const deletableKindLabels: Record<DeletableKind, string> = {
   saved_job_view: 'Gespeicherte Ansicht',
   topic: 'Thema',
   wiki_page: 'Wikiseite',
+}
+
+export const deletableKindTitles: Record<DeletableKind, string> = {
+  account: 'Account endgültig löschen',
+  announcement: 'Ankündigung endgültig löschen',
+  assignment: 'Einsatz endgültig löschen',
+  availability: 'Verfügbarkeit endgültig löschen',
+  building_block: 'Baustein endgültig löschen',
+  chat_room: 'Chatraum endgültig löschen',
+  contract: 'Vertrag endgültig löschen',
+  course_review: 'Kursbewertung endgültig löschen',
+  course_run: 'Durchführung endgültig löschen',
+  course_session: 'Unterrichtstermin endgültig löschen',
+  course_template: 'Kursvorlage endgültig löschen',
+  document: 'Dokument endgültig löschen',
+  forum_post: 'Forenbeitrag endgültig löschen',
+  forum_thread: 'Forendiskussion endgültig löschen',
+  global_event: 'Globalen Termin endgültig löschen',
+  invoice: 'Rechnung endgültig löschen',
+  job: 'Auftrag endgültig löschen',
+  message: 'Nachricht endgültig löschen',
+  organisation: 'Unternehmen endgültig löschen',
+  organisation_contact: 'Ansprechperson endgültig löschen',
+  personal_event: 'Persönlichen Termin endgültig löschen',
+  resource_comment: 'Kommentar endgültig löschen',
+  saved_job_view: 'Gespeicherte Ansicht endgültig löschen',
+  topic: 'Thema endgültig löschen',
+  wiki_page: 'Wikiseite endgültig löschen',
 }
 
 export function isDeletableKind(kind: string): kind is DeletableKind {
@@ -435,10 +464,64 @@ export function invalidateDeletionDomain(kind: DeletableKind): void {
   invalidateDomainQueries('deletion:access', ...prefixes)
 }
 
+export type DeletionFailure =
+  | 'session'
+  | 'denied'
+  | 'changed'
+  | 'misconfigured'
+  | 'invalid_response'
+  | 'unavailable'
+
+export const deletionFailureMessages: Record<DeletionFailure, string> = {
+  session: 'Deine Sitzung hat sich geändert. Bitte melde dich erneut an.',
+  denied: 'Du hast keine Berechtigung für diese endgültige Löschung.',
+  changed: 'Die Löschvorschau ist abgelaufen oder der Datensatz wurde geändert. Bitte prüfe erneut.',
+  misconfigured:
+    'Der Löschdienst ist falsch konfiguriert oder der Endpunkt wurde nicht gefunden (HTTP 404/405).',
+  invalid_response: 'Die Antwort des Löschdienstes entspricht nicht dem erwarteten Format.',
+  unavailable: 'Der Löschdienst ist derzeit nicht erreichbar. Bitte versuche es erneut.',
+}
+
 function problemStringField(error: unknown, key: 'code' | 'detail' | 'error' | 'type'): string {
   if (typeof error !== 'object' || error === null || !(key in error)) return ''
   const value = (error as Record<string, unknown>)[key]
   return typeof value === 'string' ? value : ''
+}
+
+function coerceRequestId(raw: unknown): string | undefined {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return normalizeRequestId(String(raw))
+  }
+  return normalizeRequestId(raw)
+}
+
+function headerRequestId(headers: unknown): string | undefined {
+  if (typeof headers !== 'object' || headers === null || !('get' in headers)) return undefined
+  const get = (headers as { get?: unknown }).get
+  if (typeof get !== 'function') return undefined
+  return coerceRequestId(get.call(headers, 'x-request-id'))
+}
+
+/** Extracts and normalizes a string or finite numeric correlation ID from a deletion error. */
+export function extractDeletionRequestId(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined
+  const rec = error as {
+    request_id?: unknown
+    requestId?: unknown
+    details?: unknown
+    context?: unknown
+  }
+  const direct = coerceRequestId(rec.request_id) ?? coerceRequestId(rec.requestId)
+  if (direct) return direct
+  if (typeof rec.details === 'object' && rec.details !== null) {
+    const details = rec.details as { request_id?: unknown; requestId?: unknown }
+    const fromDetails = coerceRequestId(details.request_id) ?? coerceRequestId(details.requestId)
+    if (fromDetails) return fromDetails
+  }
+  if (typeof rec.context === 'object' && rec.context !== null && 'headers' in rec.context) {
+    return headerRequestId((rec.context as { headers?: unknown }).headers)
+  }
+  return undefined
 }
 
 function problemStatus(error: unknown): number | undefined {
@@ -451,6 +534,14 @@ function problemStatus(error: unknown): number | undefined {
     return record.status
   }
   return undefined
+}
+
+function isSchemaMismatchError(error: unknown, message: string): boolean {
+  if (message === 'target_mismatch' || message === 'receipt_mismatch') return true
+  if (error instanceof z.ZodError) return true
+  if (typeof error !== 'object' || error === null) return false
+  if ('name' in error && String((error as { name?: unknown }).name) === 'ZodError') return true
+  return 'issues' in error && Array.isArray((error as { issues?: unknown }).issues)
 }
 
 async function attachProblemDetails(error: unknown): Promise<void> {
@@ -471,9 +562,18 @@ async function attachProblemDetails(error: unknown): Promise<void> {
       target[key] = problem[key]
     }
   }
+  const reqId =
+    coerceRequestId(problem?.request_id) ??
+    coerceRequestId(problem?.requestId) ??
+    headerRequestId(response.headers)
+  if (reqId) {
+    recordErrorRequestId(reqId)
+    if (target.request_id === undefined) target.request_id = reqId
+    if (target.requestId === undefined) target.requestId = reqId
+  }
 }
 
-export function deletionFailure(error: unknown): 'session' | 'denied' | 'changed' | 'unavailable' {
+export function deletionFailure(error: unknown): DeletionFailure {
   const message = error instanceof Error ? error.message : ''
   const code = problemStringField(error, 'code')
   const detail = problemStringField(error, 'detail')
@@ -508,5 +608,29 @@ export function deletionFailure(error: unknown): 'session' | 'denied' | 'changed
   ) {
     return 'changed'
   }
+  if (
+    status === 404 ||
+    status === 405 ||
+    message === 'config_error' ||
+    message === 'not_configured' ||
+    code === 'config_error' ||
+    code === 'not_configured' ||
+    detail === 'config_error' ||
+    errText === 'config_error'
+  ) {
+    return 'misconfigured'
+  }
+  if (isSchemaMismatchError(error, message)) {
+    return 'invalid_response'
+  }
   return 'unavailable'
+}
+
+/** Formats a deletion failure message with an optional coerced request reference suffix. */
+export function formatDeletionFailure(
+  error: unknown,
+  messages: Record<DeletionFailure, string> = deletionFailureMessages,
+): string {
+  const kind = deletionFailure(error)
+  return formatErrorWithRequestId(messages[kind], extractDeletionRequestId(error))
 }

@@ -31,6 +31,8 @@ import {
   buildDeletionAttempt,
   confirmEntityDeletion,
   deletionFailure,
+  formatDeletionFailure,
+  type DeletionFailure,
   type DeletionPlan,
 } from '~/lib/entity-removal'
 import { portableExport, saveJson } from '~/lib/exchange-export'
@@ -719,10 +721,16 @@ export function useCourseDirectoryPanel({ props, onRefresh }: UseCourseDirectory
       })
     } catch (error) {
       if (!controller.signal.aborted) {
-        bulkDeleteError.value =
-          deletionFailure(error) === 'denied'
-            ? 'Keine Berechtigung für die Löschvorschau.'
-            : 'Die Löschvorschau konnte nicht geladen werden.'
+        const messages: Record<DeletionFailure, string> = {
+          session: 'Ihre Sitzung ist abgelaufen oder wurde geändert. Bitte erneut anmelden.',
+          denied: 'Keine Berechtigung für die Löschvorschau.',
+          changed: 'Die Löschvorschau ist nicht mehr gültig. Bitte erneut versuchen.',
+          misconfigured:
+            'Der Löschdienst ist falsch konfiguriert oder der Endpunkt wurde nicht gefunden (HTTP 404/405).',
+          invalid_response: 'Die Antwort des Löschdienstes entspricht nicht dem erwarteten Format.',
+          unavailable: 'Die Löschvorschau konnte nicht geladen werden.',
+        }
+        bulkDeleteError.value = formatDeletionFailure(error, messages)
       }
     } finally {
       if (bulkAbort === controller) {
@@ -1024,14 +1032,16 @@ export function useCourseDirectoryPanel({ props, onRefresh }: UseCourseDirectory
         } catch (err) {
           const kind = deletionFailure(err)
           item.status = kind === 'denied' ? 'denied' : 'failed'
-          item.reason =
-            kind === 'session'
-              ? 'Ihre Sitzung ist abgelaufen oder wurde geändert. Bitte erneut anmelden.'
-              : kind === 'denied'
-                ? 'Löschung abgelehnt (fehlende Berechtigung oder eingeschränkter Löschbereich).'
-                : kind === 'changed'
-                  ? 'Die Durchführung wurde inzwischen geändert. Bitte Vorschau neu laden.'
-                  : 'Löschdienst ist nicht erreichbar oder ausgelastet. Bitte erneut versuchen.'
+          const messages: Record<DeletionFailure, string> = {
+            session: 'Ihre Sitzung ist abgelaufen oder wurde geändert. Bitte erneut anmelden.',
+            denied: 'Löschung abgelehnt (fehlende Berechtigung oder eingeschränkter Löschbereich).',
+            changed: 'Die Durchführung wurde inzwischen geändert. Bitte Vorschau neu laden.',
+            misconfigured:
+              'Der Löschdienst ist falsch konfiguriert oder der Endpunkt wurde nicht gefunden (HTTP 404/405).',
+            invalid_response: 'Die Antwort des Löschdienstes entspricht nicht dem erwarteten Format.',
+            unavailable: 'Löschdienst ist nicht erreichbar oder ausgelastet. Bitte erneut versuchen.',
+          }
+          item.reason = formatDeletionFailure(err, messages)
           failedCount++
         }
       }

@@ -4,11 +4,13 @@ import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import {
   advancedBlockKindLabels,
   blockKindLabels,
+  cleanDripScheduleRule,
   createAdvancedLessonBlock,
   createLessonBlock,
   maxLessonBlocks,
   maxLessonMaterials,
   normalizeBlockKind,
+  parseOptionalInt,
   type AdvancedLessonBlock,
   type BlockKind,
   type DripScheduleRule,
@@ -113,21 +115,17 @@ function removeAdvanced(index: number) {
 }
 
 function setDuration(index: number, raw: unknown) {
-  updateAdvanced(index, { duration_seconds: raw === '' ? null : Number(raw) })
+  updateAdvanced(index, { duration_seconds: parseOptionalInt(raw) })
 }
 
 function updateDrip(patch: Partial<DripScheduleRule>) {
-  const merged: DripScheduleRule = { ...activeDrip.value, ...patch }
-  const cleaned: DripScheduleRule | undefined =
-    merged.unlock_at || (typeof merged.days_after_enrolment === 'number' && merged.days_after_enrolment > 0)
-      ? merged
-      : undefined
+  const cleaned = cleanDripScheduleRule({ ...activeDrip.value, ...patch })
   if (props.drip === undefined) localDrip.value = { ...localDrip.value, [scopeKey.value]: cleaned }
   emit('update:drip', cleaned)
 }
 
 function setDripDays(raw: unknown) {
-  updateDrip({ days_after_enrolment: raw === '' ? null : Number(raw) })
+  updateDrip({ days_after_enrolment: parseOptionalInt(raw) })
 }
 
 function videoUrlError(url?: string): string | undefined {
@@ -306,7 +304,7 @@ function removeMaterial(id: string) {
           </UFormField>
           <UFormField label="Dauer (Sek.)">
             <UInput
-              :model-value="item.duration_seconds === undefined ? '' : String(item.duration_seconds)"
+              :model-value="item.duration_seconds == null ? '' : String(item.duration_seconds)"
               type="number"
               min="0"
               max="86400"

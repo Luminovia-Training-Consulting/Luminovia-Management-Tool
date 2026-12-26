@@ -13,7 +13,7 @@ pub(super) async fn teachers(
             .column("display_name")
             .from(("private", "exchange_teachers"))
             .and_where(Expr::col("display_name").is_not_null())
-            .limit(limit as u64),
+            .limit(u64::try_from(limit).unwrap_or(0)),
     );
     sqlx::query_as_with::<_, (String, String), _>(sql, args)
         .fetch_all(db)

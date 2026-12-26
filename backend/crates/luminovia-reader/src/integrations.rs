@@ -376,6 +376,18 @@ mod hooks {
                     "select(subscription_id,state),update(state,lease_token)",
                 ),
             ],
+        )?;
+        c.install_built(
+            "integration_dlq_",
+            super::company(admin().and(path().eq("/rpc/company_course_webhook_list"))),
+            &[(
+                "deliveries",
+                "id,subscription_id,state,attempts,lease_token,available_at",
+                "private.company_course_webhook_deliveries",
+                member("subscription_id", "integration_hooks", "id")
+                    .and(Expr::col("state").is_in(["failed", "pending"])),
+                "select(id,subscription_id,state),update(state,attempts,lease_token,available_at)",
+            )],
         )
     }
 }
@@ -773,6 +785,7 @@ fn command_grants_keep_secrets_write_only_and_pin_the_candidate() {
     let sql = String::from_utf8(output).unwrap();
     assert!(sql.contains("grant select(id,version),insert(organisation_id,label,secret_hash,issued_by,expires_at,purpose) on private.integration_manage_create"));
     assert!(sql.contains("grant select(id),insert(integration_id,integration_version,destination,premium_events,signing_secret,accounting_issuer) on private.integration_subscribe_hook"));
+    assert!(sql.contains("grant select(id,subscription_id,state),update(state,attempts,lease_token,available_at) on private.integration_dlq_deliveries"));
     assert!(sql.contains("integration_candidates"));
     assert!(sql.contains("issuer_authorized"));
     assert!(sql.contains("luminovia.integration_alias"));

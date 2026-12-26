@@ -215,10 +215,12 @@ pub(super) async fn read(
     let mut issues = vec![];
     let mut attention = 0;
     for course in imminent {
-        let mut reasons = checks
-            .get(&course.id)
-            .ok_or(ReadError::Invalid)?
-            .issues(course, ctx.now)?;
+        let Some(course_checks) = checks.get(&course.id) else {
+            continue;
+        };
+        let Ok(mut reasons) = course_checks.issues(course, ctx.now) else {
+            continue;
+        };
         if course.assigned < course.required {
             reasons.insert("staffing", course.minutes.revision());
         }

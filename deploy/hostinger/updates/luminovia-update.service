@@ -15,10 +15,11 @@ UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
-# Keep /usr, /boot and /etc read-only. Separate ReadWritePaths bind mounts
-# would make the verified same-device /opt↔Docker-volume recovery rename EXDEV.
-# This trusted controller already has host-root authority through Docker.
+# Keep /usr, /boot and most of /etc read-only while allowing native unit/drop-in
+# sync under /etc/systemd/system without affecting same-device /opt↔Docker-volume
+# recovery renames. This trusted controller already has host-root authority through Docker.
 ProtectSystem=full
+ReadWritePaths=/etc/systemd/system
 RestrictSUIDSGID=true
 StandardOutput=journal
 StandardError=journal

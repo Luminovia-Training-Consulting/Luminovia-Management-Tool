@@ -95,7 +95,7 @@ pub(super) async fn reports(
     }
     query
         .order_by(("r", "id"), sea_query::Order::Asc)
-        .limit(cap as u64);
+        .limit(u64::try_from(cap).unwrap_or(0));
     let (sql, args) = statement(&query);
     sqlx::query_with(sql, args).fetch_all(db).await
 }

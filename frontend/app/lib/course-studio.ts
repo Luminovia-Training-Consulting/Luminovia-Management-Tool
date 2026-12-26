@@ -4,6 +4,7 @@ import type { TemplateContext } from './template-library'
 import type { CourseWorkspace } from './course-workspace'
 import { courseRpc } from './course-request'
 import { instant } from './agenda-command'
+import { validateSafeVideoUrl } from './lms-advanced'
 const identifier = z.guid()
 const instantValue = z.iso.datetime({ offset: true })
 const base = {
@@ -22,6 +23,31 @@ const block = z.strictObject({
   text: z.string().max(4000),
   answer: z.string().max(4000).optional(),
 })
+const advancedBlock = z
+  .strictObject({
+    id: identifier,
+    kind: z.enum(['video', 'callout']),
+    title: z.string().max(120),
+    text: z.string().max(4000),
+    url: z.string().max(2048).optional(),
+    duration_seconds: z.int().min(0).max(86400).nullable().optional(),
+  })
+  .refine(
+    (entry) => {
+      if (entry.kind !== 'video') {
+        return entry.url === undefined && entry.duration_seconds === undefined
+      }
+      const trimmed = entry.url?.trim() ?? ''
+      return !trimmed || validateSafeVideoUrl(trimmed) !== null
+    },
+    { message: 'invalid_advanced_block' },
+  )
+const dripDate = z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), instantValue])
+const dripRule = z.strictObject({
+  unlock_at: dripDate.nullable().optional(),
+  days_after_enrolment: z.int().min(0).max(3650).nullable().optional(),
+  prerequisite_lesson_id: identifier.nullable().optional(),
+})
 const rich = z.strictObject({ type: z.literal('doc'), content: z.array(z.unknown()) })
 const lesson = z.strictObject({
   ...base,
@@ -30,6 +56,8 @@ const lesson = z.strictObject({
   body: rich,
   material_ids: identifier.array().max(12).optional(),
   blocks: block.array().max(12).optional(),
+  advanced_blocks: advancedBlock.array().max(12).optional(),
+  drip: dripRule.optional(),
 })
 const moduleSchema = z.strictObject({
   ...base,
@@ -40,9 +68,16 @@ export const curriculum = z.strictObject({ modules: moduleSchema.array().max(40)
   const keys = value.modules
     .flatMap((module) => [module.id, ...module.lessons.map((row) => row.id)])
     .map((id) => id.toLowerCase())
-  return (
-    keys.length === new Set(keys).size && new TextEncoder().encode(JSON.stringify(value)).length <= 500000
-  )
+  if (keys.length !== new Set(keys).size) return false
+  for (const mod of value.modules) {
+    for (const row of mod.lessons) {
+      if (row.advanced_blocks?.length) {
+        const blockIds = row.advanced_blocks.map((item) => item.id.toLowerCase())
+        if (blockIds.length !== new Set(blockIds).size) return false
+      }
+    }
+  }
+  return new TextEncoder().encode(JSON.stringify(value)).length <= 500000
 })
 export type Curriculum = z.infer<typeof curriculum>
 export type Lesson = Curriculum['modules'][number]['lessons'][number]

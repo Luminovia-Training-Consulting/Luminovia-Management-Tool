@@ -275,9 +275,15 @@ fn linked_runs_query(
 fn linked_sessions_query(run_ids: &[String]) -> SelectStatement {
     Query::select()
         .expr_as(Expr::col(("s", "course_run_id")).cast_as("text"), "id")
-        .expr_as(Expr::col(("s", "starts_at")).cast_as("text"), "starts_at")
+        .expr_as(
+            Expr::from(sea_query::Func::min(Expr::col(("s", "starts_at")))).cast_as("text"),
+            "starts_at",
+        )
         .from_as(("private", "library_linked_sessions"), "s")
         .and_where(uuid_set("course_run_id", run_ids))
+        .group_by_col(("s", "course_run_id"))
+        .order_by(("s", "course_run_id"), Order::Asc)
+        .limit(251)
         .take()
 }
 
@@ -548,6 +554,9 @@ mod tests {
             sessions.contains(r#""private"."library_linked_sessions""#),
             "{sessions}"
         );
+        assert!(sessions.contains("MIN("), "{sessions}");
+        assert!(sessions.contains("GROUP BY"), "{sessions}");
+        assert!(sessions.contains("LIMIT 251"), "{sessions}");
         assert!(!sessions.contains("UNION ALL"), "{sessions}");
         assert!(!sessions.contains("library_linked_runs"), "{sessions}");
     }

@@ -19,10 +19,20 @@ pub(super) async fn import(
             return Err(BAD);
         }
     }
+    let attempt_ids: Vec<String> = sorted.keys().cloned().collect();
+    let mut prefetched = review_dao::reviews_batch(db, &attempt_ids).await?;
     for (attempt, row) in sorted {
         let version = number(&row["review_version"], 0, 999999999)?;
         let rubric = number(&row["rubric_version"], 1, 999999999)?;
-        review(db, s, row, version, Some(rubric)).await?;
+        review_with_row(
+            db,
+            s,
+            row,
+            version,
+            Some(rubric),
+            Some(prefetched.remove(&attempt)),
+        )
+        .await?;
         actions::record(db, s, "review", key, &attempt).await?;
     }
     Ok(json!({"id":key,"imported":rows.len()}))
@@ -40,9 +50,22 @@ pub(super) async fn review(
     expected: i32,
     imported: Option<i32>,
 ) -> Result<String> {
+    review_with_row(db, s, v, expected, imported, None).await
+}
+async fn review_with_row(
+    db: &mut PgConnection,
+    s: &Scope,
+    v: &Value,
+    expected: i32,
+    imported: Option<i32>,
+    prefetched: Option<Option<PgRow>>,
+) -> Result<String> {
     let key = value_id(v, "attempt_id")?;
     let denied = || if imported.is_some() { STALE } else { DENIED };
-    let r = review_dao::review(db, &key).await?.ok_or_else(denied)?;
+    let r = match prefetched {
+        Some(row) => row.ok_or_else(denied)?,
+        None => review_dao::review(db, &key).await?.ok_or_else(denied)?,
+    };
     let user = text(&r, "user_id")?;
     if user == s.actor || (flag(&r, "mine")? && (imported.is_some() || s.learner)) {
         return Err(denied());

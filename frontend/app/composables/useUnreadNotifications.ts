@@ -34,6 +34,7 @@ const lastFetchedAt = ref(0)
 const lastMutation = shallowRef<NotificationMutationEvent | null>(null)
 
 let mutationSeq = 0
+let stateEpoch = 0
 let activeActorId = ''
 let subscribers = 0
 let pollTimer: ReturnType<typeof setTimeout> | undefined
@@ -44,7 +45,13 @@ let sseConnected = false
 let sseActorId = ''
 let unsubscribeEvents: (() => void) | undefined
 let activeRefresh: ((options?: { force?: boolean; unreadOnly?: boolean }) => Promise<void>) | undefined
+let markAllInFlight = false
+const inFlightIds = new Set<string>()
 const clearUnreadCountHooks = new Set<() => void>()
+
+function syncBusy() {
+  busy.value = markAllInFlight || inFlightIds.size > 0
+}
 
 registerPortalCacheClearHook(() => {
   resetState()
@@ -96,9 +103,12 @@ function abortActiveFetch() {
 }
 
 function resetState() {
+  stateEpoch++
   stopEventsSubscription()
   abortActiveFetch()
   clearTimer()
+  inFlightIds.clear()
+  markAllInFlight = false
   items.value = []
   asOf.value = ''
   quietActive.value = false
@@ -229,7 +239,8 @@ export function useUnreadNotifications() {
       asOf.value = parsed.as_of
       unreadCount.value = parsed.unread_count
       quietActive.value = Boolean(parsed.quiet_active)
-      attentionCount.value = parsed.quiet_active ? (parsed.attention_count ?? 0) : 0
+      attentionCount.value =
+        parsed.quiet_active && parsed.unread_count > 0 ? (parsed.attention_count ?? 0) : 0
       lastFetchedAt.value = Date.now()
     } catch {
       /* Silent best-effort polling: ignore offline, auth, abort, or mock gaps. */
@@ -255,36 +266,50 @@ export function useUnreadNotifications() {
 
   async function markRead(id: string, read = true) {
     const actor = session.value
-    if (!client || !authenticated.value || !actor || busy.value) return
+    if (!client || !authenticated.value || !actor || markAllInFlight || inFlightIds.has(id)) return
     const actorId = actor.user.id
-    const previousItems = items.value
-    const previousCount = unreadCount.value
-    const target = previousItems.find((row) => row.id === id)
+    const currentItems = items.value
+    const targetIndex = currentItems.findIndex((row) => row.id === id)
+    const target = targetIndex >= 0 ? currentItems[targetIndex] : undefined
     if (!target) return
     const wasUnread = target.read_at === null
     if (wasUnread === !read) return
+    const epoch = stateEpoch
     abortActiveFetch()
     const nextReadAt = read ? asOf.value || new Date().toISOString() : null
     items.value =
       read && unreadOnly.value
-        ? previousItems.filter((row) => row.id !== id)
-        : previousItems.map((row) => (row.id === id ? { ...row, read_at: nextReadAt } : row))
-    unreadCount.value = Math.max(0, previousCount + (read ? -1 : 1))
+        ? currentItems.filter((row) => row.id !== id)
+        : currentItems.map((row) => (row.id === id ? { ...row, read_at: nextReadAt } : row))
+    const nextCount = Math.max(0, unreadCount.value + (read ? -1 : 1))
+    unreadCount.value = nextCount
+    if (nextCount === 0) attentionCount.value = 0
+    else if (quietActive.value) attentionCount.value = Math.min(attentionCount.value, nextCount)
     lastMutation.value = { seq: ++mutationSeq, actorId, kind: 'item', id, readAt: nextReadAt }
-    busy.value = true
+    inFlightIds.add(id)
+    syncBusy()
     try {
       await scopedRpc(
         { client, session: actor, signal: abortSignalTimeout(15_000), permissions: [] },
         'mark_notifications',
         { p_ids: [id], p_all_before: null, p_read: read },
       )
-      if (session.value?.user.id === actorId && activeActorId === actorId) {
+      if (epoch === stateEpoch && session.value?.user.id === actorId && activeActorId === actorId) {
         lastFetchedAt.value = Date.now()
       }
     } catch {
-      if (session.value?.user.id === actorId && activeActorId === actorId) {
-        items.value = previousItems
-        unreadCount.value = previousCount
+      if (epoch === stateEpoch && session.value?.user.id === actorId && activeActorId === actorId) {
+        const latest = items.value
+        if (latest.some((row) => row.id === id)) {
+          items.value = latest.map((row) => (row.id === id ? { ...row, read_at: target.read_at } : row))
+        } else if (read && unreadOnly.value) {
+          const restored = [...latest]
+          restored.splice(Math.min(targetIndex, restored.length), 0, target)
+          items.value = restored
+        }
+        const restoredCount = Math.max(0, unreadCount.value + (read ? 1 : -1))
+        unreadCount.value = restoredCount
+        if (restoredCount === 0) attentionCount.value = 0
         lastMutation.value = { seq: ++mutationSeq, actorId, kind: 'item', id, readAt: target.read_at }
         toast.add({
           title: 'Benachrichtigung konnte nicht aktualisiert werden.',
@@ -293,19 +318,32 @@ export function useUnreadNotifications() {
         })
       }
     } finally {
-      if (session.value?.user.id === actorId || activeActorId === '') busy.value = false
-      if (session.value?.user.id === actorId && activeActorId === actorId) scheduleNext()
+      if (epoch === stateEpoch) {
+        inFlightIds.delete(id)
+        syncBusy()
+        if (session.value?.user.id === actorId && activeActorId === actorId) scheduleNext()
+      }
     }
   }
 
   async function markAllRead() {
     const actor = session.value
-    if (!client || !authenticated.value || !actor || busy.value || unreadCount.value === 0) return
+    if (
+      !client ||
+      !authenticated.value ||
+      !actor ||
+      markAllInFlight ||
+      inFlightIds.size > 0 ||
+      unreadCount.value === 0
+    ) {
+      return
+    }
     const actorId = actor.user.id
     if (!asOf.value) {
       await refresh({ force: true })
       if (session.value?.user.id !== actorId || !asOf.value) return
     }
+    const epoch = stateEpoch
     abortActiveFetch()
     const cutoff = asOf.value
     const previousItems = items.value
@@ -317,18 +355,19 @@ export function useUnreadNotifications() {
     unreadCount.value = 0
     attentionCount.value = 0
     lastMutation.value = { seq: ++mutationSeq, actorId, kind: 'all', cutoff }
-    busy.value = true
+    markAllInFlight = true
+    syncBusy()
     try {
       await scopedRpc(
         { client, session: actor, signal: abortSignalTimeout(15_000), permissions: [] },
         'mark_notifications',
         { p_ids: null, p_all_before: cutoff, p_read: true },
       )
-      if (session.value?.user.id === actorId && activeActorId === actorId) {
+      if (epoch === stateEpoch && session.value?.user.id === actorId && activeActorId === actorId) {
         lastFetchedAt.value = Date.now()
       }
     } catch {
-      if (session.value?.user.id === actorId && activeActorId === actorId) {
+      if (epoch === stateEpoch && session.value?.user.id === actorId && activeActorId === actorId) {
         items.value = previousItems
         unreadCount.value = previousCount
         attentionCount.value = previousAttention
@@ -340,14 +379,17 @@ export function useUnreadNotifications() {
         void refresh({ force: true })
       }
     } finally {
-      if (session.value?.user.id === actorId || activeActorId === '') busy.value = false
-      if (session.value?.user.id === actorId && activeActorId === actorId) scheduleNext()
+      if (epoch === stateEpoch) {
+        markAllInFlight = false
+        syncBusy()
+        if (session.value?.user.id === actorId && activeActorId === actorId) scheduleNext()
+      }
     }
   }
 
   function syncUnreadCount(count: number) {
     unreadCount.value = Math.max(0, count)
-    if (count === 0) attentionCount.value = 0
+    if (count <= 0) attentionCount.value = 0
   }
 
   function syncItemReadState(id: string, readAt: string | null) {

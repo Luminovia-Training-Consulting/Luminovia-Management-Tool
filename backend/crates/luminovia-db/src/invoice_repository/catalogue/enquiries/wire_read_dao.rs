@@ -72,7 +72,7 @@ fn inbox_query(status: &str, at: Option<&str>, key: Option<&str>, limit: i64) ->
     }
     q.order_by(("e", "updated_at"), Order::Desc)
         .order_by(("e", "id"), Order::Desc)
-        .limit(limit as u64)
+        .limit(u64::try_from(limit).unwrap_or(0))
         .to_owned()
 }
 

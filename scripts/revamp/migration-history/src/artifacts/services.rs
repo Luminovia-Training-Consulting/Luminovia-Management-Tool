@@ -55,6 +55,7 @@ const COMMON: &[&str] = &[
     "native-database.yml",
     "native-mail.yml",
     "luminovia-finance.service.d/mail-admin.conf",
+    "luminovia-finance.service.d/on-failure.conf",
 ];
 const TRANSITIONAL: &[&str] = &["native-compose.yml", "native-mail-admin.yml"];
 

@@ -30,6 +30,8 @@ pub const MAX_DLQ_REPLAY_IDS: usize = 50;
 
 const MAX_GDPR_NOTIFICATIONS: u64 = 200;
 const MAX_AUTH_SESSIONS: u64 = 50;
+const HOOKS_PAGE_LIMIT: u64 = 250;
+const MAX_HOOKS_TOTAL: usize = 1000;
 const REQUEST_TIMEOUT_MS: &str = "3000ms";
 const WEBHOOK_LIST_PATH: &str = "/rpc/company_course_webhook_list";
 const SELF_PROFILE_PATH: &str = "/rpc/account_me";
@@ -110,11 +112,16 @@ fn map_read_error(error: ReadError) -> ComplianceDaoError {
     }
 }
 
-fn map_dlq_write_error(error: &sqlx::Error) -> ComplianceDaoError {
-    match error.as_database_error().and_then(|e| e.code()).as_deref() {
+fn map_dlq_sqlstate(code: Option<&str>) -> ComplianceDaoError {
+    match code {
+        Some("40001" | "55P03" | "08006" | "08003" | "08001") => ComplianceDaoError::Unavailable,
         Some("42501" | "42P01" | "42703") => ComplianceDaoError::DlqReplayUnavailable,
         _ => ComplianceDaoError::DlqReplayUnavailable,
     }
+}
+
+fn map_dlq_write_error(error: &sqlx::Error) -> ComplianceDaoError {
+    map_dlq_sqlstate(error.as_database_error().and_then(|e| e.code()).as_deref())
 }
 
 fn session_claims(session: &InvoiceSession) -> Result<String, ComplianceDaoError> {
@@ -152,16 +159,18 @@ fn format_optional_instant(raw: Option<String>) -> Option<String> {
     raw.map(|value| instant(&value).unwrap_or(value))
 }
 
-fn hooks_query(subscription_id: Option<&str>) -> SelectStatement {
+fn hooks_query(subscription_id: Option<&str>, after_id: Option<&str>) -> SelectStatement {
     let mut query = Query::select();
     query
         .expr_as(text("id"), "id")
         .from(("private", "integration_hooks"))
-        .order_by("created_at", Order::Desc)
         .order_by("id", Order::Asc)
-        .limit(MAX_DLQ_LIST_LIMIT as u64);
+        .limit(HOOKS_PAGE_LIMIT);
     if let Some(sub_id) = subscription_id {
         query.and_where(Expr::col("id").eq(uuid(sub_id)));
+    }
+    if let Some(cursor) = after_id {
+        query.and_where(Expr::col("id").gt(uuid(cursor)));
     }
     query
 }
@@ -177,7 +186,8 @@ fn webhook_admin_check_query() -> SelectStatement {
 }
 
 fn dlq_list_query(hook_ids: &[String], limit: usize) -> SelectStatement {
-    let capped = limit.clamp(1, MAX_DLQ_LIST_LIMIT) as u64;
+    let capped = u64::try_from(limit.clamp(1, MAX_DLQ_LIST_LIMIT))
+        .unwrap_or(u64::try_from(MAX_DLQ_LIST_LIMIT).unwrap_or(100));
     let mut query = Query::select();
     query
         .expr_as(text("id"), "id")
@@ -202,7 +212,8 @@ fn dlq_candidate_ids_query(
     delivery_ids: &[String],
     limit: usize,
 ) -> SelectStatement {
-    let capped = limit.clamp(1, MAX_DLQ_REPLAY_IDS) as u64;
+    let capped = u64::try_from(limit.clamp(1, MAX_DLQ_REPLAY_IDS))
+        .unwrap_or(u64::try_from(MAX_DLQ_REPLAY_IDS).unwrap_or(50));
     let mut query = Query::select();
     query
         .expr_as(text("id"), "id")
@@ -221,7 +232,7 @@ fn dlq_candidate_ids_query(
 fn dlq_replay_update_query(target_ids: &[String]) -> UpdateStatement {
     let mut query = Query::update();
     query
-        .table(("private", "webhook_queue"))
+        .table(("private", "integration_dlq_deliveries"))
         .value("state", "pending")
         .value("attempts", 0_i32)
         .value("lease_token", Expr::Keyword(Keyword::Null))
@@ -345,11 +356,27 @@ async fn authorize_company_hooks(
         return Err(ComplianceDaoError::Denied);
     }
 
-    let (hooks_sql, hooks_args) = statement(&hooks_query(subscription_id));
-    let hook_ids: Vec<String> = sqlx::query_scalar_with(hooks_sql, hooks_args)
-        .fetch_all(&mut *db)
-        .await
-        .map_err(|err| map_read_error(ReadError::from(err)))?;
+    let mut hook_ids = Vec::new();
+    let mut after_id: Option<String> = None;
+    let page_size = usize::try_from(HOOKS_PAGE_LIMIT).unwrap_or(250);
+    loop {
+        let (hooks_sql, hooks_args) = statement(&hooks_query(subscription_id, after_id.as_deref()));
+        let page: Vec<String> = sqlx::query_scalar_with(hooks_sql, hooks_args)
+            .fetch_all(&mut *db)
+            .await
+            .map_err(|err| map_read_error(ReadError::from(err)))?;
+        let fetched = page.len();
+        if fetched == 0 {
+            break;
+        }
+        let next_cursor = page.last().cloned();
+        let remaining = MAX_HOOKS_TOTAL.saturating_sub(hook_ids.len());
+        hook_ids.extend(page.into_iter().take(remaining));
+        if subscription_id.is_some() || fetched < page_size || hook_ids.len() >= MAX_HOOKS_TOTAL {
+            break;
+        }
+        after_id = next_cursor;
+    }
     Ok(hook_ids)
 }
 
@@ -433,13 +460,30 @@ pub(super) async fn replay_webhook_dlq(
         return Err(ComplianceDaoError::BadRequest);
     }
 
-    let mut read_tx = repo
-        .scoped(session, false, WEBHOOK_LIST_PATH)
-        .await
-        .map_err(map_read_error)?;
-    let hook_ids = authorize_company_hooks(&mut read_tx, &company, sub_id.as_deref()).await?;
-    if hook_ids.is_empty() {
+    let Some(writer) = repo.writer.as_ref() else {
+        let mut read_tx = repo
+            .scoped(session, false, WEBHOOK_LIST_PATH)
+            .await
+            .map_err(map_read_error)?;
+        let _ = authorize_company_hooks(&mut read_tx, &company, sub_id.as_deref()).await?;
         let _ = read_tx.commit().await;
+        return Err(ComplianceDaoError::DlqReplayUnavailable);
+    };
+
+    let claims = session_claims(session)?;
+    let mut tx = session_dao::begin_request(
+        writer,
+        session_dao::Isolation::Fresh,
+        REQUEST_TIMEOUT_MS,
+        claims,
+        WEBHOOK_LIST_PATH,
+    )
+    .await
+    .map_err(|err| map_dlq_write_error(&err))?;
+
+    let hook_ids = authorize_company_hooks(&mut tx, &company, sub_id.as_deref()).await?;
+    if hook_ids.is_empty() {
+        let _ = tx.commit().await;
         return Ok(WebhookDlqReplayOutcome {
             replayed_count: 0,
             replayed_ids: Vec::new(),
@@ -453,36 +497,18 @@ pub(super) async fn replay_webhook_dlq(
         MAX_DLQ_REPLAY_IDS,
     ));
     let target_ids: Vec<String> = sqlx::query_scalar_with(candidate_sql, candidate_args)
-        .fetch_all(&mut *read_tx)
-        .await
-        .map_err(|err| map_read_error(ReadError::from(err)))?;
-    read_tx
-        .commit()
+        .fetch_all(&mut *tx)
         .await
         .map_err(|err| map_read_error(ReadError::from(err)))?;
 
     if target_ids.is_empty() {
+        tx.commit().await.map_err(|err| map_dlq_write_error(&err))?;
         return Ok(WebhookDlqReplayOutcome {
             replayed_count: 0,
             replayed_ids: Vec::new(),
             notified: false,
         });
     }
-
-    let writer = repo
-        .writer
-        .as_ref()
-        .ok_or(ComplianceDaoError::DlqReplayUnavailable)?;
-    let claims = session_claims(session)?;
-    let mut tx = session_dao::begin_request(
-        writer,
-        session_dao::Isolation::Fresh,
-        REQUEST_TIMEOUT_MS,
-        claims,
-        WEBHOOK_LIST_PATH,
-    )
-    .await
-    .map_err(|err| map_dlq_write_error(&err))?;
 
     let (update_sql, update_args) = statement(&dlq_replay_update_query(&target_ids));
     let replayed_ids: Vec<String> = sqlx::query_scalar_with(update_sql, update_args)
@@ -816,9 +842,11 @@ mod tests {
 
     #[test]
     fn dlq_queries_bind_identifiers_and_target_expected_relations() {
-        let (hooks_sql, _) = statement(&hooks_query(Some(SUB_ID)));
+        let (hooks_sql, _) = statement(&hooks_query(Some(SUB_ID), Some(DEL_ID)));
         assert!(hooks_sql.0.contains(r#""private"."integration_hooks""#));
+        assert!(hooks_sql.0.contains(r#""id" >"#));
         assert!(!hooks_sql.0.contains(SUB_ID));
+        assert!(!hooks_sql.0.contains(DEL_ID));
 
         let (dlq_sql, _) = statement(&dlq_list_query(&[SUB_ID.to_owned()], 250));
         assert!(dlq_sql.0.contains(r#""private"."integration_deliveries""#));
@@ -827,7 +855,11 @@ mod tests {
         assert!(!dlq_sql.0.contains(SUB_ID));
 
         let (replay_sql, _) = statement(&dlq_replay_update_query(&[DEL_ID.to_owned()]));
-        assert!(replay_sql.0.contains(r#""private"."webhook_queue""#));
+        assert!(
+            replay_sql
+                .0
+                .contains(r#""private"."integration_dlq_deliveries""#)
+        );
         assert!(replay_sql.0.contains("lease_token"));
         assert!(replay_sql.0.contains("NULL"));
         assert!(replay_sql.0.contains("now()"));
@@ -891,6 +923,30 @@ mod tests {
         let err = sqlx::Error::Protocol("ungranted".into());
         assert_eq!(
             map_dlq_write_error(&err),
+            ComplianceDaoError::DlqReplayUnavailable
+        );
+        assert_eq!(
+            map_dlq_sqlstate(Some("40001")),
+            ComplianceDaoError::Unavailable
+        );
+        assert_eq!(
+            map_dlq_sqlstate(Some("55P03")),
+            ComplianceDaoError::Unavailable
+        );
+        assert_eq!(
+            map_dlq_sqlstate(Some("08006")),
+            ComplianceDaoError::Unavailable
+        );
+        assert_eq!(
+            map_dlq_sqlstate(Some("42501")),
+            ComplianceDaoError::DlqReplayUnavailable
+        );
+        assert_eq!(
+            map_dlq_sqlstate(Some("42P01")),
+            ComplianceDaoError::DlqReplayUnavailable
+        );
+        assert_eq!(
+            map_dlq_sqlstate(Some("42703")),
             ComplianceDaoError::DlqReplayUnavailable
         );
     }

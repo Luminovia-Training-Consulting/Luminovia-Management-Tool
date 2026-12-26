@@ -75,7 +75,7 @@ pub(super) async fn page(
     let (sql, args) = statement(
         q.order_by(("c", "created_at"), Order::Desc)
             .order_by(("c", "id"), Order::Desc)
-            .limit(cursor.limit as u64),
+            .limit(u64::try_from(cursor.limit).unwrap_or(0)),
     );
     sqlx::query_with(sql, args).fetch_all(db).await
 }

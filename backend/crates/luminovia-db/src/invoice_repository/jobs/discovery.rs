@@ -672,7 +672,21 @@ pub(crate) mod ranking {
         let criteria = Criteria::new(db, f).await?;
         let sort = &criteria.f.sort;
         let mut ranked = Vec::new();
-        for mut j in load(db, None, criteria.open, true).await?.into_values() {
+        let pre_rows = dao::jobs_filtered(
+            db,
+            &dao::JobPreFilter {
+                key: None,
+                active: criteria.open,
+                exclude_own: true,
+                now: criteria.open.then_some(actor.now),
+                status: Some(criteria.f.status.as_str()),
+                currency: Some(criteria.f.currency.as_str()),
+                rate_unit: Some(criteria.f.unit.as_str()),
+                cap: dao::DISCOVERY_HYDRATION_CAP,
+            },
+        )
+        .await?;
+        for mut j in hydrate_entries(db, pre_rows).await?.into_values() {
             if !criteria.matches(&j, actor.now)? {
                 continue;
             }
@@ -1013,6 +1027,7 @@ impl Entry {
         if limited {
             item["dispatch_only"] = json!(true)
         } else {
+            item["course_run_id"] = json!(self.optional("course_run_id")?);
             item["customer_hidden"] = json!(hidden);
             item["company_internal"] = json!(self.flag("company_internal")?);
             item["delivery_summary"] = delivery;

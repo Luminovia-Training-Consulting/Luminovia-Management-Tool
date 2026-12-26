@@ -101,6 +101,7 @@ export const portalQueryClient = new QueryClient({
       staleTime: DEFAULT_QUERY_STALE_MS,
       gcTime: DEFAULT_QUERY_GC_MS,
       refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
       retry: shouldRetryPortalQuery,
       retryDelay: (attempt) => {
         const base = Math.min(250 * 2 ** attempt, 1_000)

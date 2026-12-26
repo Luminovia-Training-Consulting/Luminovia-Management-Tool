@@ -131,7 +131,6 @@ sources! {
     block_companies(id) => block_companies.id where id = (uuid(id));
     block_load_company(id) => block_load_company.id where id = (uuid(id)) lock Share;
     block_respond_job(id) => block_respond_job.id where id = (uuid(id)) lock Update;
-    calendar_classes(id) => calendar_classes.id where id = (uuid(id)) lock KeyShare;
     calendar_company => calendar_company.id lock Share;
     calendar_contacts(id) => calendar_contacts.id where id = (uuid(id)) lock Share;
     calendar_lock_runs(id) => calendar_lock_runs.id where id = (uuid(id)) lock Share;
@@ -652,7 +651,7 @@ mod tests {
         );
         assert!(sql.0.ends_with(r#"ORDER BY "id" ASC FOR SHARE"#));
         assert!(
-            statement(&calendar_classes(id).0)
+            statement(&identity_class(id).0)
                 .0
                 .0
                 .ends_with("FOR KEY SHARE")

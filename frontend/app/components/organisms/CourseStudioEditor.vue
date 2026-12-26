@@ -14,15 +14,17 @@ import {
   paragraphs,
   curriculum,
   type Curriculum,
-  type Lesson,
   type Studio,
   type StudioChange,
 } from '~/lib/course-studio'
 import {
   applyMarkdownFormat,
+  cloneCurriculum,
   editableRichLesson,
   markdownToRichDoc,
+  resolveCurriculumSelection,
   richDocToMarkdown,
+  setLessonOptional,
   type FormatAction,
 } from '~/lib/course-studio-rich'
 import type { CourseWorkspace } from '~/lib/course-workspace'
@@ -34,9 +36,6 @@ const reviewKinds = ['request_review', 'approve_review', 'return_review', 'cance
 
 const props = defineProps<{ room: CourseWorkspace; data: Studio }>()
 const emit = defineEmits<{ change: [action: StudioChange] }>()
-function cloneCurriculum(value: Curriculum): Curriculum {
-  return JSON.parse(JSON.stringify(value)) as Curriculum
-}
 
 const initial = shallowRef<Curriculum>(props.data.draft_content ?? props.data.published_content)
 const draft = ref<Curriculum>(cloneCurriculum(initial.value))
@@ -170,20 +169,15 @@ watch(
       moduleIndex.value = '0'
       lessonIndex.value = '0'
     } else {
-      const modIdx = prevModId ? cloned.modules.findIndex((m) => m.id === prevModId) : -1
-      const resolvedModIdx =
-        modIdx >= 0
-          ? modIdx
-          : Math.min(Number(moduleIndex.value) || 0, Math.max(0, cloned.modules.length - 1))
-      moduleIndex.value = String(resolvedModIdx)
-      const mod = cloned.modules[resolvedModIdx]
-      const lesIdx = mod && prevLessonId ? mod.lessons.findIndex((l) => l.id === prevLessonId) : -1
-      const resolvedLesIdx = mod
-        ? lesIdx >= 0
-          ? lesIdx
-          : Math.min(Number(lessonIndex.value) || 0, Math.max(0, mod.lessons.length - 1))
-        : 0
-      lessonIndex.value = String(resolvedLesIdx)
+      const nextSel = resolveCurriculumSelection(
+        cloned,
+        prevModId,
+        prevLessonId,
+        moduleIndex.value,
+        lessonIndex.value,
+      )
+      moduleIndex.value = nextSel.moduleIndex
+      lessonIndex.value = nextSel.lessonIndex
     }
     date.value = ''
     selected.value = ''
@@ -295,16 +289,6 @@ function saveDraft() {
   flushPendingEdits()
   if (!dirty.value || !valid.value) return
   emit('change', { kind: 'save_draft', content: draft.value })
-}
-function setBlocks(next?: Lesson['blocks']) {
-  if (!lesson.value) return
-  if (next) lesson.value.blocks = next
-  else delete lesson.value.blocks
-}
-function setMaterials(next?: Lesson['material_ids']) {
-  if (!lesson.value) return
-  if (next) lesson.value.material_ids = next
-  else delete lesson.value.material_ids
 }
 async function formatBody(action: FormatAction, href?: string) {
   if (!lesson.value || !canEditBody.value) return
@@ -446,11 +430,15 @@ async function formatBody(action: FormatAction, href?: string) {
             <CourseStudioBlocksEditor
               :lesson-id="lesson.id"
               :blocks="lesson.blocks"
+              :advanced-blocks="lesson.advanced_blocks"
+              :drip="lesson.drip"
               :material-ids="lesson.material_ids"
               :resources="room.resources"
               :disabled="!allowed('save_draft')"
-              @update:blocks="setBlocks"
-              @update:material-ids="setMaterials"
+              @update:blocks="setLessonOptional(lesson, 'blocks', $event)"
+              @update:advanced-blocks="setLessonOptional(lesson, 'advanced_blocks', $event)"
+              @update:drip="setLessonOptional(lesson, 'drip', $event)"
+              @update:material-ids="setLessonOptional(lesson, 'material_ids', $event)"
             />
             <UCheckbox
               :model-value="Boolean(lesson.archived)"
@@ -527,6 +515,8 @@ async function formatBody(action: FormatAction, href?: string) {
       v-model:open="previewOpen"
       :lesson="lesson"
       :body-markdown="bodyText"
+      :advanced-blocks="lesson.advanced_blocks"
+      :drip="lesson.drip"
     />
   </div>
 </template>

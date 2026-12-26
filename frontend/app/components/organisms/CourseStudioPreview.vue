@@ -22,10 +22,13 @@ const displayBody = computed(() =>
     : lessonText(props.lesson.body),
 )
 
-const dripStatus = computed(() => evaluateDripUnlock(props.drip, { enrolledAt: props.enrolledAt }))
+const resolvedAdvancedBlocks = computed(() => props.advancedBlocks ?? props.lesson.advanced_blocks ?? [])
+const resolvedDrip = computed(() => (props.drip !== undefined ? props.drip : props.lesson.drip) ?? null)
+const dripStatus = computed(() => evaluateDripUnlock(resolvedDrip.value, { enrolledAt: props.enrolledAt }))
 
 const dripBadgeLabel = computed(() => {
-  if (!props.drip || (!props.drip.unlock_at && !props.drip.days_after_enrolment)) return ''
+  const rule = resolvedDrip.value
+  if (!rule || (!rule.unlock_at && !rule.days_after_enrolment && !rule.prerequisite_lesson_id)) return ''
   if (dripStatus.value.unlocked) return 'Sofort verfügbar'
   if (dripStatus.value.unlockOn) {
     return `Freigabe am ${dripStatus.value.unlockOn} (${dripStatus.value.daysRemaining} T.)`
@@ -99,8 +102,8 @@ function safeVideoFor(block: AdvancedLessonBlock): string | null {
           </div>
         </div>
 
-        <div v-if="advancedBlocks?.length" class="grid gap-2">
-          <template v-for="block in advancedBlocks" :key="block.id">
+        <div v-if="resolvedAdvancedBlocks.length" class="grid gap-2">
+          <template v-for="block in resolvedAdvancedBlocks" :key="block.id">
             <div
               v-if="block.kind === 'callout'"
               class="grid gap-1 rounded-lg border border-default border-l-4 border-l-primary bg-elevated p-3"

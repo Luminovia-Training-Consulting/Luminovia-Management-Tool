@@ -141,6 +141,7 @@ pub(super) struct ComplianceContext<'a> {
     pub(super) dashboard: &'a DashboardRepository,
     pub(super) allowed_origin: &'a HeaderValue,
     pub(super) sse_hub: Arc<SseHub>,
+    pub(super) read_cache: Option<Arc<crate::finance::read_cache::ReadCache>>,
 }
 
 #[derive(Clone)]
@@ -515,10 +516,18 @@ pub(super) async fn dispatch(
                 &ctx.sse_hub,
             )
             .await;
-            if !db_outcome.notified {
-                let notify_payload = match target_session_id.as_deref() {
-                    Some(sid) => format!("session:{actor_id}:{sid}"),
-                    None => format!("invalidate:{actor_id}"),
+            if let Some(cache) = ctx.read_cache.as_ref() {
+                cache.invalidate_user(&actor_id);
+            }
+            if !db_outcome.notified
+                && let Ok(canonical_actor) = uuid_lower(&actor_id)
+            {
+                let notify_payload = match target_session_id
+                    .as_deref()
+                    .and_then(|s| uuid_lower(s).ok())
+                {
+                    Some(sid) => format!("session:{canonical_actor}:{sid}"),
+                    None => format!("invalidate:{canonical_actor}"),
                 };
                 let _ = ctx.repository.emit_auth_revoke(&notify_payload).await;
             }

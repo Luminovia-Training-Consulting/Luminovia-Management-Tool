@@ -1,5 +1,6 @@
 //! Keep independent manual access and unresolved chat membership provenance.
 use super::*;
+use sea_query::ExprTrait;
 type Origins = (bool, bool, bool);
 async fn grant(
     db: &mut PgConnection,
@@ -62,15 +63,53 @@ pub(super) async fn sync(db: &mut PgConnection, user: &str, mode: Mode) -> Resul
     if !matches!(mode, Mode::Active) && dao::claimed(db).await? {
         return Ok(());
     }
+    let room_ids: Vec<&str> = rooms.iter().map(|(room, _)| room.as_str()).collect();
+    let (members_sql, members_args) = crate::invoice_repository::builder::statement(
+        sea_query::Query::select()
+            .expr_as(
+                crate::invoice_repository::builder::text("room_id"),
+                "room_id",
+            )
+            .expr_as(sea_query::Expr::col("removed_at").is_null(), "live")
+            .from(("private", "enrol_write_members"))
+            .and_where(crate::invoice_repository::builder::uuid_set(
+                "room_id", &room_ids,
+            ))
+            .order_by("room_id", sea_query::Order::Asc)
+            .lock_exclusive(),
+    );
+    let mut members: std::collections::HashMap<String, bool> =
+        sqlx::query_as_with::<_, (String, bool), _>(members_sql, members_args)
+            .fetch_all(&mut *db)
+            .await?
+            .into_iter()
+            .collect();
+
+    let (origins_sql, origins_args) = crate::invoice_repository::builder::statement(
+        sea_query::Query::select()
+            .expr_as(
+                crate::invoice_repository::builder::text("room_id"),
+                "room_id",
+            )
+            .columns(["assignment", "manual", "unknown"])
+            .from(("private", "enrol_write_origins"))
+            .and_where(crate::invoice_repository::builder::uuid_set(
+                "room_id", &room_ids,
+            ))
+            .order_by("room_id", sea_query::Order::Asc)
+            .lock_exclusive(),
+    );
+    let mut origins_map: std::collections::HashMap<String, Origins> =
+        sqlx::query_as_with::<_, (String, bool, bool, bool), _>(origins_sql, origins_args)
+            .fetch_all(&mut *db)
+            .await?
+            .into_iter()
+            .map(|(room_id, assignment, manual, unknown)| (room_id, (assignment, manual, unknown)))
+            .collect();
+
     for (room, owner) in rooms {
-        let member: Option<bool> =
-            crate::invoice_repository::projection_dao::enrol_write_members_for_room_id(&room)
-                .scalar_optional(&mut *db)
-                .await?;
-        let origins: Option<Origins> =
-            crate::invoice_repository::projection_dao::enrol_write_origins_for_room_id(&room)
-                .record_optional(&mut *db)
-                .await?;
+        let member = members.remove(&room);
+        let origins = origins_map.remove(&room);
         if matches!(mode, Mode::Active) {
             grant(db, &room, user, member, origins, &at).await?;
         } else if member == Some(true) && release(mode, owner.as_deref() == Some(user), origins)? {

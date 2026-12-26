@@ -72,11 +72,30 @@ pub(super) async fn visit_release_inputs(
     db: &mut PgConnection,
     visit: impl FnMut(PgRow) -> Result<(), ReadError>,
 ) -> Result<(), ReadError> {
+    let effective_mode: Expr = Expr::case(
+        Expr::col("mode")
+            .is_not_null()
+            .and(Expr::col("mode").ne("inherit")),
+        Expr::col("mode"),
+    )
+    .finally(Expr::col("default_mode"))
+    .into();
+    let has_hours = Expr::col("mode")
+        .is_not_null()
+        .and(Expr::col("mode").ne("inherit"))
+        .and(Expr::col("lead_hours").is_not_null())
+        .or(Expr::col("default_hours").is_not_null());
     let (sql, args) = statement(
         Query::select()
             .expr_as(text("id"), "id")
             .columns(["default_mode", "default_hours", "mode", "lead_hours"])
             .from(("private", "reader_release_inputs_v2"))
+            .and_where(
+                effective_mode
+                    .clone()
+                    .eq("on_confirmation")
+                    .or(effective_mode.eq("scheduled").and(has_hours)),
+            )
             .limit(MAX_PAYMENTS as u64 + 1),
     );
     visit_limited(db, sqlx::query_with(sql, args), visit).await
