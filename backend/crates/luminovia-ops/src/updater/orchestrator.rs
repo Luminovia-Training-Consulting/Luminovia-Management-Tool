@@ -188,7 +188,7 @@ fn native_unit_stop_timeout_secs(unit: &str) -> u64 {
         | "luminovia-alerts.service"
         | "luminovia-publication.service"
         | "luminovia-auth-events.service"
-        | "luminovia-platform.service" => 90,
+        | "luminovia-worker@platform.service" => 90,
         "luminovia-finance.service" => 75,
         "luminovia-website-enquiry.service" => 60,
         _ => 30,
