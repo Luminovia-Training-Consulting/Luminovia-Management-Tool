@@ -1,12 +1,18 @@
 //! Writer-scoped chat effects. Keep stock triggers for unmarked and nested writes.
 mod dao;
-use crate::commands::{path, setting, uid};
+use crate::commands::{path, setting};
 pub(super) use dao::commands;
 use dao::effect;
 use sea_query::{Expr, ExprTrait, Func};
 use std::io::{self, Write};
 
 const MARKER: &str = "Luminovia Rust chat effects v1";
+
+// PostgreSQL forbids subqueries in CREATE TRIGGER ... WHEN (...) predicates;
+// use bare auth.uid() rather than crate::commands::uid()'s InitPlan subquery.
+fn trigger_uid() -> Expr {
+    Func::cust("auth.uid").into()
+}
 
 fn new(column: &'static str) -> Expr {
     Expr::col(("new", column))
@@ -25,7 +31,7 @@ fn transition() -> Expr {
 fn send() -> Expr {
     effect()
         .eq("send")
-        .and(new("sender_id").eq(uid()))
+        .and(new("sender_id").eq(trigger_uid()))
         .and(path().is_in(crate::chat_write::SEND_ROUTES))
         .and(matches_setting("client_id", "luminovia.chat_write_request"))
         .and(matches_setting("room_id", "luminovia.chat_write_room"))
@@ -34,7 +40,7 @@ fn send() -> Expr {
 fn edit() -> Expr {
     effect()
         .eq("edit")
-        .and(new("sender_id").eq(uid()))
+        .and(new("sender_id").eq(trigger_uid()))
         .and(path().is_in(["/rpc/edit_message", "/rpc/edit_message_with_mentions"]))
 }
 
@@ -76,7 +82,7 @@ fn hidden() -> Expr {
             )
             .is_not_null(),
         );
-    new("user_id").eq(uid()).and(hide.or(clear))
+    new("user_id").eq(trigger_uid()).and(hide.or(clear))
 }
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
@@ -177,6 +183,10 @@ mod tests {
             ] {
                 assert!(guard.contains(required), "missing {required} in {guard}");
             }
+            assert!(
+                !guard.to_ascii_uppercase().contains("(SELECT "),
+                "trigger WHEN predicate must not contain a subquery: {guard}"
+            );
         }
     }
 
