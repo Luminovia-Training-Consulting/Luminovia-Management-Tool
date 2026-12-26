@@ -10,7 +10,7 @@ use sqlx::{PgConnection, Row};
 pub(crate) mod academy;
 mod dao;
 pub(crate) mod downloads;
-mod imports;
+pub(crate) mod imports;
 pub(crate) mod wiki;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;

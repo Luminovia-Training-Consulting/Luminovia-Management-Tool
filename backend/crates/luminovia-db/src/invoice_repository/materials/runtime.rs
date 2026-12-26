@@ -4,15 +4,19 @@ use super::*;
 use sha2::{Digest, Sha256};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ReadCourseScormRuntimeInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Target {
+pub(crate) struct Target {
     p_run_id: String,
     p_version_id: String,
     p_item_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveCourseScormRuntimeInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_run_id: String,
     p_version_id: String,
     p_item_id: String,

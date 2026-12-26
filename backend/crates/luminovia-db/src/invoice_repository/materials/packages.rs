@@ -3,8 +3,10 @@ mod load_dao;
 use super::*;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CoursePackageActionInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct ActionInput {
+pub(crate) struct ActionInput {
     p_run_id: String,
     p_version_id: String,
     p_action: String,

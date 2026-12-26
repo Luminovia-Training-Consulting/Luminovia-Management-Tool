@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeSet;
-pub(super) mod bank;
+pub(crate) mod bank;
 mod dao;
 pub(crate) mod exam;
 mod grade;

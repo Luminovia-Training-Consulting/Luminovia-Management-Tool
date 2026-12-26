@@ -573,6 +573,40 @@ export type CourseContentStudioInput = { p_run_id: string }
 
 export type CourseContentActionInput = { p_run_id: string; p_action: string; p_payload: JsonValue }
 
+export type CoursePackageActionInput = {
+  p_run_id: string
+  p_version_id: string
+  p_action: string
+  p_payload: JsonValue
+}
+
+export type ReadCourseScormRuntimeInput = { p_run_id: string; p_version_id: string; p_item_id: string }
+
+export type SaveCourseScormRuntimeInput = {
+  p_run_id: string
+  p_version_id: string
+  p_item_id: string
+  p_session_id: string
+  p_expected_revision: number
+  p_cmi: JsonValue
+}
+
+export type CourseH5pImportInput = { p_run_id: string; p_package: JsonValue }
+
+export type CourseQuestionBankInput = {
+  p_run_id: string
+  p_search?: string
+  p_include_archived?: boolean
+  p_offset?: number
+}
+
+export type CourseQuestionBankActionInput = {
+  p_run_id: string
+  p_action: string
+  p_payload: JsonValue
+  p_expected_version: number
+}
+
 export type CourseCompletionStatusInput = { p_run_id: string; p_user_id: string | null }
 
 export type MarkCourseExamPreparedInput = { p_run_id: string | null; p_version: number | null }

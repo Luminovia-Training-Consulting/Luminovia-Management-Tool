@@ -512,7 +512,7 @@ fn extract_api_route_names(src: &str, out: &mut BTreeSet<String>) {
 }
 
 fn scan_invoice_repository_routes(root: &Path) -> Result<BTreeSet<String>, String> {
-    let repo_dir = root.join("backend/src/invoice_repository");
+    let repo_dir = root.join("backend/crates/luminovia-db/src/invoice_repository");
     let mut files = Vec::new();
     collect_rust_files(&repo_dir, &mut files)?;
     files.sort();

@@ -299,12 +299,16 @@ import type {
   CourseGradebookExportInput,
   CourseGradebookHistoryInput,
   CourseGradebookInput,
+  CourseH5pImportInput,
   CourseLessonLogDetailInput,
   CourseLessonLogListInput,
   CourseLibraryInput,
+  CoursePackageActionInput,
   CoursePeerFeedbackActionInput,
   CoursePeerFeedbackAttachmentInput,
   CoursePeerFeedbackInput,
+  CourseQuestionBankActionInput,
+  CourseQuestionBankInput,
   CourseReadinessOverviewInput,
   CourseSeriesForRunInput,
   CourseSessionRegisterInput,
@@ -344,6 +348,7 @@ import type {
   PreviewTrainingBlockImportInput,
   PublishClientRequestInput,
   PublishedCourseExamResultsInput,
+  ReadCourseScormRuntimeInput,
   ReadinessCourseInput,
   ReadinessEmptyInput,
   RemoveCourseExamPdfInput,
@@ -354,6 +359,7 @@ import type {
   SaveCourseExamGradesInput,
   SaveCourseExamScheduleInput,
   SaveCourseQuizDraftInput,
+  SaveCourseScormRuntimeInput,
   SaveCourseSessionAttendanceInput,
   SaveLearningProgramInput,
   SaveReadinessSettingsInput,
@@ -1185,6 +1191,10 @@ export interface NativeRpcRequestMap {
   course_gradebook: CourseGradebookInput
   course_gradebook_export: CourseGradebookExportInput
   course_gradebook_history: CourseGradebookHistoryInput
+  course_h5p_action: CoursePackageActionInput
+  course_h5p_collection_import: CourseH5pImportInput
+  course_h5p_packages: CourseContentStudioInput
+  course_h5p_question_import: CourseH5pImportInput
   course_json_batch_existing: CourseJsonBatchExistingInput
   course_json_export: CourseJsonExportInput
   course_json_lecturer_candidates: CourseJsonLecturerCandidatesInput
@@ -1198,9 +1208,13 @@ export interface NativeRpcRequestMap {
   course_peer_feedback: CoursePeerFeedbackInput
   course_peer_feedback_action: CoursePeerFeedbackActionInput
   course_peer_feedback_attachment: CoursePeerFeedbackAttachmentInput
+  course_question_bank: CourseQuestionBankInput
+  course_question_bank_action: CourseQuestionBankActionInput
   course_readiness: ReadinessCourseInput
   course_readiness_overview: CourseReadinessOverviewInput
   course_run_job_defaults: CourseRunJobDefaultsInput
+  course_scorm_action: CoursePackageActionInput
+  course_scorm_packages: CourseContentStudioInput
   course_series_classes: CatalogueOrganisationInput
   course_series_for_run: CourseSeriesForRunInput
   course_session_register: CourseSessionRegisterInput
@@ -1415,6 +1429,7 @@ export interface NativeRpcRequestMap {
   queue_mail_connection_test: QueueMailConnectionTestInput
   react_to_message: ReactToMessageInput
   read_chat_archive: ReadChatArchiveInput
+  read_course_scorm_runtime: ReadCourseScormRuntimeInput
   reassign_organisation_contact: ReassignOrganisationContactInput
   recommended_jobs: JobsEmptyInput
   record_customer_invoice_payment: RecordCustomerInvoicePaymentInput
@@ -1484,6 +1499,7 @@ export interface NativeRpcRequestMap {
   save_course_lti_tool: SaveCourseLtiToolInput
   save_course_quiz_draft: SaveCourseQuizDraftInput
   save_course_run: CourseEditorSaveInput
+  save_course_scorm_runtime: SaveCourseScormRuntimeInput
   save_course_session_attendance: SaveCourseSessionAttendanceInput
   save_course_teaching_outline: SaveCourseTeachingOutlineInput
   save_course_template: CourseEditorSaveInput
@@ -1835,6 +1851,10 @@ export interface NativeRpcResponseMap {
   course_gradebook: CourseGradebookResponse
   course_gradebook_export: Array<CourseGradebookExportItemResponse>
   course_gradebook_history: CourseGradebookHistoryResponse
+  course_h5p_action: boolean
+  course_h5p_collection_import: unknown
+  course_h5p_packages: unknown
+  course_h5p_question_import: unknown
   course_json_batch_existing: Record<string, Array<CourseJsonBatchExistingCandidateResponse>>
   course_json_export: CourseJsonExportResponse
   course_json_lecturer_candidates: Array<CourseJsonLecturerCandidateResponse>
@@ -1848,9 +1868,13 @@ export interface NativeRpcResponseMap {
   course_peer_feedback: CoursePeerFeedbackResponse
   course_peer_feedback_action: boolean
   course_peer_feedback_attachment: CoursePeerFeedbackAttachmentResponse
+  course_question_bank: unknown
+  course_question_bank_action: unknown
   course_readiness: Array<CourseReadinessItemResponse>
   course_readiness_overview: Array<CourseReadinessOverviewItemResponse>
   course_run_job_defaults: CourseRunJobDefaultsResponse
+  course_scorm_action: boolean
+  course_scorm_packages: unknown
   course_series_classes: Array<CourseSeriesClassItemResponse>
   course_series_for_run: CourseSeriesForRunResponse | null
   course_session_register: CourseSessionRegisterResponse
@@ -2071,6 +2095,7 @@ export interface NativeRpcResponseMap {
   queue_mail_connection_test: string
   react_to_message: null
   read_chat_archive: ReadChatArchiveResponse
+  read_course_scorm_runtime: unknown
   reassign_organisation_contact: ReassignOrganisationContactResponse
   recommended_jobs: Array<RecommendedJobsItem>
   record_customer_invoice_payment: CustomerInvoiceMutationResponse
@@ -2140,6 +2165,7 @@ export interface NativeRpcResponseMap {
   save_course_lti_tool: number
   save_course_quiz_draft: number
   save_course_run: string
+  save_course_scorm_runtime: number
   save_course_session_attendance: SaveCourseSessionAttendanceResponse
   save_course_teaching_outline: number
   save_course_template: string

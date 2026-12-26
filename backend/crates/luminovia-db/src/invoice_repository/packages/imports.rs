@@ -1,8 +1,10 @@
 use super::*;
 use std::collections::BTreeSet;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseH5pImportInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Input {
+pub(crate) struct Input {
     p_run_id: String,
     p_package: Value,
 }

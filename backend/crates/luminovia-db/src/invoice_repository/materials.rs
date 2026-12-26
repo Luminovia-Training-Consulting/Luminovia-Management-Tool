@@ -14,9 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) mod catalogue;
 pub(crate) mod curriculum;
 mod draft_dao;
-mod packages;
+pub(crate) mod packages;
 mod review_dao;
-mod runtime;
+pub(crate) mod runtime;
 mod runtime_dao;
 mod studio;
 pub(super) mod validate {

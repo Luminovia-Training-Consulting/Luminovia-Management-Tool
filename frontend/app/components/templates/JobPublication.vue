@@ -131,8 +131,13 @@ function submit() {
           }}?
         </p>
         <div class="flex flex-wrap gap-2">
-          <UButton :disabled="busy" @click="submit">Bestätigen</UButton
-          ><UButton :disabled="busy" color="neutral" variant="outline" @click="review = undefined"
+          <UButton type="button" :disabled="busy" @click="submit">Bestätigen</UButton
+          ><UButton
+            type="button"
+            :disabled="busy"
+            color="neutral"
+            variant="outline"
+            @click="review = undefined"
             >Abbrechen</UButton
           >
         </div>
