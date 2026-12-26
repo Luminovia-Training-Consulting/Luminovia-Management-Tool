@@ -1,7 +1,10 @@
 //! EN 16931 validation and UN/CEFACT Cross Industry Invoice (CII) XML rendering
 //! for ZUGFeRD 2.x (EN 16931 profile) and XRechnung 3.0.
 
-use super::tax_accounting::{TaxRule, compute_tax_breakdown, is_valid_eu_vat_id};
+use super::tax_accounting::{
+    TaxRule, compute_tax_breakdown, format_au_abn, is_valid_au_abn, is_valid_eu_vat_id,
+    normalize_au_abn, reverse_charge_legal_notice,
+};
 use jiff::civil::Date;
 use quick_xml::Writer;
 use quick_xml::events::{BytesDecl, BytesText, Event};
@@ -39,6 +42,14 @@ pub struct En16931Party {
     pub iban: Option<String>,
     pub bic: Option<String>,
     pub email: Option<String>,
+    #[serde(default)]
+    pub contact_name: Option<String>,
+    #[serde(default)]
+    pub contact_phone: Option<String>,
+    #[serde(default)]
+    pub contact_email: Option<String>,
+    #[serde(default)]
+    pub account_number: Option<String>,
 }
 
 /// Individual invoice line item priced in integer euro cents.
@@ -64,6 +75,9 @@ pub struct En16931Invoice {
     pub issue_date: String,
     /// ISO calendar date `YYYY-MM-DD`.
     pub due_date: String,
+    /// Optional ISO calendar delivery date `YYYY-MM-DD` (defaults to `issue_date`).
+    #[serde(default)]
+    pub delivery_date: Option<String>,
     /// ISO 4217 three-letter uppercase currency code.
     pub currency: String,
     /// Buyer reference / Leitweg-ID (BT-10, mandatory for XRechnung 3.0).
@@ -126,6 +140,29 @@ pub enum EinvoiceError {
     MissingBuyerVatIdForReverseCharge,
     #[error("seller IBAN failed ISO 13616 mod-97 validation")]
     InvalidSellerIban,
+    #[error("XRechnung 3.0 requires a non-empty seller contact_name (BR-DE-2 / BR-DE-5)")]
+    MissingSellerContact,
+    #[error(
+        "XRechnung 3.0 requires a seller contact_phone with at least 3 digits (BR-DE-6 / BR-DE-27)"
+    )]
+    InvalidSellerContactPhone,
+    #[error("XRechnung 3.0 requires a valid seller contact email (BR-DE-7 / BR-DE-28)")]
+    InvalidSellerContactEmail,
+    #[error("XRechnung 3.0 requires a non-empty {role} {field}")]
+    MissingPartyAddressField {
+        role: &'static str,
+        field: &'static str,
+    },
+    #[error(
+        "XRechnung 3.0 requires a valid {role} electronic address email (PEPPOL-EN16931-R010/R020)"
+    )]
+    MissingElectronicAddress { role: &'static str },
+    #[error("XRechnung 3.0 requires seller iban or account_number (BR-DE-1 / BR-DE-23-a)")]
+    MissingPaymentInstructions,
+    #[error("line {0} unit_price_cents must not be negative (BR-27)")]
+    NegativeUnitPrice(usize),
+    #[error("invalid Australian ABN `{0}`")]
+    InvalidSellerAbn(String),
     #[error("invoice must contain between 1 and 500 line items (got {0})")]
     InvalidLineCount(usize),
     #[error("line {0} has an empty id")]
@@ -286,6 +323,31 @@ fn validate_party(party: &En16931Party, role: &'static str) -> Result<(), Einvoi
     Ok(())
 }
 
+fn is_valid_br_de_28_email(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('.')
+        || trimmed.ends_with('.')
+        || trimmed
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return false;
+    }
+    let Some((local, domain)) = trimmed.split_once('@') else {
+        return false;
+    };
+    !domain.contains('@')
+        && local.len() >= 2
+        && domain.len() >= 2
+        && !local.ends_with('.')
+        && !domain.starts_with('.')
+}
+
+fn has_min_phone_digits(raw: &str, min: usize) -> bool {
+    raw.bytes().filter(u8::is_ascii_digit).count() >= min
+}
+
 /// Validates an invoice against EN 16931 and profile-specific rules and computes
 /// exact grouped VAT totals satisfying BR-CO-10 through BR-CO-15.
 pub fn validate_en16931(
@@ -317,6 +379,14 @@ pub fn validate_en16931(
         field: "due_date",
         value: invoice.due_date.clone(),
     })?;
+    if let Some(delivery_date) = non_empty_trimmed(&invoice.delivery_date)
+        && parse_iso_date(delivery_date).is_none()
+    {
+        return Err(EinvoiceError::InvalidDate {
+            field: "delivery_date",
+            value: delivery_date.to_owned(),
+        });
+    }
     if type_code == "380" && due_date < issue_date {
         return Err(EinvoiceError::DueDateBeforeIssueDate {
             issue_date: invoice.issue_date.trim().to_owned(),
@@ -338,10 +408,67 @@ pub fn validate_en16931(
     {
         return Err(EinvoiceError::MissingSellerTaxIdentifier);
     }
+    if invoice
+        .seller
+        .country_code
+        .trim()
+        .eq_ignore_ascii_case("AU")
+        && let Some(tn) = non_empty_trimmed(&invoice.seller.tax_number)
+    {
+        let looks_like_abn = (tn.len() >= 3 && tn.as_bytes()[..3].eq_ignore_ascii_case(b"ABN"))
+            || {
+                let compact: String = tn.chars().filter(|&c| c != ' ' && c != '-').collect();
+                compact.len() == 11 && compact.bytes().all(|b| b.is_ascii_digit())
+            };
+        if looks_like_abn && !is_valid_au_abn(tn) {
+            return Err(EinvoiceError::InvalidSellerAbn(tn.to_owned()));
+        }
+    }
     if let Some(iban) = non_empty_trimmed(&invoice.seller.iban)
         && !valid_iban_mod97(iban)
     {
         return Err(EinvoiceError::InvalidSellerIban);
+    }
+
+    if profile == EinvoiceProfile::XRechnung30 {
+        if non_empty_trimmed(&invoice.seller.iban).is_none()
+            && non_empty_trimmed(&invoice.seller.account_number).is_none()
+        {
+            return Err(EinvoiceError::MissingPaymentInstructions);
+        }
+        for (role, party) in [("seller", &invoice.seller), ("buyer", &invoice.buyer)] {
+            if party.city.trim().is_empty() {
+                return Err(EinvoiceError::MissingPartyAddressField {
+                    role,
+                    field: "city",
+                });
+            }
+            if party.postal_code.trim().is_empty() {
+                return Err(EinvoiceError::MissingPartyAddressField {
+                    role,
+                    field: "postal_code",
+                });
+            }
+        }
+        if non_empty_trimmed(&invoice.seller.contact_name).is_none() {
+            return Err(EinvoiceError::MissingSellerContact);
+        }
+        if !non_empty_trimmed(&invoice.seller.contact_phone)
+            .is_some_and(|phone| has_min_phone_digits(phone, 3))
+        {
+            return Err(EinvoiceError::InvalidSellerContactPhone);
+        }
+        let effective_contact_email = non_empty_trimmed(&invoice.seller.contact_email)
+            .or_else(|| non_empty_trimmed(&invoice.seller.email));
+        if !effective_contact_email.is_some_and(is_valid_br_de_28_email) {
+            return Err(EinvoiceError::InvalidSellerContactEmail);
+        }
+        if !non_empty_trimmed(&invoice.seller.email).is_some_and(is_valid_br_de_28_email) {
+            return Err(EinvoiceError::MissingElectronicAddress { role: "seller" });
+        }
+        if !non_empty_trimmed(&invoice.buyer.email).is_some_and(is_valid_br_de_28_email) {
+            return Err(EinvoiceError::MissingElectronicAddress { role: "buyer" });
+        }
     }
 
     if invoice.lines.is_empty() || invoice.lines.len() > MAX_LINE_ITEMS {
@@ -367,6 +494,9 @@ pub fn validate_en16931(
         }
         if line.quantity_milli == 0 {
             return Err(EinvoiceError::NonPositiveQuantity(idx));
+        }
+        if line.unit_price_cents < 0 {
+            return Err(EinvoiceError::NegativeUnitPrice(idx));
         }
         if line.tax_rule == TaxRule::ReverseCharge13b {
             has_reverse_charge = true;
@@ -398,6 +528,18 @@ pub fn validate_en16931(
         tax_total_cents = tax_total_cents
             .checked_add(breakdown.vat_cents)
             .ok_or(EinvoiceError::ArithmeticOverflow)?;
+        let exemption_reason = if tax_rule == TaxRule::ReverseCharge13b {
+            Some(
+                reverse_charge_legal_notice(
+                    &invoice.seller.country_code,
+                    &invoice.buyer.country_code,
+                )
+                .0
+                .to_owned(),
+            )
+        } else {
+            breakdown.legal_notice_de.map(str::to_owned)
+        };
         tax_groups.push(En16931TaxGroup {
             tax_rule,
             category_code: breakdown.en16931_category.to_owned(),
@@ -405,7 +547,7 @@ pub fn validate_en16931(
             basis_cents: breakdown.net_cents,
             tax_cents: breakdown.vat_cents,
             exemption_reason_code: breakdown.exemption_reason_code.map(str::to_owned),
-            exemption_reason: breakdown.legal_notice_de.map(str::to_owned),
+            exemption_reason,
         });
     }
 
@@ -459,6 +601,45 @@ fn write_party(
 ) -> std::io::Result<()> {
     writer.create_element(wrapper).write_inner_content(|w| {
         write_text(w, "ram:Name", party.name.trim())?;
+        if party.country_code.trim().eq_ignore_ascii_case("AU")
+            && let Some(abn_digits) =
+                non_empty_trimmed(&party.tax_number).and_then(normalize_au_abn)
+        {
+            w.create_element("ram:SpecifiedLegalOrganization")
+                .write_inner_content(|org| {
+                    org.create_element("ram:ID")
+                        .with_attribute(("schemeID", "0151"))
+                        .write_text_content(BytesText::new(&abn_digits))?;
+                    Ok(())
+                })?;
+        }
+        if include_tax_number {
+            let contact_name = non_empty_trimmed(&party.contact_name);
+            let contact_phone = non_empty_trimmed(&party.contact_phone);
+            let contact_email =
+                non_empty_trimmed(&party.contact_email).or_else(|| non_empty_trimmed(&party.email));
+            if contact_name.is_some() || contact_phone.is_some() || contact_email.is_some() {
+                w.create_element("ram:DefinedTradeContact")
+                    .write_inner_content(|contact| {
+                        if let Some(name) = contact_name {
+                            write_text(contact, "ram:PersonName", name)?;
+                        }
+                        if let Some(phone) = contact_phone {
+                            contact
+                                .create_element("ram:TelephoneUniversalCommunication")
+                                .write_inner_content(|tel| {
+                                    write_text(tel, "ram:CompleteNumber", phone)
+                                })?;
+                        }
+                        if let Some(email) = contact_email {
+                            contact
+                                .create_element("ram:EmailURIUniversalCommunication")
+                                .write_inner_content(|em| write_text(em, "ram:URIID", email))?;
+                        }
+                        Ok(())
+                    })?;
+            }
+        }
         w.create_element("ram:PostalTradeAddress")
             .write_inner_content(|addr| {
                 let postal = party.postal_code.trim();
@@ -495,11 +676,18 @@ fn write_party(
                 })?;
         }
         if include_tax_number && let Some(tax_number) = non_empty_trimmed(&party.tax_number) {
+            let formatted_tax = if party.country_code.trim().eq_ignore_ascii_case("AU")
+                && let Some(formatted) = format_au_abn(tax_number)
+            {
+                format!("ABN {formatted}")
+            } else {
+                tax_number.to_owned()
+            };
             w.create_element("ram:SpecifiedTaxRegistration")
                 .write_inner_content(|reg| {
                     reg.create_element("ram:ID")
                         .with_attribute(("schemeID", "FC"))
-                        .write_text_content(BytesText::new(tax_number))?;
+                        .write_text_content(BytesText::new(&formatted_tax))?;
                     Ok(())
                 })?;
         }
@@ -579,6 +767,13 @@ pub fn render_cii_xml(
         field: "due_date",
         value: invoice.due_date.clone(),
     })?;
+    let delivery_date = match non_empty_trimmed(&invoice.delivery_date) {
+        Some(raw) => parse_iso_date(raw).ok_or_else(|| EinvoiceError::InvalidDate {
+            field: "delivery_date",
+            value: raw.to_owned(),
+        })?,
+        None => issue_date,
+    };
 
     let mut line_nets = Vec::with_capacity(invoice.lines.len());
     for line in &invoice.lines {
@@ -600,6 +795,7 @@ pub fn render_cii_xml(
         totals: &totals,
         issue_date,
         due_date,
+        delivery_date,
         line_nets: &line_nets,
         currency,
         guideline,
@@ -618,6 +814,7 @@ struct CiiRenderContext<'a> {
     totals: &'a En16931Totals,
     issue_date: Date,
     due_date: Date,
+    delivery_date: Date,
     line_nets: &'a [i64],
     currency: &'a str,
     guideline: &'a str,
@@ -632,6 +829,7 @@ fn write_cii_document(
     let totals = ctx.totals;
     let issue_date = ctx.issue_date;
     let due_date = ctx.due_date;
+    let delivery_date = ctx.delivery_date;
     let line_nets = ctx.line_nets;
     let currency = ctx.currency;
     let guideline = ctx.guideline;
@@ -650,7 +848,6 @@ fn write_cii_document(
             "xmlns:ram",
             "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100",
         ))
-        .with_attribute(("xmlns:xs", "http://www.w3.org/2001/XMLSchema"))
         .with_attribute((
             "xmlns:udt",
             "urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100",
@@ -698,7 +895,13 @@ fn write_cii_document(
                         })?;
 
                     tx.create_element("ram:ApplicableHeaderTradeDelivery")
-                        .write_empty()?;
+                        .write_inner_content(|del| {
+                            del.create_element("ram:ActualDeliverySupplyChainEvent")
+                                .write_inner_content(|ev| {
+                                    write_date_102(ev, "ram:OccurrenceDateTime", delivery_date)
+                                })?;
+                            Ok(())
+                        })?;
 
                     tx.create_element("ram:ApplicableHeaderTradeSettlement")
                         .write_inner_content(|set| {
@@ -711,6 +914,27 @@ fn write_cii_document(
                                         pm.create_element("ram:PayeePartyCreditorFinancialAccount")
                                             .write_inner_content(|acc| {
                                                 write_text(acc, "ram:IBANID", &compact_iban)
+                                            })?;
+                                        if let Some(bic) = non_empty_trimmed(&invoice.seller.bic) {
+                                            let bic_upper = bic.to_ascii_uppercase();
+                                            pm.create_element(
+                                                "ram:PayeeSpecifiedCreditorFinancialInstitution",
+                                            )
+                                            .write_inner_content(|inst| {
+                                                write_text(inst, "ram:BICID", &bic_upper)
+                                            })?;
+                                        }
+                                        Ok(())
+                                    })?;
+                            } else if let Some(account_number) =
+                                non_empty_trimmed(&invoice.seller.account_number)
+                            {
+                                set.create_element("ram:SpecifiedTradeSettlementPaymentMeans")
+                                    .write_inner_content(|pm| {
+                                        write_text(pm, "ram:TypeCode", "30")?;
+                                        pm.create_element("ram:PayeePartyCreditorFinancialAccount")
+                                            .write_inner_content(|acc| {
+                                                write_text(acc, "ram:ProprietaryID", account_number)
                                             })?;
                                         if let Some(bic) = non_empty_trimmed(&invoice.seller.bic) {
                                             let bic_upper = bic.to_ascii_uppercase();
@@ -794,6 +1018,10 @@ mod tests {
             iban: Some("DE89 3704 0044 0532 0130 00".to_owned()),
             bic: Some("COBADEFFXXX".to_owned()),
             email: Some("billing@luminovia.example".to_owned()),
+            contact_name: Some("Billing Team".to_owned()),
+            contact_phone: Some("+49 30 123456".to_owned()),
+            contact_email: Some("billing@luminovia.example".to_owned()),
+            account_number: None,
         }
     }
 
@@ -809,6 +1037,10 @@ mod tests {
             iban: None,
             bic: None,
             email: Some("ap@acme.example".to_owned()),
+            contact_name: None,
+            contact_phone: None,
+            contact_email: None,
+            account_number: None,
         }
     }
 
@@ -818,6 +1050,7 @@ mod tests {
             type_code: "380".to_owned(),
             issue_date: "2026-12-25".to_owned(),
             due_date: "2027-01-08".to_owned(),
+            delivery_date: None,
             currency: "EUR".to_owned(),
             buyer_reference: Some("991-12345-67".to_owned()),
             seller: sample_seller(),
@@ -901,6 +1134,88 @@ mod tests {
         Ok(values)
     }
 
+    fn direct_children_of(xml: &str, target_tag: &str) -> Result<Vec<String>, String> {
+        let mut reader = Reader::from_str(xml);
+        let mut stack: Vec<String> = Vec::new();
+        let mut children: Vec<String> = Vec::new();
+        loop {
+            match reader.read_event().map_err(|e| e.to_string())? {
+                Event::Start(start) => {
+                    let name = start.name().as_ref().to_owned();
+                    if stack.last().map(String::as_str) == Some(target_tag) {
+                        children.push(name.clone());
+                    }
+                    stack.push(name);
+                }
+                Event::Empty(empty) => {
+                    if stack.last().map(String::as_str) == Some(target_tag) {
+                        children.push(empty.name().as_ref().to_owned());
+                    }
+                }
+                Event::End(_) => {
+                    stack.pop();
+                }
+                Event::Eof => break,
+                _ => {}
+            }
+        }
+        Ok(children)
+    }
+
+    fn sample_au_to_de_invoice() -> En16931Invoice {
+        En16931Invoice {
+            invoice_number: "AU-2026-0001".to_owned(),
+            type_code: "380".to_owned(),
+            issue_date: "2026-12-25".to_owned(),
+            due_date: "2027-01-08".to_owned(),
+            delivery_date: Some("2026-12-22".to_owned()),
+            currency: "EUR".to_owned(),
+            buyer_reference: Some("DE-B2B-REF-01".to_owned()),
+            seller: En16931Party {
+                name: "Luminovia Training & Consulting".to_owned(),
+                street: "123 George St".to_owned(),
+                postal_code: "2000".to_owned(),
+                city: "Sydney".to_owned(),
+                country_code: "AU".to_owned(),
+                vat_id: None,
+                tax_number: Some("51 824 753 556".to_owned()),
+                iban: Some("BE68 5390 0754 7034".to_owned()),
+                bic: Some("TRWIBEB1XXX".to_owned()),
+                email: Some("billing@luminovia.example".to_owned()),
+                contact_name: Some("Finance Desk".to_owned()),
+                contact_phone: Some("+61 2 9000 0000".to_owned()),
+                contact_email: Some("contact@luminovia.example".to_owned()),
+                account_number: None,
+            },
+            buyer: En16931Party {
+                name: "Beispiel GmbH".to_owned(),
+                street: "Hauptstraße 1".to_owned(),
+                postal_code: "80331".to_owned(),
+                city: "München".to_owned(),
+                country_code: "DE".to_owned(),
+                vat_id: Some("DE123456789".to_owned()),
+                tax_number: None,
+                iban: None,
+                bic: None,
+                email: Some("ap@beispiel.example".to_owned()),
+                contact_name: None,
+                contact_phone: None,
+                contact_email: None,
+                account_number: None,
+            },
+            lines: vec![En16931LineItem {
+                id: "1".to_owned(),
+                description: "Online-Workshop & Beratung".to_owned(),
+                quantity_milli: 1_000,
+                unit_code: "C62".to_owned(),
+                unit_price_cents: 200_000,
+                tax_rule: TaxRule::ReverseCharge13b,
+            }],
+            payment_terms: Some("Payable within 14 days.".to_owned()),
+            notes: None,
+        }
+    }
+
     #[test]
     fn formats_cents_and_quantities_exactly() {
         assert_eq!(format_cents(0), "0.00");
@@ -927,6 +1242,13 @@ mod tests {
 
         let xml =
             render_cii_xml(&invoice, EinvoiceProfile::XRechnung30).map_err(|e| e.to_string())?;
+        assert!(
+            xml.starts_with(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rsm:CrossIndustryInvoice"
+            )
+        );
+        assert!(!xml.contains("xmlns:xs"));
+        assert!(!xml.contains("/>"));
         let parsed = collect_xml_elements(&xml)?;
 
         let find_val = |suffix: &str| -> Option<String> {
@@ -955,6 +1277,13 @@ mod tests {
         assert_eq!(
             find_val("ram:IncludedNote/ram:Content").as_deref(),
             Some("Hinweis: <Test> & \"Quote\" 'Single'")
+        );
+        assert_eq!(
+            find_val(
+                "ram:ActualDeliverySupplyChainEvent/ram:OccurrenceDateTime/udt:DateTimeString"
+            )
+            .as_deref(),
+            Some("20261225")
         );
         assert_eq!(
             find_val("ram:PayeePartyCreditorFinancialAccount/ram:IBANID").as_deref(),
@@ -999,6 +1328,7 @@ mod tests {
 
         let xml =
             render_cii_xml(&invoice, EinvoiceProfile::ZugferdEn16931).map_err(|e| e.to_string())?;
+        assert!(!xml.contains("/>"));
         let parsed = collect_xml_elements(&xml)?;
         assert!(parsed.iter().any(|(path, val)| {
             path.ends_with("ram:GuidelineSpecifiedDocumentContextParameter/ram:ID")
@@ -1006,7 +1336,7 @@ mod tests {
         }));
         assert!(parsed.iter().any(|(path, val)| {
             path.ends_with("ram:ApplicableTradeTax/ram:ExemptionReasonCode")
-                && val == "vatex-eu-132-1-i"
+                && val == "VATEX-EU-132-1I"
         }));
         assert!(parsed.iter().any(|(path, val)| {
             path.ends_with("ram:ApplicableTradeTax/ram:ExemptionReasonCode") && val == "VATEX-EU-AE"
@@ -1017,6 +1347,85 @@ mod tests {
         assert!(parsed.iter().any(|(path, val)| {
             path.ends_with("ram:ApplicableTradeTax/ram:CategoryCode") && val == "E"
         }));
+        Ok(())
+    }
+
+    #[test]
+    fn renders_au_sole_trader_to_de_b2b_for_xrechnung_and_zugferd_with_iban_and_account_number()
+    -> Result<(), String> {
+        let iban_inv = sample_au_to_de_invoice();
+        for profile in [
+            EinvoiceProfile::XRechnung30,
+            EinvoiceProfile::ZugferdEn16931,
+        ] {
+            let xml = render_cii_xml(&iban_inv, profile).map_err(|e| e.to_string())?;
+            assert!(xml.starts_with(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rsm:CrossIndustryInvoice"
+            ));
+            assert!(!xml.contains("xmlns:xs"));
+            assert!(!xml.contains("/>"));
+
+            let seller_order = direct_children_of(&xml, "ram:SellerTradeParty")?;
+            assert_eq!(
+                seller_order,
+                vec![
+                    "ram:Name",
+                    "ram:SpecifiedLegalOrganization",
+                    "ram:DefinedTradeContact",
+                    "ram:PostalTradeAddress",
+                    "ram:URIUniversalCommunication",
+                    "ram:SpecifiedTaxRegistration",
+                ]
+            );
+            let seller_section_end = xml
+                .find("</ram:SellerTradeParty>")
+                .ok_or_else(|| "missing SellerTradeParty end".to_owned())?;
+            let seller_section = &xml[..seller_section_end];
+            assert!(seller_section.contains("schemeID=\"0151\">51824753556"));
+            assert!(seller_section.contains("schemeID=\"FC\">ABN 51 824 753 556"));
+            assert!(!seller_section.contains("schemeID=\"VA\""));
+
+            let buyer_section = &xml[seller_section_end..];
+            assert!(buyer_section.contains("schemeID=\"VA\">DE123456789"));
+
+            assert!(xml.contains("§ 13b Abs. 2 Nr. 1"));
+            assert!(xml.contains("Section 38-190(1) GST Act 1999"));
+            assert!(xml.contains("<ram:ActualDeliverySupplyChainEvent>"));
+            assert!(
+                xml.contains("<udt:DateTimeString format=\"102\">20261222</udt:DateTimeString>")
+            );
+            assert!(xml.contains("<ram:TypeCode>58</ram:TypeCode>"));
+            assert!(xml.contains("<ram:IBANID>BE68539007547034</ram:IBANID>"));
+        }
+
+        let mut proprietary_inv = sample_au_to_de_invoice();
+        proprietary_inv.seller.iban = None;
+        proprietary_inv.seller.bic = None;
+        proprietary_inv.seller.account_number = Some("062-000 12345678".to_owned());
+        proprietary_inv.delivery_date = None;
+        for profile in [
+            EinvoiceProfile::XRechnung30,
+            EinvoiceProfile::ZugferdEn16931,
+        ] {
+            let xml = render_cii_xml(&proprietary_inv, profile).map_err(|e| e.to_string())?;
+            assert!(!xml.contains("/>"));
+            assert!(xml.contains("<ram:TypeCode>30</ram:TypeCode>"));
+            assert!(xml.contains("<ram:ProprietaryID>062-000 12345678</ram:ProprietaryID>"));
+            assert!(
+                xml.contains("<udt:DateTimeString format=\"102\">20261225</udt:DateTimeString>")
+            );
+        }
+
+        // ZUGFeRD omits DefinedTradeContact completely when seller has no contact fields.
+        let mut bare_zf = sample_au_to_de_invoice();
+        bare_zf.seller.contact_name = None;
+        bare_zf.seller.contact_phone = None;
+        bare_zf.seller.contact_email = None;
+        bare_zf.seller.email = None;
+        let bare_xml =
+            render_cii_xml(&bare_zf, EinvoiceProfile::ZugferdEn16931).map_err(|e| e.to_string())?;
+        assert!(!bare_xml.contains("DefinedTradeContact"));
+        assert!(!bare_xml.contains("/>"));
         Ok(())
     }
 
@@ -1091,6 +1500,16 @@ mod tests {
             })
         ));
 
+        let mut bad_delivery = base.clone();
+        bad_delivery.delivery_date = Some("2026-02-29".to_owned());
+        assert!(matches!(
+            validate_en16931(&bad_delivery, EinvoiceProfile::ZugferdEn16931),
+            Err(EinvoiceError::InvalidDate {
+                field: "delivery_date",
+                ..
+            })
+        ));
+
         let mut due_before = base.clone();
         due_before.due_date = "2026-12-24".to_owned();
         assert!(matches!(
@@ -1134,11 +1553,119 @@ mod tests {
             Err(EinvoiceError::MissingSellerTaxIdentifier)
         );
 
+        let mut bad_abn = sample_au_to_de_invoice();
+        bad_abn.seller.tax_number = Some("51 824 753 557".to_owned());
+        assert!(matches!(
+            validate_en16931(&bad_abn, EinvoiceProfile::ZugferdEn16931),
+            Err(EinvoiceError::InvalidSellerAbn(_))
+        ));
+        bad_abn.seller.tax_number = Some("ABN 123".to_owned());
+        assert!(matches!(
+            validate_en16931(&bad_abn, EinvoiceProfile::XRechnung30),
+            Err(EinvoiceError::InvalidSellerAbn(_))
+        ));
+
         let mut bad_iban = base.clone();
         bad_iban.seller.iban = Some("DE89370400440532013001".to_owned());
         assert_eq!(
             validate_en16931(&bad_iban, EinvoiceProfile::ZugferdEn16931),
             Err(EinvoiceError::InvalidSellerIban)
+        );
+
+        // KoSIT 3.0.2 XRechnung rules: BR-DE-1, BR-DE-2..9, BR-DE-27, BR-DE-28, R010/R020.
+        let mut no_payment = base.clone();
+        no_payment.seller.iban = None;
+        no_payment.seller.account_number = None;
+        assert_eq!(
+            validate_en16931(&no_payment, EinvoiceProfile::XRechnung30),
+            Err(EinvoiceError::MissingPaymentInstructions)
+        );
+
+        let mut no_seller_city = base.clone();
+        no_seller_city.seller.city = " ".to_owned();
+        assert_eq!(
+            validate_en16931(&no_seller_city, EinvoiceProfile::XRechnung30),
+            Err(EinvoiceError::MissingPartyAddressField {
+                role: "seller",
+                field: "city",
+            })
+        );
+
+        let mut no_seller_zip = base.clone();
+        no_seller_zip.seller.postal_code = "".to_owned();
+        assert_eq!(
+            validate_en16931(&no_seller_zip, EinvoiceProfile::XRechnung30),
+            Err(EinvoiceError::MissingPartyAddressField {
+                role: "seller",
+                field: "postal_code",
+            })
+        );
+
+        let mut no_buyer_city = base.clone();
+        no_buyer_city.buyer.city = "".to_owned();
+        assert_eq!(
+            validate_en16931(&no_buyer_city, EinvoiceProfile::XRechnung30),
+            Err(EinvoiceError::MissingPartyAddressField {
+                role: "buyer",
+                field: "city",
+            })
+        );
+
+        let mut no_buyer_zip = base.clone();
+        no_buyer_zip.buyer.postal_code = " ".to_owned();
+        assert_eq!(
+            validate_en16931(&no_buyer_zip, EinvoiceProfile::XRechnung30),
+            Err(EinvoiceError::MissingPartyAddressField {
+                role: "buyer",
+                field: "postal_code",
+            })
+        );
+
+        let mut no_contact = base.clone();
+        no_contact.seller.contact_name = None;
+        assert_eq!(
+            validate_en16931(&no_contact, EinvoiceProfile::XRechnung30),
+            Err(EinvoiceError::MissingSellerContact)
+        );
+
+        let mut bad_phone = base.clone();
+        bad_phone.seller.contact_phone = Some("+12".to_owned());
+        assert_eq!(
+            validate_en16931(&bad_phone, EinvoiceProfile::XRechnung30),
+            Err(EinvoiceError::InvalidSellerContactPhone)
+        );
+
+        let mut bad_contact_email = base.clone();
+        bad_contact_email.seller.contact_email = Some("a@b.de".to_owned());
+        assert_eq!(
+            validate_en16931(&bad_contact_email, EinvoiceProfile::XRechnung30),
+            Err(EinvoiceError::InvalidSellerContactEmail)
+        );
+        bad_contact_email.seller.contact_email = Some("foo.@bar.de".to_owned());
+        assert_eq!(
+            validate_en16931(&bad_contact_email, EinvoiceProfile::XRechnung30),
+            Err(EinvoiceError::InvalidSellerContactEmail)
+        );
+
+        let mut no_seller_email = base.clone();
+        no_seller_email.seller.email = None;
+        assert_eq!(
+            validate_en16931(&no_seller_email, EinvoiceProfile::XRechnung30),
+            Err(EinvoiceError::MissingElectronicAddress { role: "seller" })
+        );
+
+        let mut no_buyer_email = base.clone();
+        no_buyer_email.buyer.email = None;
+        assert_eq!(
+            validate_en16931(&no_buyer_email, EinvoiceProfile::XRechnung30),
+            Err(EinvoiceError::MissingElectronicAddress { role: "buyer" })
+        );
+
+        let mut neg_price = base.clone();
+        neg_price.lines[0].unit_price_cents = -100;
+        assert_eq!(
+            validate_en16931(&neg_price, EinvoiceProfile::ZugferdEn16931),
+            Err(EinvoiceError::NegativeUnitPrice(0))
         );
 
         let mut rc_no_buyer_vat = base.clone();

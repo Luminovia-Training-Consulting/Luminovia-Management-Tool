@@ -667,6 +667,35 @@ fn einvoice_error_failure(err: &EinvoiceError) -> Failure {
         EinvoiceError::InvalidSellerIban => {
             (StatusCode::UNPROCESSABLE_ENTITY, "invalid_seller_iban")
         }
+        EinvoiceError::MissingSellerContact => {
+            (StatusCode::UNPROCESSABLE_ENTITY, "missing_seller_contact")
+        }
+        EinvoiceError::InvalidSellerContactPhone => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_seller_contact_phone",
+        ),
+        EinvoiceError::InvalidSellerContactEmail => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_seller_contact_email",
+        ),
+        EinvoiceError::MissingPartyAddressField { .. } => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "missing_party_address_field",
+        ),
+        EinvoiceError::MissingElectronicAddress { .. } => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "missing_electronic_address",
+        ),
+        EinvoiceError::MissingPaymentInstructions => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "missing_payment_instructions",
+        ),
+        EinvoiceError::NegativeUnitPrice(_) => {
+            (StatusCode::UNPROCESSABLE_ENTITY, "negative_unit_price")
+        }
+        EinvoiceError::InvalidSellerAbn(_) => {
+            (StatusCode::UNPROCESSABLE_ENTITY, "invalid_seller_abn")
+        }
         EinvoiceError::InvalidLineCount(_) => {
             (StatusCode::UNPROCESSABLE_ENTITY, "invalid_line_count")
         }
@@ -718,8 +747,22 @@ fn party_address_lines(party: &En16931Party, include_tax: bool) -> Vec<String> {
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            lines.push(format!("Steuernr.: {tax_number}"));
+            if party.country_code.trim().eq_ignore_ascii_case("AU")
+                && let Some(formatted) = luminovia_domain::tax_accounting::format_au_abn(tax_number)
+            {
+                lines.push(format!("ABN: {formatted}"));
+            } else {
+                lines.push(format!("Steuernr.: {tax_number}"));
+            }
         }
+    } else if let Some(vat_id) = party
+        .vat_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        // § 14a Abs. 5 UStG requires the recipient's VAT ID on reverse-charge invoices.
+        lines.push(format!("USt-IdNr.: {vat_id}"));
     }
     lines
 }
@@ -1281,6 +1324,7 @@ mod tests {
             type_code: "380".to_owned(),
             issue_date: "2026-12-20".to_owned(),
             due_date: "2027-01-03".to_owned(),
+            delivery_date: None,
             currency: "EUR".to_owned(),
             buyer_reference: buyer_ref.map(str::to_owned),
             seller: En16931Party {
@@ -1294,6 +1338,10 @@ mod tests {
                 iban: Some("DE89 3704 0044 0532 0130 00".to_owned()),
                 bic: Some("COBADEFFXXX".to_owned()),
                 email: Some("billing@luminovia.example".to_owned()),
+                contact_name: Some("Billing Team".to_owned()),
+                contact_phone: Some("+49 30 123456".to_owned()),
+                contact_email: Some("billing@luminovia.example".to_owned()),
+                account_number: None,
             },
             buyer: En16931Party {
                 name: "Beispiel AG".to_owned(),
@@ -1306,6 +1354,10 @@ mod tests {
                 iban: None,
                 bic: None,
                 email: Some("ap@beispiel.example".to_owned()),
+                contact_name: None,
+                contact_phone: None,
+                contact_email: None,
+                account_number: None,
             },
             lines: vec![En16931LineItem {
                 id: "1".to_owned(),
@@ -1895,6 +1947,123 @@ mod tests {
         assert_eq!(hits.load(Ordering::SeqCst), 2);
 
         let _ = stop_tx.send(true);
+    }
+
+    #[tokio::test]
+    async fn au_to_de_reverse_charge_xrechnung_and_zugferd_render_cleanly() {
+        let (gotrue, stop) = spawn_mock_gotrue().await;
+        let app = build_router(test_harness(&gotrue), allow_finance_json(), StatusCode::OK);
+        let jwt = bearer_jwt(&gotrue);
+
+        let au_invoice = En16931Invoice {
+            invoice_number: "AU-2026-0001".to_owned(),
+            type_code: "380".to_owned(),
+            issue_date: "2026-12-20".to_owned(),
+            due_date: "2027-01-03".to_owned(),
+            delivery_date: Some("2026-12-18".to_owned()),
+            currency: "EUR".to_owned(),
+            buyer_reference: Some("DE-B2B-REF".to_owned()),
+            seller: En16931Party {
+                name: "Luminovia Training & Consulting".to_owned(),
+                street: "123 George St".to_owned(),
+                postal_code: "2000".to_owned(),
+                city: "Sydney".to_owned(),
+                country_code: "AU".to_owned(),
+                vat_id: None,
+                tax_number: Some("51 824 753 556".to_owned()),
+                iban: Some("BE68 5390 0754 7034".to_owned()),
+                bic: Some("TRWIBEB1XXX".to_owned()),
+                email: Some("billing@luminovia.example".to_owned()),
+                contact_name: Some("Finance Desk".to_owned()),
+                contact_phone: Some("+61 2 9000 0000".to_owned()),
+                contact_email: Some("billing@luminovia.example".to_owned()),
+                account_number: None,
+            },
+            buyer: En16931Party {
+                name: "Musterkunde GmbH".to_owned(),
+                street: "Hauptstraße 1".to_owned(),
+                postal_code: "80331".to_owned(),
+                city: "München".to_owned(),
+                country_code: "DE".to_owned(),
+                vat_id: Some("DE123456789".to_owned()),
+                tax_number: None,
+                iban: None,
+                bic: None,
+                email: Some("ap@musterkunde.example".to_owned()),
+                contact_name: None,
+                contact_phone: None,
+                contact_email: None,
+                account_number: None,
+            },
+            lines: vec![En16931LineItem {
+                id: "1".to_owned(),
+                description: "Online-Beratung".to_owned(),
+                quantity_milli: 1_000,
+                unit_code: "C62".to_owned(),
+                unit_price_cents: 100_000,
+                tax_rule: TaxRule::ReverseCharge13b,
+            }],
+            payment_terms: Some("Payable within 14 days.".to_owned()),
+            notes: None,
+        };
+
+        let seller_lines = party_address_lines(&au_invoice.seller, true);
+        assert!(seller_lines.contains(&"ABN: 51 824 753 556".to_owned()));
+        let buyer_lines = party_address_lines(&au_invoice.buyer, false);
+        assert!(buyer_lines.contains(&"USt-IdNr.: DE123456789".to_owned()));
+
+        let xr_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(INVOICE_E_DOCUMENT_PATH)
+                    .header(header::AUTHORIZATION, &jwt)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({ "format": "xrechnung", "invoice": au_invoice }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(xr_resp.status(), StatusCode::OK);
+        let xr_xml = String::from_utf8(
+            axum::body::to_bytes(xr_resp.into_body(), 1024 * 1024)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(xr_xml.contains("schemeID=\"0151\">51824753556"));
+        assert!(xr_xml.contains("schemeID=\"FC\">ABN 51 824 753 556"));
+        assert!(xr_xml.contains("Section 38-190(1) GST Act 1999"));
+        assert!(!xr_xml.contains("/>"));
+
+        let zf_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(INVOICE_E_DOCUMENT_PATH)
+                    .header(header::AUTHORIZATION, &jwt)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({ "format": "zugferd", "invoice": au_invoice }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(zf_resp.status(), StatusCode::OK);
+        assert_eq!(zf_resp.headers()[header::CONTENT_TYPE], "application/pdf");
+        let zf_bytes = axum::body::to_bytes(zf_resp.into_body(), 2 * 1024 * 1024)
+            .await
+            .unwrap();
+        assert!(zf_bytes.starts_with(b"%PDF-"));
+        assert!(String::from_utf8_lossy(&zf_bytes).contains("factur-x.xml"));
+
+        let _ = stop.send(true);
     }
 
     #[test]

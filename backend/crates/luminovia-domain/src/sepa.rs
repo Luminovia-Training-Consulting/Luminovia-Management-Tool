@@ -15,6 +15,9 @@ pub const PAIN_001_001_09_NAMESPACE: &str = "urn:iso:std:iso:20022:tech:xsd:pain
 /// Maximum number of credit transfers allowed in a single payout batch.
 pub const MAX_BATCH_TRANSFERS: usize = 1000;
 
+/// Maximum single SEPA Credit Transfer amount permitted by the EPC rulebook (€999,999,999.99).
+pub const MAX_TRANSFER_AMOUNT_CENTS: i64 = 99_999_999_999;
+
 /// Maximum length of SEPA message and end-to-end identifiers.
 pub const MAX_ID_LEN: usize = 35;
 
@@ -259,6 +262,12 @@ pub fn render_pain_001_001_09(batch: &SepaPayoutBatch) -> Result<String, SepaErr
                 reason: "amount_cents must be greater than zero",
             });
         }
+        if tx.amount_cents > MAX_TRANSFER_AMOUNT_CENTS {
+            return Err(SepaError::InvalidTransfer {
+                index,
+                reason: "amount_cents exceeds EPC SEPA SCT maximum of 999999999.99 EUR",
+            });
+        }
         ctrl_sum_cents = ctrl_sum_cents
             .checked_add(i128::from(tx.amount_cents))
             .ok_or(SepaError::ControlSumOverflow)?;
@@ -320,11 +329,11 @@ struct PainDocumentContext<'a> {
 fn write_pain_001_document(ctx: &PainDocumentContext<'_>) -> io::Result<Vec<u8>> {
     let mut writer = Writer::new_with_indent(Vec::new(), ' ', 2);
     writer.write_event(Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), None)))?;
-    writer.get_mut().push(b'\n');
 
     writer
         .create_element("Document")
         .with_attribute(("xmlns", PAIN_001_001_09_NAMESPACE))
+        .with_attribute(("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance"))
         .write_inner_content(|w| {
             w.create_element("CstmrCdtTrfInitn")
                 .write_inner_content(|w| {
@@ -923,6 +932,124 @@ mod tests {
         batch.debtor_bic = None;
         let xml = render_pain_001_001_09(&batch)?;
         assert!(xml.contains("<Id>NOTPROVIDED</Id>"));
+        Ok(())
+    }
+
+    #[test]
+    fn enforces_pain_001_001_09_tag_order_xsi_no_empty_tags_and_max_amount()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut batch = sample_batch();
+        batch.debtor_bic = None;
+        let xml = render_pain_001_001_09(&batch)?;
+        assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Document "));
+        assert!(xml.contains("xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\""));
+        assert!(!xml.contains("/>"));
+        assert!(xml.contains("<Othr>"));
+        assert!(xml.contains("<Id>NOTPROVIDED</Id>"));
+        assert!(xml.contains("<BICFI>BKAUATWW</BICFI>"));
+
+        let mut reader = Reader::from_str(&xml);
+        reader.config_mut().trim_text(true);
+        let mut stack: Vec<String> = Vec::new();
+        let mut children: std::collections::BTreeMap<String, Vec<String>> =
+            std::collections::BTreeMap::new();
+        let mut tx_children: Vec<Vec<String>> = Vec::new();
+        let mut empty_count = 0usize;
+
+        loop {
+            match reader.read_event()? {
+                Event::Start(start) => {
+                    let name = start.name().into_inner().to_string();
+                    if let Some(parent) = stack.last() {
+                        if parent == "CdtTrfTxInf" {
+                            if let Some(current) = tx_children.last_mut() {
+                                current.push(name.clone());
+                            }
+                        } else {
+                            let path = stack.join("/");
+                            children.entry(path).or_default().push(name.clone());
+                        }
+                    }
+                    if name == "CdtTrfTxInf" {
+                        tx_children.push(Vec::new());
+                    }
+                    stack.push(name);
+                }
+                Event::Empty(_) => {
+                    empty_count += 1;
+                }
+                Event::End(_) => {
+                    stack.pop();
+                }
+                Event::Eof => break,
+                _ => {}
+            }
+        }
+
+        assert_eq!(empty_count, 0);
+        assert_eq!(
+            children.get("Document").map(Vec::as_slice),
+            Some(&["CstmrCdtTrfInitn".to_string()][..])
+        );
+        assert_eq!(
+            children.get("Document/CstmrCdtTrfInitn").map(Vec::as_slice),
+            Some(&["GrpHdr".to_string(), "PmtInf".to_string()][..])
+        );
+        assert_eq!(
+            children
+                .get("Document/CstmrCdtTrfInitn/GrpHdr")
+                .map(Vec::as_slice),
+            Some(
+                &[
+                    "MsgId".to_string(),
+                    "CreDtTm".to_string(),
+                    "NbOfTxs".to_string(),
+                    "CtrlSum".to_string(),
+                    "InitgPty".to_string(),
+                ][..]
+            )
+        );
+        assert_eq!(
+            children
+                .get("Document/CstmrCdtTrfInitn/PmtInf")
+                .map(Vec::as_slice),
+            Some(
+                &[
+                    "PmtInfId".to_string(),
+                    "PmtMtd".to_string(),
+                    "BtchBookg".to_string(),
+                    "NbOfTxs".to_string(),
+                    "CtrlSum".to_string(),
+                    "PmtTpInf".to_string(),
+                    "ReqdExctnDt".to_string(),
+                    "Dbtr".to_string(),
+                    "DbtrAcct".to_string(),
+                    "DbtrAgt".to_string(),
+                    "ChrgBr".to_string(),
+                    "CdtTrfTxInf".to_string(),
+                    "CdtTrfTxInf".to_string(),
+                ][..]
+            )
+        );
+        assert_eq!(
+            tx_children[0],
+            vec!["PmtId", "Amt", "CdtrAgt", "Cdtr", "CdtrAcct", "RmtInf"]
+        );
+        assert_eq!(
+            tx_children[1],
+            vec!["PmtId", "Amt", "Cdtr", "CdtrAcct", "RmtInf"]
+        );
+
+        let mut at_max = sample_batch();
+        at_max.transfers[0].amount_cents = MAX_TRANSFER_AMOUNT_CENTS;
+        assert!(render_pain_001_001_09(&at_max).is_ok());
+
+        let mut over_max = sample_batch();
+        over_max.transfers[0].amount_cents = MAX_TRANSFER_AMOUNT_CENTS + 1;
+        assert!(matches!(
+            render_pain_001_001_09(&over_max),
+            Err(SepaError::InvalidTransfer { index: 0, .. })
+        ));
         Ok(())
     }
 }

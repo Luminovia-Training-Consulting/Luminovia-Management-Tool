@@ -19,10 +19,15 @@ import {
   downloadVerifiedCertificatePdf,
   evaluateDunningPreview,
   fetchEcbFxRates,
+  formatAuAbn,
   formatCentsDe,
+  isEuMemberState,
+  isValidAuAbn,
   isValidEuVatId,
+  normalizeAuAbn,
   parseEuroToCents,
   readStoredChartOfAccounts,
+  reverseChargeLegalNotice,
   validateBic,
   validateIbanMod97,
   verifyCertificateToken,
@@ -152,7 +157,7 @@ describe('SKR03/SKR04 account mapping and integer-cent tax calculation', () => {
     const edu = computeTaxBreakdownCents(50_000, 'education_exempt4_21')
     expect(edu.vatCents).toBe(0)
     expect(edu.en16931Category).toBe('E')
-    expect(edu.exemptionReasonCode).toBe('vatex-eu-132-1-i')
+    expect(edu.exemptionReasonCode).toBe('VATEX-EU-132-1I')
     expect(edu.legalNoticeDe).toContain('§ 4 Nr. 21')
 
     const rc = computeTaxBreakdownCents(50_000, 'reverse_charge13b')
@@ -161,8 +166,14 @@ describe('SKR03/SKR04 account mapping and integer-cent tax calculation', () => {
     expect(rc.exemptionReasonCode).toBe('VATEX-EU-AE')
     expect(rc.legalNoticeDe).toContain('§ 13b')
 
-    expect(computeTaxBreakdownCents(12_345, 'small_business19').legalNoticeDe).toContain('§ 19')
-    expect(computeTaxBreakdownCents(12_345, 'zero_rated_export').en16931Category).toBe('Z')
+    const small = computeTaxBreakdownCents(12_345, 'small_business19')
+    expect(small.en16931Category).toBe('E')
+    expect(small.exemptionReasonCode).toBeNull()
+    expect(small.legalNoticeDe).toBe('Kein Ausweis von Umsatzsteuer, da Kleinunternehmer gemäß § 19 UStG.')
+
+    const exp = computeTaxBreakdownCents(12_345, 'zero_rated_export')
+    expect(exp.en16931Category).toBe('G')
+    expect(exp.exemptionReasonCode).toBe('VATEX-EU-G')
 
     expect(computeLineNetCents(333, 1500)).toBe(500)
     expect(computeEinvoiceTotals([{ unitPrice: '100,00', qty: '2', taxRule: 'standard19' }])).toMatchObject({
@@ -170,6 +181,60 @@ describe('SKR03/SKR04 account mapping and integer-cent tax calculation', () => {
       vatCents: 3_800,
       grossCents: 23_800,
     })
+    const auRc = computeEinvoiceTotals(
+      [{ unitPrice: '1000,00', qty: '1', taxRule: 'reverse_charge13b' }],
+      'AU',
+      'DE',
+    )
+    expect(auRc.notices[0]).toContain('§ 13b Abs. 2 Nr. 1')
+    expect(auRc.notices[0]).toContain('Section 38-190(1) GST Act 1999')
+
+    expect(isEuMemberState('de')).toBe(true)
+    expect(isEuMemberState(' at ')).toBe(true)
+    expect(isEuMemberState('AU')).toBe(false)
+    expect(isEuMemberState('CH')).toBe(false)
+    expect(isEuMemberState('GB')).toBe(false)
+
+    expect(normalizeAuAbn('51 824 753 556')).toBe('51824753556')
+    expect(normalizeAuAbn('ABN 51-824-753-556')).toBe('51824753556')
+    expect(normalizeAuAbn(' abn: 51824753556 ')).toBe('51824753556')
+    expect(formatAuAbn('ABN 51-824-753-556')).toBe('51 824 753 556')
+    expect(isValidAuAbn('51 824 753 556')).toBe(true)
+    expect(isValidAuAbn('51 824 753 557')).toBe(false)
+    expect(isValidAuAbn('51 824 753 55')).toBe(false)
+    expect(isValidAuAbn('51 824 753 5560')).toBe(false)
+    expect(isValidAuAbn('ABN 5182475355A')).toBe(false)
+    expect(formatAuAbn('51 824 753 557')).toBeNull()
+
+    expect(reverseChargeLegalNotice('AU', 'DE').en).toContain('Section 38-190(1)')
+    expect(reverseChargeLegalNotice('US', 'FR').de).not.toContain('Australien')
+    expect(reverseChargeLegalNotice('AT', 'DE').de).toContain('§ 13b Abs. 1')
+    expect(reverseChargeLegalNotice('DE', 'DE').de).toContain('§ 13b UStG')
+
+    const defaultDraft = createEinvoiceDraft()
+    expect(defaultDraft.sellerName).toBe('Luminovia Training & Consulting')
+    defaultDraft.sellerContactName = 'Finance Desk'
+    defaultDraft.sellerContactPhone = '+61 2 9000 0000'
+    defaultDraft.sellerEmail = 'billing@luminovia.example'
+    defaultDraft.buyerEmail = 'ap@kunde.example'
+    const built = buildEinvoicePayload(defaultDraft, [
+      {
+        id: '1',
+        description: 'Consulting',
+        qty: '1',
+        unitCode: 'C62',
+        unitPrice: '100,00',
+        taxRule: 'standard19',
+      },
+    ])
+    expect(built.invoice.seller).toMatchObject({
+      contact_name: 'Finance Desk',
+      contact_phone: '+61 2 9000 0000',
+      contact_email: 'billing@luminovia.example',
+      email: 'billing@luminovia.example',
+    })
+    expect(built.invoice.buyer.email).toBe('ap@kunde.example')
+
     expect(parseEuroToCents('1.234,56')).toBe(123_456)
     expect(parseEuroToCents('1,234.56')).toBe(123_456)
     expect(parseEuroToCents('-49,5')).toBe(-4_950)

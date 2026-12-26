@@ -1,5 +1,6 @@
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { saveBlob } from './document-download'
+import { formatErrorWithRequestId, recordErrorRequestId } from './request-correlation'
 import { readStorage, writeStorage } from './storage'
 
 export type ChartOfAccounts = 'skr03' | 'skr04'
@@ -43,7 +44,7 @@ export interface TaxRuleMeta {
   rateBps: number
   labelDe: string
   labelEn: string
-  en16931Category: 'S' | 'E' | 'AE' | 'Z'
+  en16931Category: 'S' | 'E' | 'AE' | 'G'
   exemptionReasonCode: string | null
   legalNoticeDe: string | null
   legalNoticeEn: string | null
@@ -54,7 +55,7 @@ export interface TaxBreakdown {
   vatCents: number
   grossCents: number
   rateBps: number
-  en16931Category: 'S' | 'E' | 'AE' | 'Z'
+  en16931Category: 'S' | 'E' | 'AE' | 'G'
   exemptionReasonCode: string | null
   legalNoticeDe: string | null
   legalNoticeEn: string | null
@@ -148,6 +149,10 @@ export interface EinvoicePartyPayload {
   iban?: string | null
   bic?: string | null
   email?: string | null
+  contact_name?: string | null
+  contact_phone?: string | null
+  contact_email?: string | null
+  account_number?: string | null
 }
 
 export interface EinvoiceLinePayload {
@@ -164,6 +169,7 @@ export interface EinvoiceInvoicePayload {
   type_code: '380' | '381'
   issue_date: string
   due_date: string
+  delivery_date?: string | null
   currency: string
   buyer_reference?: string | null
   seller: EinvoicePartyPayload
@@ -262,7 +268,19 @@ const NOTICE_EDU_EN = 'VAT-exempt educational service pursuant to Section 4 No. 
 const NOTICE_RC_DE = 'Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge gemäß § 13b UStG).'
 const NOTICE_RC_EN =
   'Reverse charge: VAT liability transferred to the recipient pursuant to Section 13b German VAT Act (UStG).'
-const NOTICE_SMALL_DE = 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.'
+const NOTICE_RC_AU_EU_DE =
+  'Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b Abs. 2 Nr. 1 i. V. m. § 13b Abs. 5 UStG (Drittland-Leistungserbringer). GST-freier Dienstleistungsexport aus Australien gem. Section 38-190(1) GST Act 1999.'
+const NOTICE_RC_AU_EU_EN =
+  'Reverse charge: VAT liability transfers to the recipient pursuant to Section 13b(2) No. 1 and (5) German VAT Act (UStG, third-country supplier). GST-free export of services from Australia under Section 38-190(1) A New Tax System (Goods and Services Tax) Act 1999 (Cth).'
+const NOTICE_RC_THIRD_EU_DE =
+  'Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b Abs. 2 Nr. 1 i. V. m. § 13b Abs. 5 UStG (im Drittland ansässiger Unternehmer).'
+const NOTICE_RC_THIRD_EU_EN =
+  'Reverse charge: VAT liability transfers to the recipient pursuant to Section 13b(2) No. 1 and (5) German VAT Act (UStG, third-country supplier).'
+const NOTICE_RC_INTRA_EU_DE =
+  'Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b Abs. 1 i. V. m. § 13b Abs. 5 UStG (innergemeinschaftliche sonstige Leistung / Reverse Charge).'
+const NOTICE_RC_INTRA_EU_EN =
+  'Reverse charge: VAT liability transfers to the recipient pursuant to Section 13b(1) and (5) German VAT Act (UStG) / Art. 196 EU VAT Directive.'
+const NOTICE_SMALL_DE = 'Kein Ausweis von Umsatzsteuer, da Kleinunternehmer gemäß § 19 UStG.'
 const NOTICE_SMALL_EN = 'No VAT charged pursuant to Section 19 German VAT Act (small business regulation).'
 const NOTICE_EXPORT_DE = 'Steuerfreie Ausfuhrlieferung / Leistung in ein Drittland gemäß § 4 Nr. 1a UStG.'
 const NOTICE_EXPORT_EN =
@@ -295,7 +313,7 @@ export const TAX_RULES: Record<TaxRule, TaxRuleMeta> = {
     labelDe: 'Bildungsleistung steuerfrei (§ 4 Nr. 21 UStG)',
     labelEn: 'VAT-exempt education (§ 4 No. 21 UStG)',
     en16931Category: 'E',
-    exemptionReasonCode: 'vatex-eu-132-1-i',
+    exemptionReasonCode: 'VATEX-EU-132-1I',
     legalNoticeDe: NOTICE_EDU_DE,
     legalNoticeEn: NOTICE_EDU_EN,
   },
@@ -315,7 +333,7 @@ export const TAX_RULES: Record<TaxRule, TaxRuleMeta> = {
     labelDe: 'Kleinunternehmer (§ 19 UStG)',
     labelEn: 'Small business (§ 19 UStG)',
     en16931Category: 'E',
-    exemptionReasonCode: 'vatex-eu-o',
+    exemptionReasonCode: null,
     legalNoticeDe: NOTICE_SMALL_DE,
     legalNoticeEn: NOTICE_SMALL_EN,
   },
@@ -324,7 +342,7 @@ export const TAX_RULES: Record<TaxRule, TaxRuleMeta> = {
     rateBps: 0,
     labelDe: 'Steuerfreie Ausfuhr / Drittland (§ 4 Nr. 1a UStG)',
     labelEn: 'Zero-rated export (§ 4 No. 1a UStG)',
-    en16931Category: 'Z',
+    en16931Category: 'G',
     exemptionReasonCode: 'VATEX-EU-G',
     legalNoticeDe: NOTICE_EXPORT_DE,
     legalNoticeEn: NOTICE_EXPORT_EN,
@@ -574,6 +592,90 @@ export function parseEuroToCents(raw: string): number | null {
 /** Validates a trimmed uppercase EU VAT identifier (`^[A-Z]{2}[A-Z0-9]{2,12}$`). */
 export function isValidEuVatId(raw: string): boolean {
   return /^[A-Z]{2}[A-Z0-9]{2,12}$/.test(raw.trim())
+}
+
+const EU_MEMBER_STATES = new Set([
+  'AT',
+  'BE',
+  'BG',
+  'HR',
+  'CY',
+  'CZ',
+  'DK',
+  'EE',
+  'FI',
+  'FR',
+  'DE',
+  'GR',
+  'HU',
+  'IE',
+  'IT',
+  'LV',
+  'LT',
+  'LU',
+  'MT',
+  'NL',
+  'PL',
+  'PT',
+  'RO',
+  'SK',
+  'SI',
+  'ES',
+  'SE',
+])
+
+const ATO_ABN_WEIGHTS = [10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19] as const
+
+/** Returns true when `countryCode` is one of the 27 EU member states (ISO 3166-1 alpha-2). */
+export function isEuMemberState(countryCode: string): boolean {
+  return EU_MEMBER_STATES.has(countryCode.trim().toUpperCase())
+}
+
+/** Normalizes an Australian Business Number (ABN) to 11 digits and verifies the ATO mod-89 checksum. */
+export function normalizeAuAbn(raw: string): string | null {
+  let s = raw.trim()
+  if (/^abn/i.test(s)) {
+    s = s.slice(3).replace(/^[:\s-]+/, '')
+  }
+  const digits = s.replace(/[ -]+/g, '')
+  if (!/^\d{11}$/.test(digits)) return null
+  let sum = 0
+  for (let i = 0; i < 11; i++) {
+    const digit = digits.charCodeAt(i) - 48 - (i === 0 ? 1 : 0)
+    sum += digit * (ATO_ABN_WEIGHTS[i] ?? 0)
+  }
+  return sum % 89 === 0 ? digits : null
+}
+
+/** Returns true when `raw` is a valid Australian Business Number (ABN). */
+export function isValidAuAbn(raw: string): boolean {
+  return normalizeAuAbn(raw) !== null
+}
+
+/** Formats a valid Australian Business Number as `XX XXX XXX XXX`. */
+export function formatAuAbn(raw: string): string | null {
+  const d = normalizeAuAbn(raw)
+  if (!d) return null
+  return `${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5, 8)} ${d.slice(8, 11)}`
+}
+
+/** Returns German and English statutory reverse-charge notices for a seller/buyer country pair. */
+export function reverseChargeLegalNotice(
+  sellerCountry: string,
+  buyerCountry: string,
+): { de: string; en: string } {
+  const seller = sellerCountry.trim().toUpperCase()
+  const buyer = buyerCountry.trim().toUpperCase()
+  if (seller === 'AU' && isEuMemberState(buyer)) {
+    return { de: NOTICE_RC_AU_EU_DE, en: NOTICE_RC_AU_EU_EN }
+  }
+  if (!isEuMemberState(seller) && isEuMemberState(buyer)) {
+    return { de: NOTICE_RC_THIRD_EU_DE, en: NOTICE_RC_THIRD_EU_EN }
+  }
+  if (isEuMemberState(seller) && isEuMemberState(buyer) && seller !== buyer) {
+    return { de: NOTICE_RC_INTRA_EU_DE, en: NOTICE_RC_INTRA_EU_EN }
+  }
+  return { de: NOTICE_RC_DE, en: NOTICE_RC_EN }
 }
 
 const SEPA_IBAN_LENGTHS: Readonly<Record<string, number>> = {
@@ -873,21 +975,31 @@ function buildHeaders(opts: {
 }
 
 async function extractApiErrorMessage(res: Response, fallback: string): Promise<string> {
+  let reqId = recordErrorRequestId(res.headers.get('x-request-id'))
+  let message = fallback
   try {
     const contentType = res.headers.get('content-type') ?? ''
     if (contentType.includes('json')) {
-      const body = (await res.json()) as { detail?: unknown; title?: unknown; message?: unknown }
-      if (typeof body.detail === 'string' && body.detail.trim()) return body.detail
-      if (typeof body.message === 'string' && body.message.trim()) return body.message
-      if (typeof body.title === 'string' && body.title.trim()) return body.title
+      const body = (await res.json()) as {
+        detail?: unknown
+        title?: unknown
+        message?: unknown
+        request_id?: unknown
+      }
+      if (body.request_id !== undefined) {
+        reqId = recordErrorRequestId(body.request_id) ?? reqId
+      }
+      if (typeof body.detail === 'string' && body.detail.trim()) message = body.detail
+      else if (typeof body.message === 'string' && body.message.trim()) message = body.message
+      else if (typeof body.title === 'string' && body.title.trim()) message = body.title
     } else {
       const text = (await res.text()).trim()
-      if (text && text.length <= 240) return text
+      if (text && text.length <= 240) message = text
     }
   } catch {
     // Ignore malformed error body and fall through to generic message.
   }
-  return fallback
+  return formatErrorWithRequestId(message, reqId)
 }
 
 function safeFileSegment(value: string, fallback: string): string {
@@ -1091,6 +1203,8 @@ export function trimOrNull(raw: string): string | null {
 /** Builds a clean `EinvoiceRequestPayload` from editable form state and throws on invalid line math. */
 export function computeEinvoiceTotals(
   lines: readonly { unitPrice: string; qty: string; taxRule: TaxRule }[],
+  sellerCountry = 'DE',
+  buyerCountry = 'DE',
 ): { netCents: number; vatCents: number; grossCents: number; notices: string[] } {
   const groupBases = new Map<TaxRule, number>()
   let netCents = 0
@@ -1106,7 +1220,11 @@ export function computeEinvoiceTotals(
   for (const [rule, basis] of groupBases.entries()) {
     const bd = computeTaxBreakdownCents(basis, rule)
     vatCents += bd.vatCents
-    if (bd.legalNoticeDe && !notices.includes(bd.legalNoticeDe)) notices.push(bd.legalNoticeDe)
+    const notice =
+      rule === 'reverse_charge13b'
+        ? reverseChargeLegalNotice(sellerCountry, buyerCountry).de
+        : bd.legalNoticeDe
+    if (notice && !notices.includes(notice)) notices.push(notice)
   }
   return { netCents, vatCents, grossCents: netCents + vatCents, notices }
 }
@@ -1137,12 +1255,16 @@ export interface EinvoiceDraft {
   sellerTaxNo: string
   sellerIban: string
   sellerBic: string
+  sellerContactName: string
+  sellerContactPhone: string
+  sellerEmail: string
   buyerName: string
   buyerStreet: string
   buyerZip: string
   buyerCity: string
   buyerCountry: string
   buyerVatId: string
+  buyerEmail: string
 }
 
 export interface SepaTransferDraft {
@@ -1199,7 +1321,7 @@ export function createEinvoiceDraft(): EinvoiceDraft {
     issueDate: isoTodayOffset(0),
     dueDate: isoTodayOffset(14),
     currency: 'EUR',
-    sellerName: 'Luminovia Training & Consulting GmbH',
+    sellerName: 'Luminovia Training & Consulting',
     sellerStreet: '',
     sellerZip: '',
     sellerCity: '',
@@ -1208,12 +1330,16 @@ export function createEinvoiceDraft(): EinvoiceDraft {
     sellerTaxNo: '',
     sellerIban: '',
     sellerBic: '',
+    sellerContactName: '',
+    sellerContactPhone: '',
+    sellerEmail: '',
     buyerName: '',
     buyerStreet: '',
     buyerZip: '',
     buyerCity: '',
     buyerCountry: 'DE',
     buyerVatId: '',
+    buyerEmail: '',
   }
 }
 
@@ -1267,6 +1393,10 @@ export function buildEinvoicePayload(
         tax_number: trimOrNull(draft.sellerTaxNo),
         iban: trimOrNull(draft.sellerIban),
         bic: trimOrNull(draft.sellerBic),
+        email: trimOrNull(draft.sellerEmail),
+        contact_name: trimOrNull(draft.sellerContactName),
+        contact_phone: trimOrNull(draft.sellerContactPhone),
+        contact_email: trimOrNull(draft.sellerEmail),
       },
       buyer: {
         name: draft.buyerName.trim(),
@@ -1275,6 +1405,7 @@ export function buildEinvoicePayload(
         city: draft.buyerCity.trim(),
         country_code: draft.buyerCountry.trim().toUpperCase(),
         vat_id: trimOrNull(draft.buyerVatId),
+        email: trimOrNull(draft.buyerEmail),
       },
       lines: lines.map((line) => ({
         id: line.id.trim(),
@@ -1467,20 +1598,26 @@ export const EINVOICE_SELLER_FIELDS: readonly EngineFieldDef<
   | 'sellerTaxNo'
   | 'sellerIban'
   | 'sellerBic'
+  | 'sellerContactName'
+  | 'sellerContactPhone'
+  | 'sellerEmail'
 >[] = [
   { key: 'sellerName', placeholder: 'Firmenname', span: 'col-span-3' },
   { key: 'sellerStreet', placeholder: 'Straße', span: 'col-span-2' },
-  { key: 'sellerCountry', placeholder: 'DE', maxlength: 2 },
+  { key: 'sellerCountry', placeholder: 'DE / AU', maxlength: 2 },
   { key: 'sellerZip', placeholder: 'PLZ' },
   { key: 'sellerCity', placeholder: 'Ort', span: 'col-span-2' },
-  { key: 'sellerVatId', placeholder: 'USt-IdNr.', span: 'col-span-2' },
-  { key: 'sellerTaxNo', placeholder: 'Steuernr.' },
+  { key: 'sellerVatId', placeholder: 'USt-IdNr. (opt. bei Drittland/ABN)', span: 'col-span-2' },
+  { key: 'sellerTaxNo', placeholder: 'Steuernr. / AU ABN' },
   { key: 'sellerIban', placeholder: 'IBAN', span: 'col-span-2' },
   { key: 'sellerBic', placeholder: 'BIC' },
+  { key: 'sellerContactName', placeholder: 'Ansprechpartner (BR-DE-2)', span: 'col-span-2' },
+  { key: 'sellerContactPhone', placeholder: 'Telefon (BR-DE-6)' },
+  { key: 'sellerEmail', placeholder: 'E-Mail Verkäufer (BR-DE-7 / R010)', span: 'col-span-3' },
 ]
 
 export const EINVOICE_BUYER_FIELDS: readonly EngineFieldDef<
-  'buyerName' | 'buyerStreet' | 'buyerCountry' | 'buyerZip' | 'buyerCity' | 'buyerVatId'
+  'buyerName' | 'buyerStreet' | 'buyerCountry' | 'buyerZip' | 'buyerCity' | 'buyerVatId' | 'buyerEmail'
 >[] = [
   { key: 'buyerName', placeholder: 'Name / Organisation', span: 'col-span-3' },
   { key: 'buyerStreet', placeholder: 'Straße', span: 'col-span-2' },
@@ -1488,6 +1625,7 @@ export const EINVOICE_BUYER_FIELDS: readonly EngineFieldDef<
   { key: 'buyerZip', placeholder: 'PLZ' },
   { key: 'buyerCity', placeholder: 'Ort', span: 'col-span-2' },
   { key: 'buyerVatId', placeholder: 'USt-IdNr. Kunde (Pflicht § 13b)', span: 'col-span-3' },
+  { key: 'buyerEmail', placeholder: 'E-Mail Empfänger (PEPPOL R020)', span: 'col-span-3' },
 ]
 
 export const DUNNING_FIELDS: readonly EngineFieldDef<
@@ -1623,7 +1761,7 @@ export function createFinanceEngineDialogModel(opts: {
   const sellerIban = computed(() => (ei.sellerIban.trim() ? validateIbanMod97(ei.sellerIban) : null))
   const debtorIban = computed(() => (sepa.debtorIban.trim() ? validateIbanMod97(sepa.debtorIban) : null))
   const debtorBic = computed(() => (sepa.debtorBic.trim() ? validateBic(sepa.debtorBic) : null))
-  const eiTotals = computed(() => computeEinvoiceTotals(eiLines.value))
+  const eiTotals = computed(() => computeEinvoiceTotals(eiLines.value, ei.sellerCountry, ei.buyerCountry))
   const sepaSum = computed(() =>
     sepaTxs.value.reduce((s, t) => s + Math.max(0, parseEuroToCents(t.amount) ?? 0), 0),
   )

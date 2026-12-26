@@ -29,7 +29,7 @@ pub enum TaxRule {
     ReverseCharge13b,
     /// Small business exemption under § 19 UStG (EN 16931 category `E`).
     SmallBusiness19,
-    /// Zero-rated export supply under § 4 Nr. 1a UStG (EN 16931 category `Z`).
+    /// Zero-rated export supply under § 4 Nr. 1a UStG (EN 16931 category `G`).
     ZeroRatedExport,
 }
 
@@ -81,13 +81,21 @@ const NOTICE_EDU_EN: &str =
 const NOTICE_RC_DE: &str =
     "Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge gemäß § 13b UStG).";
 const NOTICE_RC_EN: &str = "Reverse charge: VAT liability transferred to the recipient pursuant to Section 13b German VAT Act (UStG).";
-const NOTICE_SMALL_DE: &str = "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.";
+const NOTICE_RC_AU_EU_DE: &str = "Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b Abs. 2 Nr. 1 i. V. m. § 13b Abs. 5 UStG (Drittland-Leistungserbringer). GST-freier Dienstleistungsexport aus Australien gem. Section 38-190(1) GST Act 1999.";
+const NOTICE_RC_AU_EU_EN: &str = "Reverse charge: VAT liability transfers to the recipient pursuant to Section 13b(2) No. 1 and (5) German VAT Act (UStG, third-country supplier). GST-free export of services from Australia under Section 38-190(1) A New Tax System (Goods and Services Tax) Act 1999 (Cth).";
+const NOTICE_RC_THIRD_EU_DE: &str = "Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b Abs. 2 Nr. 1 i. V. m. § 13b Abs. 5 UStG (im Drittland ansässiger Unternehmer).";
+const NOTICE_RC_THIRD_EU_EN: &str = "Reverse charge: VAT liability transfers to the recipient pursuant to Section 13b(2) No. 1 and (5) German VAT Act (UStG, third-country supplier).";
+const NOTICE_RC_INTRA_EU_DE: &str = "Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b Abs. 1 i. V. m. § 13b Abs. 5 UStG (innergemeinschaftliche sonstige Leistung / Reverse Charge).";
+const NOTICE_RC_INTRA_EU_EN: &str = "Reverse charge: VAT liability transfers to the recipient pursuant to Section 13b(1) and (5) German VAT Act (UStG) / Art. 196 EU VAT Directive.";
+const NOTICE_SMALL_DE: &str = "Kein Ausweis von Umsatzsteuer, da Kleinunternehmer gemäß § 19 UStG.";
 const NOTICE_SMALL_EN: &str =
     "No VAT charged pursuant to Section 19 German VAT Act (small business regulation).";
 const NOTICE_EXPORT_DE: &str =
     "Steuerfreie Ausfuhrlieferung / Leistung in ein Drittland gemäß § 4 Nr. 1a UStG.";
 const NOTICE_EXPORT_EN: &str =
     "Zero-rated export supply outside the EU pursuant to Section 4 No. 1a German VAT Act (UStG).";
+
+const ATO_ABN_WEIGHTS: [i32; 11] = [10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19];
 
 /// Rounds `amount_cents * rate_bps / 10_000` half away from zero without floats.
 fn round_bps_half_away_from_zero(amount_cents: i64, rate_bps: u32) -> i64 {
@@ -117,7 +125,7 @@ pub fn compute_tax_breakdown(net_cents: i64, rule: TaxRule) -> TaxBreakdown {
             TaxRule::EducationExempt4_21 => (
                 0,
                 "E",
-                Some("vatex-eu-132-1-i"),
+                Some("VATEX-EU-132-1I"),
                 Some(NOTICE_EDU_DE),
                 Some(NOTICE_EDU_EN),
             ),
@@ -128,16 +136,12 @@ pub fn compute_tax_breakdown(net_cents: i64, rule: TaxRule) -> TaxBreakdown {
                 Some(NOTICE_RC_DE),
                 Some(NOTICE_RC_EN),
             ),
-            TaxRule::SmallBusiness19 => (
-                0,
-                "E",
-                Some("vatex-eu-o"),
-                Some(NOTICE_SMALL_DE),
-                Some(NOTICE_SMALL_EN),
-            ),
+            TaxRule::SmallBusiness19 => {
+                (0, "E", None, Some(NOTICE_SMALL_DE), Some(NOTICE_SMALL_EN))
+            }
             TaxRule::ZeroRatedExport => (
                 0,
-                "Z",
+                "G",
                 Some("VATEX-EU-G"),
                 Some(NOTICE_EXPORT_DE),
                 Some(NOTICE_EXPORT_EN),
@@ -550,6 +554,112 @@ pub fn is_valid_eu_vat_id(raw: &str) -> bool {
             .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
 }
 
+/// Returns `true` when `country_code` is one of the 27 EU member states (ISO 3166-1 alpha-2).
+pub fn is_eu_member_state(country_code: &str) -> bool {
+    let bytes = country_code.trim().as_bytes();
+    if bytes.len() != 2 {
+        return false;
+    }
+    let upper = [bytes[0].to_ascii_uppercase(), bytes[1].to_ascii_uppercase()];
+    matches!(
+        &upper,
+        b"AT"
+            | b"BE"
+            | b"BG"
+            | b"HR"
+            | b"CY"
+            | b"CZ"
+            | b"DK"
+            | b"EE"
+            | b"FI"
+            | b"FR"
+            | b"DE"
+            | b"GR"
+            | b"HU"
+            | b"IE"
+            | b"IT"
+            | b"LV"
+            | b"LT"
+            | b"LU"
+            | b"MT"
+            | b"NL"
+            | b"PL"
+            | b"PT"
+            | b"RO"
+            | b"SK"
+            | b"SI"
+            | b"ES"
+            | b"SE"
+    )
+}
+
+/// Normalizes an Australian Business Number (ABN) to 11 digits and verifies the ATO mod-89 checksum.
+pub fn normalize_au_abn(raw: &str) -> Option<String> {
+    let mut s = raw.trim();
+    if s.len() >= 3 && s.as_bytes()[..3].eq_ignore_ascii_case(b"ABN") {
+        s = s[3..]
+            .trim_start_matches(|ch: char| ch == ':' || ch == '-' || ch.is_ascii_whitespace());
+    }
+    let mut digits = String::with_capacity(11);
+    for ch in s.chars() {
+        if ch == ' ' || ch == '-' {
+            continue;
+        }
+        if !ch.is_ascii_digit() {
+            return None;
+        }
+        digits.push(ch);
+    }
+    if digits.len() != 11 {
+        return None;
+    }
+    let sum: i32 = digits
+        .bytes()
+        .enumerate()
+        .zip(ATO_ABN_WEIGHTS)
+        .map(|((idx, byte), weight)| {
+            let digit = i32::from(byte - b'0') - i32::from(idx == 0);
+            digit * weight
+        })
+        .sum();
+    (sum % 89 == 0).then_some(digits)
+}
+
+/// Returns `true` when `raw` is a valid Australian Business Number (ABN).
+pub fn is_valid_au_abn(raw: &str) -> bool {
+    normalize_au_abn(raw).is_some()
+}
+
+/// Formats a valid Australian Business Number as `"XX XXX XXX XXX"`.
+pub fn format_au_abn(raw: &str) -> Option<String> {
+    let d = normalize_au_abn(raw)?;
+    Some(format!(
+        "{} {} {} {}",
+        &d[0..2],
+        &d[2..5],
+        &d[5..8],
+        &d[8..11]
+    ))
+}
+
+/// Returns the German and English statutory reverse-charge notices for a seller/buyer country pair.
+pub fn reverse_charge_legal_notice(
+    seller_country: &str,
+    buyer_country: &str,
+) -> (&'static str, &'static str) {
+    let seller = seller_country.trim().to_ascii_uppercase();
+    let buyer = buyer_country.trim().to_ascii_uppercase();
+    if seller == "AU" && is_eu_member_state(&buyer) {
+        (NOTICE_RC_AU_EU_DE, NOTICE_RC_AU_EU_EN)
+    } else if !is_eu_member_state(&seller) && is_eu_member_state(&buyer) {
+        (NOTICE_RC_THIRD_EU_DE, NOTICE_RC_THIRD_EU_EN)
+    } else if is_eu_member_state(&seller) && is_eu_member_state(&buyer) && seller != buyer {
+        (NOTICE_RC_INTRA_EU_DE, NOTICE_RC_INTRA_EU_EN)
+    } else {
+        (NOTICE_RC_DE, NOTICE_RC_EN)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -593,7 +703,7 @@ mod tests {
         assert_eq!(edu.vat_cents, 0);
         assert_eq!(edu.gross_cents, 50_000);
         assert_eq!(edu.en16931_category, "E");
-        assert_eq!(edu.exemption_reason_code, Some("vatex-eu-132-1-i"));
+        assert_eq!(edu.exemption_reason_code, Some("VATEX-EU-132-1I"));
         assert!(
             edu.legal_notice_de
                 .is_some_and(|s| s.contains("§ 4 Nr. 21"))
@@ -617,17 +727,88 @@ mod tests {
         let small = compute_tax_breakdown(12_345, TaxRule::SmallBusiness19);
         assert_eq!(small.vat_cents, 0);
         assert_eq!(small.en16931_category, "E");
-        assert_eq!(small.exemption_reason_code, Some("vatex-eu-o"));
-        assert!(small.legal_notice_de.is_some_and(|s| s.contains("§ 19")));
+        assert_eq!(small.exemption_reason_code, None);
+        assert_eq!(
+            small.legal_notice_de,
+            Some("Kein Ausweis von Umsatzsteuer, da Kleinunternehmer gemäß § 19 UStG.")
+        );
+        assert!(
+            small
+                .legal_notice_en
+                .is_some_and(|s| s.contains("Section 19"))
+        );
 
         let export = compute_tax_breakdown(12_345, TaxRule::ZeroRatedExport);
         assert_eq!(export.vat_cents, 0);
-        assert_eq!(export.en16931_category, "Z");
+        assert_eq!(export.en16931_category, "G");
         assert_eq!(export.exemption_reason_code, Some("VATEX-EU-G"));
         assert!(
             export
                 .legal_notice_de
                 .is_some_and(|s| s.contains("§ 4 Nr. 1a"))
+        );
+    }
+
+    #[test]
+    fn validates_eu_member_states_au_abn_and_reverse_charge_notices() {
+        for code in [
+            "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE",
+            "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE",
+        ] {
+            assert!(is_eu_member_state(code), "{code}");
+        }
+        assert!(is_eu_member_state(" de "));
+        assert!(!is_eu_member_state("AU"));
+        assert!(!is_eu_member_state("CH"));
+        assert!(!is_eu_member_state("GB"));
+        assert!(!is_eu_member_state("US"));
+        assert!(!is_eu_member_state("DEU"));
+
+        assert_eq!(
+            normalize_au_abn("51 824 753 556"),
+            Some("51824753556".to_owned())
+        );
+        assert_eq!(
+            normalize_au_abn("ABN 51-824-753-556"),
+            Some("51824753556".to_owned())
+        );
+        assert_eq!(
+            normalize_au_abn("  abn: 51824753556  "),
+            Some("51824753556".to_owned())
+        );
+        assert_eq!(
+            format_au_abn("ABN 51-824-753-556"),
+            Some("51 824 753 556".to_owned())
+        );
+        assert!(is_valid_au_abn("51 824 753 556"));
+        assert!(!is_valid_au_abn("51 824 753 557"));
+        assert!(!is_valid_au_abn("51 824 753 55"));
+        assert!(!is_valid_au_abn("51 824 753 5560"));
+        assert!(!is_valid_au_abn("ABN 5182475355A"));
+        assert_eq!(format_au_abn("51 824 753 557"), None);
+
+        let (au_de, au_en) = reverse_charge_legal_notice(" au ", "de");
+        assert!(au_de.contains("§ 13b Abs. 2 Nr. 1"));
+        assert!(au_de.contains("Section 38-190(1) GST Act 1999"));
+        assert!(au_en.contains("Section 13b(2) No. 1"));
+        assert!(au_en.contains("Section 38-190(1)"));
+
+        let (us_de, us_en) = reverse_charge_legal_notice("US", "FR");
+        assert!(us_de.contains("§ 13b Abs. 2 Nr. 1"));
+        assert!(!us_de.contains("Australien"));
+        assert!(us_en.contains("third-country supplier"));
+
+        let (eu_de, eu_en) = reverse_charge_legal_notice("AT", "DE");
+        assert!(eu_de.contains("§ 13b Abs. 1"));
+        assert!(eu_en.contains("Art. 196 EU VAT Directive"));
+
+        assert_eq!(
+            reverse_charge_legal_notice("DE", "DE"),
+            (NOTICE_RC_DE, NOTICE_RC_EN)
+        );
+        assert_eq!(
+            reverse_charge_legal_notice("DE", "AU"),
+            (NOTICE_RC_DE, NOTICE_RC_EN)
         );
     }
 
