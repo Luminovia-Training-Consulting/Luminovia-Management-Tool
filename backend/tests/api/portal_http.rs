@@ -160,11 +160,10 @@ async fn api_portal_http() {
         .json(200)?;
         assert_eq!(bootstrap["access"], true);
         assert_eq!(bootstrap["capabilities"]["edition"], "internal");
-        assert!(
-            bootstrap["permissions"]
-                .as_array()
-                .is_some_and(|p| !p.is_empty()),
-            "expected non-empty permissions in {bootstrap}"
+        assert_eq!(
+            bootstrap["permissions"],
+            json!([]),
+            "expected empty staff permissions for lecturer in {bootstrap}"
         );
         assert!(
             bootstrap["directory"]
@@ -528,6 +527,31 @@ async fn api_portal_http() {
         let admin_headers =
             test_actor_headers(&administrator, &fixture.recovery_endpoints.app_origin)?;
         let planner_headers = test_actor_headers(&planner, &fixture.recovery_endpoints.app_origin)?;
+
+        let admin_bootstrap = http_request(
+            &http,
+            &fixture.url,
+            Method::POST,
+            "/rest/v1/rpc/portal_bootstrap",
+            &admin_headers,
+            Some(json!({})),
+        )
+        .await?
+        .json(200)?;
+        assert_eq!(admin_bootstrap["access"], true);
+        assert_eq!(admin_bootstrap["capabilities"]["edition"], "internal");
+        assert!(
+            admin_bootstrap["permissions"]
+                .as_array()
+                .is_some_and(|p| !p.is_empty()),
+            "expected non-empty permissions for admin in {admin_bootstrap}"
+        );
+        assert!(
+            admin_bootstrap["directory"]
+                .as_array()
+                .is_some_and(|r| r.iter().any(|v| v == "admin")),
+            "expected admin role in bootstrap directory {admin_bootstrap}"
+        );
 
         let rpc = |name: &str, headers: &HeaderMap, args: Value| {
             let http = &http;

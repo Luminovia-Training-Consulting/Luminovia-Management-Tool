@@ -5,6 +5,8 @@ import TransferDiagnostic from '~/components/molecules/TransferDiagnostic.vue'
 import type { ExchangeLecturerCandidate } from '~/lib/course-exchange'
 import {
   NO_COMPANY_VALUE,
+  exchangeActionItems,
+  exchangeActionSummaryLabel,
   type Destination,
   type ExchangeAssignee,
   type ExchangeAudience,
@@ -61,22 +63,18 @@ watch(needsAttention, (urgent) => {
   if (urgent) expanded.value = true
 })
 
-const actionSummaryLabel = computed(() => {
-  switch (action.value) {
-    case 'skip':
-      return 'Überspringen'
-    case 'template':
-      return 'Vorlage'
-    case 'draft':
-      return props.staff ? 'Entwurf' : props.row.offer ? 'Anfrage' : 'Kurs'
-    case 'publish':
-      return props.row.effectiveAudience === 'marketplace' ? 'Stellenbörse' : 'Unternehmens-Pool'
-    case 'assign':
-      return props.row.effectiveAssigneeName ? `Zuweisen: ${props.row.effectiveAssigneeName}` : 'Zuweisen'
-    default:
-      return ''
-  }
-})
+const actionSummaryLabel = computed(() => exchangeActionSummaryLabel(action.value, props.row, props.staff))
+const showPlatformPrivacyNotice = computed(() =>
+  Boolean(
+    props.staff &&
+    props.row.needsMeeting &&
+    props.row.companyPlatform &&
+    !props.row.publishHint &&
+    props.reviewed &&
+    props.enabled &&
+    !props.state?.receipt,
+  ),
+)
 
 const lecturerOptions = computed(() => {
   const chosen = props.row.selectedAssignee
@@ -100,34 +98,7 @@ const companyItems = computed<PortalSelectItem[]>(() => {
   return items
 })
 
-const actionItems = computed<PortalSelectItem[]>(() => {
-  const items: PortalSelectItem[] = [selectItem('Überspringen', 'skip')]
-  if (!props.row.requiredAssignment) {
-    items.push(selectItem('Als Vorlage übernehmen', 'template'))
-  }
-  if (props.row.hasRun && !props.row.requiredAssignment) {
-    items.push(
-      selectItem(
-        props.staff ? 'Als Entwurf übernehmen' : props.row.offer ? 'Anfrage einreichen' : 'Kurs übernehmen',
-        'draft',
-      ),
-    )
-  }
-  if (props.staff && props.row.canPublish) {
-    items.push(
-      selectItem(
-        props.row.effectiveAudience === 'marketplace'
-          ? 'In Stellenbörse veröffentlichen'
-          : 'Im Unternehmens-Pool veröffentlichen',
-        'publish',
-      ),
-    )
-  }
-  if (props.staff && props.row.canAssign && props.row.effectiveAssigneeName) {
-    items.push(selectItem(`Verbindlich zuweisen an ${props.row.effectiveAssigneeName}`, 'assign'))
-  }
-  return items
-})
+const actionItems = computed<PortalSelectItem[]>(() => exchangeActionItems(props.row, props.staff))
 
 const audienceItems: PortalSelectItem[] = [
   selectItem('Unternehmens-Pool', 'company'),
@@ -205,6 +176,9 @@ function onCompanyPlatformChange(checked: boolean) {
           </span>
           <strong v-if="row.amount" class="font-mono tabular-nums">{{ row.amount }}</strong>
         </div>
+        <p v-if="showPlatformPrivacyNotice" class="mt-1 text-xs text-muted">
+          Der Besprechungslink ist privat und wird nicht aus JSON übernommen · Zugang über Firmenplattform.
+        </p>
       </div>
       <div class="flex shrink-0 flex-wrap items-center gap-1.5">
         <UButton

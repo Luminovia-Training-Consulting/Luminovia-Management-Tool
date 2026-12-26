@@ -317,11 +317,12 @@ pub async fn handle_portal_bootstrap(
         Ok((status, _)) => return error_response(err_status(status), err_code(status), headers),
         Err(code) => return error_response(err_status(code), err_code(code), headers),
     };
-    let (roles, directory) = match decode_jwt_sub(&token).filter(|s| is_uuid(s)) {
-        Some(sub) => {
+    let sub = decode_jwt_sub(&token).filter(|s| is_uuid(s));
+    let (roles, directory) = match sub.as_deref() {
+        Some(uid) => {
             let query = format!(
                 "select=role&user_id=eq.{}&order=role.asc",
-                sub.to_ascii_lowercase()
+                uid.to_ascii_lowercase()
             );
             match state.caller_rest_get(&token, "user_roles", &query).await {
                 Ok(rows) => {
@@ -367,9 +368,19 @@ pub async fn handle_portal_bootstrap(
         Ok((200..=299, val)) => val,
         _ => Value::Null,
     };
-    let avatar = match state.caller_rpc(&token, "profile_avatar", &json!({})).await {
-        Ok((200..=299, val)) => val,
-        _ => Value::Null,
+    let avatar = match sub.as_deref() {
+        Some(uid) => match state
+            .caller_rpc(
+                &token,
+                "profile_avatar",
+                &json!({ "p_user_id": uid.to_ascii_lowercase() }),
+            )
+            .await
+        {
+            Ok((200..=299, val)) => val,
+            _ => Value::Null,
+        },
+        None => Value::Null,
     };
     if is_head {
         headers.insert(

@@ -363,11 +363,11 @@ pub(super) async fn render_candidate_configuration(
         }
         caddy = caddy.replace(
             public_api_line,
-            "@publicFunctions path /functions/v1/*\n\t\t\t\treverse_proxy @publicFunctions unix//run/candidate-functions/http.sock {\n\t\t\t\t\theader_up -Referer\n\t\t\t\t\ttransport http {\n\t\t\t\t\t\tdial_timeout 5s\n\t\t\t\t\t\tresponse_header_timeout 180s\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\t@publicApi path /auth/v1/* /rest/v1/* /realtime/v1/* /storage/v1/*",
+            "@publicFunctions path /functions/v1/* /rest/v1/rpc/portal_bootstrap\n\t\t\t\treverse_proxy @publicFunctions unix//run/candidate-functions/http.sock {\n\t\t\t\t\theader_up -Referer\n\t\t\t\t\ttransport http {\n\t\t\t\t\t\tdial_timeout 5s\n\t\t\t\t\t\tresponse_header_timeout 180s\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\t@publicApi path /auth/v1/* /rest/v1/* /realtime/v1/* /storage/v1/*",
         );
     }
     let api_block = if use_host_gateway {
-        "https://:8444 {\n tls /certs/cert.pem /certs/key.pem\n handle /functions/v1/* {\n  reverse_proxy unix//run/candidate-functions/http.sock\n }\n reverse_proxy api:8000\n}"
+        "https://:8444 {\n tls /certs/cert.pem /certs/key.pem\n handle /functions/v1/* {\n  reverse_proxy unix//run/candidate-functions/http.sock\n }\n handle /rest/v1/rpc/portal_bootstrap {\n  reverse_proxy unix//run/candidate-functions/http.sock\n }\n reverse_proxy api:8000\n}"
     } else {
         "https://:8444 {\n tls /certs/cert.pem /certs/key.pem\n reverse_proxy api:8000\n}"
     };

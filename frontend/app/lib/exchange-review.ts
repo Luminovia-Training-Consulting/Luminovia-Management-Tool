@@ -28,6 +28,7 @@ import { validClassroomUrl } from './course-workspace'
 import type { ExchangeDiagnostic } from './exchange-errors'
 import type { ReviewEntry } from './exchange-inspect'
 import { formatCurrencyDe, formatDateTimeDe, getDateTimeFormatter } from './format-cache'
+import { selectItem, type PortalSelectItem } from './select-items'
 import { topicLabels } from './topics'
 import { basisNames, treatmentNames } from './training-price'
 
@@ -86,6 +87,52 @@ export type ReviewRow = {
   requiredAssignment?: boolean
   matches: CourseJsonExistingMatch[]
   parallel?: string
+}
+
+export function exchangeActionSummaryLabel(action: string, row: ReviewRow, staff: boolean): string {
+  switch (action) {
+    case 'skip':
+      return 'Überspringen'
+    case 'template':
+      return 'Vorlage'
+    case 'draft':
+      return staff ? 'Entwurf' : row.offer ? 'Anfrage' : 'Kurs'
+    case 'publish':
+      return row.effectiveAudience === 'marketplace' ? 'Stellenbörse' : 'Unternehmens-Pool'
+    case 'assign':
+      return row.effectiveAssigneeName ? `Zuweisen: ${row.effectiveAssigneeName}` : 'Zuweisen'
+    default:
+      return ''
+  }
+}
+
+export function exchangeActionItems(row: ReviewRow, staff: boolean): PortalSelectItem[] {
+  const items: PortalSelectItem[] = [selectItem('Überspringen', 'skip')]
+  if (!row.requiredAssignment) {
+    items.push(selectItem('Als Vorlage übernehmen', 'template'))
+  }
+  if (row.hasRun && !row.requiredAssignment) {
+    items.push(
+      selectItem(
+        staff ? 'Als Entwurf übernehmen' : row.offer ? 'Anfrage einreichen' : 'Kurs übernehmen',
+        'draft',
+      ),
+    )
+  }
+  if (staff && row.canPublish) {
+    items.push(
+      selectItem(
+        row.effectiveAudience === 'marketplace'
+          ? 'In Stellenbörse veröffentlichen'
+          : 'Im Unternehmens-Pool veröffentlichen',
+        'publish',
+      ),
+    )
+  }
+  if (staff && row.canAssign && row.effectiveAssigneeName) {
+    items.push(selectItem(`Verbindlich zuweisen an ${row.effectiveAssigneeName}`, 'assign'))
+  }
+  return items
 }
 
 export function resolveRowCompany(
