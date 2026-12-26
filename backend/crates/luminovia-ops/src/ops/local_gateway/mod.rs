@@ -683,6 +683,11 @@ async fn dispatch_request(state: Arc<GatewayState>, request: Request<Incoming>) 
     if path == "/rest/v1/rpc/calendar_course_runs" {
         return calendar_runs::handle(state, request).await;
     }
+    if path == "/rest/v1/rpc/portal_bootstrap"
+        && matches!(*request.method(), Method::GET | Method::HEAD | Method::POST)
+    {
+        return reader_bridge::handle_portal_bootstrap(state, request).await;
+    }
     if *request.method() == Method::POST {
         match path.as_str() {
             "/rest/v1/rpc/add_resource_comment" | "/rest/v1/rpc/edit_resource_comment" => {

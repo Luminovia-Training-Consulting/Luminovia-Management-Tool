@@ -245,6 +245,147 @@ pub async fn handle_installation_capabilities(
     }
 }
 
+fn build_portal_bootstrap_payload(
+    permissions: Value,
+    capabilities: Value,
+    directory: Value,
+    preferences: Value,
+    avatar: Value,
+) -> Value {
+    json!({
+        "access": true,
+        "permissions": permissions,
+        "capabilities": capabilities,
+        "directory": directory,
+        "preferences": preferences,
+        "avatar": avatar,
+    })
+}
+
+/// Bridges `/rest/v1/rpc/portal_bootstrap` (GET/HEAD/POST) for the local gateway
+/// strictly over PostgREST HTTP with the caller's bearer JWT.
+pub async fn handle_portal_bootstrap(
+    state: Arc<GatewayState>,
+    request: Request<Incoming>,
+) -> Response<Body> {
+    let is_head = *request.method() == axum::http::Method::HEAD;
+    let is_post = *request.method() == axum::http::Method::POST;
+    let mut headers = cors_for_request(&state, request.headers());
+    secure_headers(&mut headers, None);
+    let Some(token) = bearer_token(request.headers()).map(str::to_owned) else {
+        return error_response(StatusCode::UNAUTHORIZED, "unauthorized", headers);
+    };
+    if is_post {
+        let bytes = match Limited::new(request.into_body(), MAX_READER_BODY)
+            .collect()
+            .await
+        {
+            Ok(collected) => collected.to_bytes(),
+            Err(_) => return error_response(StatusCode::BAD_REQUEST, "invalid_request", headers),
+        };
+        if !bytes.is_empty() {
+            let parsed: Value = match serde_json::from_slice(&bytes) {
+                Ok(val) => val,
+                Err(_) => {
+                    return error_response(StatusCode::BAD_REQUEST, "invalid_request", headers);
+                }
+            };
+            if !parsed.as_object().is_some_and(Map::is_empty) {
+                return error_response(StatusCode::BAD_REQUEST, "invalid_request", headers);
+            }
+        }
+    }
+    match state.caller_rpc(&token, "portal_access", &json!({})).await {
+        Ok((200..=299, Value::Bool(true))) => {}
+        Ok((401, _)) | Err(401) => {
+            return error_response(StatusCode::UNAUTHORIZED, "unauthorized", headers);
+        }
+        Ok((200..=299, Value::Bool(false))) | Ok((403, _)) | Err(403) => {
+            return error_response(StatusCode::FORBIDDEN, "forbidden", headers);
+        }
+        Ok((status, _)) => return error_response(err_status(status), err_code(status), headers),
+        Err(code) => return error_response(err_status(code), err_code(code), headers),
+    }
+    let permissions = match state
+        .caller_rpc(&token, "get_my_permissions", &json!({}))
+        .await
+    {
+        Ok((200..=299, perms @ Value::Array(_))) => perms,
+        Ok((200..=299, _)) => {
+            return error_response(StatusCode::SERVICE_UNAVAILABLE, "unavailable", headers);
+        }
+        Ok((status, _)) => return error_response(err_status(status), err_code(status), headers),
+        Err(code) => return error_response(err_status(code), err_code(code), headers),
+    };
+    let (roles, directory) = match decode_jwt_sub(&token).filter(|s| is_uuid(s)) {
+        Some(sub) => {
+            let query = format!(
+                "select=role&user_id=eq.{}&order=role.asc",
+                sub.to_ascii_lowercase()
+            );
+            match state.caller_rest_get(&token, "user_roles", &query).await {
+                Ok(rows) => {
+                    let collected: Vec<Value> = rows
+                        .into_iter()
+                        .filter_map(|r| r.get("role").cloned())
+                        .collect();
+                    (collected.clone(), Value::Array(collected))
+                }
+                Err(403) => (Vec::new(), Value::Null),
+                Err(code) => return error_response(err_status(code), err_code(code), headers),
+            }
+        }
+        None => (Vec::new(), Value::Null),
+    };
+    let is_participant = roles
+        .iter()
+        .any(|role| role.as_str() == Some("participant"));
+    let capabilities = match state
+        .caller_rpc(&token, "installation_capabilities", &json!({}))
+        .await
+    {
+        Ok((200..=299, val)) => val,
+        Ok((403, _)) | Err(403) if is_participant => {
+            match state
+                .anon_rpc("installation_capabilities", &json!({}))
+                .await
+            {
+                Ok((200..=299, val)) => val,
+                Ok((status, _)) => {
+                    return error_response(err_status(status), err_code(status), headers);
+                }
+                Err(code) => return error_response(err_status(code), err_code(code), headers),
+            }
+        }
+        Ok((status, _)) => return error_response(err_status(status), err_code(status), headers),
+        Err(code) => return error_response(err_status(code), err_code(code), headers),
+    };
+    let preferences = match state
+        .caller_rpc(&token, "dashboard_preferences", &json!({}))
+        .await
+    {
+        Ok((200..=299, val)) => val,
+        _ => Value::Null,
+    };
+    let avatar = match state.caller_rpc(&token, "profile_avatar", &json!({})).await {
+        Ok((200..=299, val)) => val,
+        _ => Value::Null,
+    };
+    if is_head {
+        headers.insert(
+            axum::http::header::CONTENT_TYPE,
+            axum::http::HeaderValue::from_static("application/json"),
+        );
+        let mut resp = Response::new(Body::empty());
+        *resp.status_mut() = StatusCode::OK;
+        *resp.headers_mut() = headers;
+        return resp;
+    }
+    let payload =
+        build_portal_bootstrap_payload(permissions, capabilities, directory, preferences, avatar);
+    json_response(StatusCode::OK, &payload, headers)
+}
+
 pub async fn handle_session_directory(
     state: Arc<GatewayState>,
     request: Request<Incoming>,
@@ -1208,6 +1349,28 @@ mod tests {
         assert_eq!(
             Value::Object(picked),
             json!({ "id": "abc", "name": "Test", "missing": null })
+        );
+    }
+
+    #[test]
+    fn portal_bootstrap_payload_matches_expected_shape() {
+        let payload = build_portal_bootstrap_payload(
+            json!(["courses.manage"]),
+            json!({ "edition": "internal", "lms_available": true }),
+            json!(["lecturer"]),
+            Value::Null,
+            Value::Null,
+        );
+        assert_eq!(
+            payload,
+            json!({
+                "access": true,
+                "permissions": ["courses.manage"],
+                "capabilities": { "edition": "internal", "lms_available": true },
+                "directory": ["lecturer"],
+                "preferences": null,
+                "avatar": null,
+            })
         );
     }
 }
