@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import type { OfferCreatorDraft } from '~/lib/job-create'
-import { selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 
 const props = withDefaults(
   defineProps<{
@@ -50,7 +50,7 @@ const items = computed<PortalSelectItem[]>(() => [
 const controlsBusy = computed(() => props.disabled || props.busy || props.loading)
 
 function onSelect(value: unknown) {
-  selectedDraftId.value = typeof value === 'string' ? value : ''
+  selectedDraftId.value = fromSelectValue(value)
   confirmingDiscard.value = false
 }
 
@@ -79,7 +79,7 @@ function onConfirmDiscard() {
     <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
       <FieldLabel label="Entwurf auswählen">
         <USelect
-          :model-value="selectedDraftId"
+          :model-value="toSelectValue(selectedDraftId)"
           :items="items"
           value-key="value"
           label-key="label"

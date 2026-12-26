@@ -105,11 +105,13 @@ const emit = defineEmits<{
 
   <UModal
     :open="!!confirmingRevokeKey"
+    :dismissible="!busy"
+    :close="!busy"
     title="API-Schlüssel widerrufen"
     :description="confirmingRevokeKey?.label || 'Ausgewählter API-Schlüssel.'"
     @update:open="
       (open) => {
-        if (!open) emit('closeRevokeKey')
+        if (!open && !busy) emit('closeRevokeKey')
       }
     "
   >
@@ -145,11 +147,13 @@ const emit = defineEmits<{
 
   <UModal
     :open="!!confirmingRevokeHook"
+    :dismissible="!busy"
+    :close="!busy"
     title="Webhook widerrufen"
     :description="confirmingRevokeHook?.destination || 'Ausgewählter Webhook.'"
     @update:open="
       (open) => {
-        if (!open) emit('closeRevokeHook')
+        if (!open && !busy) emit('closeRevokeHook')
       }
     "
   >

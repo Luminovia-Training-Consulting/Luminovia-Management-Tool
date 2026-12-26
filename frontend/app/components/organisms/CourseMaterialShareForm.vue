@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { acceptedFiles } from '~/lib/document-upload'
+import { acceptedFilesWithZip } from '~/lib/document-upload'
 import {
   audienceLabels,
   type Audience,
@@ -16,6 +16,7 @@ const props = defineProps<{
   busy: boolean
   reviewed?: ReviewedVersion[]
   upload?: { file: File; key: string; version?: string }
+  uploads?: { file: File; key: string; version?: string }[]
 }>()
 
 const chosen = defineModel<string>('chosen', { required: true })
@@ -25,6 +26,7 @@ const category = defineModel<'material' | 'report'>('category', { required: true
 defineEmits<{
   switchSource: []
   select: [file: File]
+  files: [files: File[]]
   submit: []
 }>()
 
@@ -97,13 +99,30 @@ const formattedSize = computed(() => {
       </template>
       <PortalFilePicker
         v-else
-        label="Kursdatei auswählen"
-        :accept="acceptedFiles"
+        label="Kursdatei oder ZIP-Archiv auswählen"
+        :accept="acceptedFilesWithZip"
+        multiple
         :disabled="busy"
         @select="$emit('select', $event)"
+        @files="$emit('files', $event)"
       />
+      <div v-if="uploads?.length && !reviewed" class="grid gap-1.5">
+        <div
+          v-for="item in uploads"
+          :key="item.key"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-default px-3 py-2 text-xs"
+        >
+          <span class="flex min-w-0 items-center gap-2 wrap-anywhere">
+            <UIcon name="i-lucide-paperclip" class="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+            <span class="font-medium">{{ item.file.name }}</span>
+          </span>
+          <UBadge :color="item.version ? 'success' : 'neutral'" variant="subtle">
+            {{ item.version ? 'Hochgeladen' : 'Bereit' }}
+          </UBadge>
+        </div>
+      </div>
       <div
-        v-if="upload && !reviewed"
+        v-else-if="upload && !reviewed"
         class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-default px-3 py-2 text-xs"
       >
         <span class="flex min-w-0 items-center gap-2 wrap-anywhere">
@@ -146,7 +165,7 @@ const formattedSize = computed(() => {
       color="primary"
       variant="solid"
       class="justify-self-start rounded-full"
-      :disabled="busy || (reviewed ? !chosen : !upload)"
+      :disabled="busy || (reviewed ? !chosen : !(upload || uploads?.length))"
       >{{
         reviewed
           ? 'Version freigeben'

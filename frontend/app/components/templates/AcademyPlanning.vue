@@ -172,12 +172,14 @@ async function submit() {
   </div>
   <UModal
     :open="!!mode"
+    :dismissible="!busy"
+    :close="!busy"
     :title="
       mode === 'assignment' ? 'Lehrkräfte' : mode === 'schedule' ? 'Termine bearbeiten' : 'Veröffentlichung'
     "
     :description="room.title || 'Kursverwaltung'"
     :ui="{ content: 'max-h-[92dvh] w-[min(60rem,calc(100%-2rem))] max-w-none' }"
-    @update:open="!$event && close()"
+    @update:open="!$event && !busy && close()"
   >
     <template #body>
       <div class="grid min-w-0 gap-4">

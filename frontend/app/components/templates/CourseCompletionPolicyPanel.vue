@@ -16,7 +16,7 @@ import {
   type CompletionPolicyOverview,
   type RosterCompletionEntry,
 } from '~/lib/course-completion-policy'
-import { fromSelectValue, selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 import { portalCardClass } from '~/lib/tones'
 
 const props = defineProps<{
@@ -270,7 +270,7 @@ function onConfirmAction() {
           </UFormField>
           <UFormField label="Pflichtaufgabe">
             <USelect
-              :model-value="assignmentId"
+              :model-value="toSelectValue(assignmentId)"
               :items="assignmentItems"
               value-key="value"
               label-key="label"
@@ -282,7 +282,7 @@ function onConfirmAction() {
           <template v-if="overview.framework?.competencies?.length">
             <UFormField label="Pflichtkompetenz">
               <USelect
-                :model-value="competencyId"
+                :model-value="toSelectValue(competencyId)"
                 :items="competencyItems"
                 value-key="value"
                 label-key="label"
@@ -293,7 +293,7 @@ function onConfirmAction() {
             </UFormField>
             <UFormField v-if="competencyId" label="Mindestniveau">
               <USelect
-                :model-value="minimumLevelId"
+                :model-value="toSelectValue(minimumLevelId)"
                 :items="levelItems"
                 value-key="value"
                 label-key="label"

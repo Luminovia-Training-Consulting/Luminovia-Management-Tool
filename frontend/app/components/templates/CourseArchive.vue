@@ -214,14 +214,13 @@ function onSourceChange(value: unknown) {
 function onPublishedChange(value: unknown) {
   if (value === 'all' || value === 'published' || value === 'draft') publishedFilter.value = value
 }
-function onCompanyChange(value: unknown) {
-  if (typeof value === 'string') companyFilter.value = value
-}
 </script>
 <template>
   <UButton color="neutral" variant="outline" class="rounded-full" @click="open = true">Kursarchiv</UButton>
   <UModal
-    v-model:open="open"
+    :open="open"
+    :dismissible="!busy"
+    :close="!busy"
     title="Kursarchiv"
     :description="
       isAdmin
@@ -232,6 +231,7 @@ function onCompanyChange(value: unknown) {
       content: 'max-h-[90dvh] w-[min(56rem,calc(100%-2rem))] max-w-none',
       body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
     }"
+    @update:open="(v) => !busy && (open = v)"
   >
     <template #body>
       <div class="grid gap-3 text-sm">
@@ -263,7 +263,7 @@ function onCompanyChange(value: unknown) {
             :items="companyItems"
             aria-label="Unternehmen filtern"
             :disabled="busy || review"
-            @update:model-value="onCompanyChange"
+            @update:model-value="typeof $event === 'string' && (companyFilter = $event)"
           />
         </div>
         <div v-if="activeFilters.length && !review" class="flex flex-wrap items-center gap-1.5">

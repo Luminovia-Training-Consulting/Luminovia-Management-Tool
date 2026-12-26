@@ -8,7 +8,7 @@ import {
   type TrainingBlockImportPreview,
   type TrainingBlockListItem,
 } from '~/lib/planner-blocks'
-import type { PortalSelectItem } from '~/lib/select-items'
+import { fromSelectValue, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 
 defineProps<{
   showOrgSelect: boolean
@@ -43,12 +43,12 @@ const emit = defineEmits<{
   <div class="grid gap-4">
     <FieldLabel v-if="showOrgSelect" label="Organisation">
       <USelect
-        :model-value="orgSelection"
+        :model-value="toSelectValue(orgSelection)"
         :items="companyItems"
         value-key="value"
         label-key="label"
         class="w-full"
-        @update:model-value="(v) => (orgSelection = typeof v === 'string' ? v : '')"
+        @update:model-value="(v) => (orgSelection = fromSelectValue(v))"
       />
     </FieldLabel>
     <div class="grid gap-2">

@@ -196,7 +196,18 @@ async function assign() {
 </script>
 
 <template>
-  <UModal v-model:open="open" title="Dozent:in zuordnen" :description="dialogDescription">
+  <UModal
+    :open="open"
+    :dismissible="!busy"
+    :close="!busy"
+    title="Dozent:in zuordnen"
+    :description="dialogDescription"
+    @update:open="
+      (v) => {
+        if (!busy) open = v
+      }
+    "
+  >
     <template #body>
       <form class="grid gap-3 text-sm" @submit.prevent="fetchBatch(false)">
         <div class="flex flex-wrap items-end gap-2">

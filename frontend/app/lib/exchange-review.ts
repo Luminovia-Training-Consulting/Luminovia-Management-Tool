@@ -203,7 +203,10 @@ export function localReview(
     )
     const meetingDraft = extraOverrides?.meetingLinks?.[entry.key]
     const meetingUrl = meetingDraft?.url ?? ''
-    const companyPlatform = Boolean(meetingDraft?.companyPlatform)
+    const hasConfiguredMeetingPlatform = Boolean(run?.delivery?.defaults.meeting_platform?.trim())
+    const companyPlatform = meetingDraft
+      ? Boolean(meetingDraft.companyPlatform)
+      : hasConfiguredMeetingPlatform
     const meetingReady =
       !needsMeeting || companyPlatform || Boolean(meetingUrl.trim() && validClassroomUrl(meetingUrl.trim()))
     const canSynthesizeOffer = Boolean(

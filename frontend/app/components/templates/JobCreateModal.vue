@@ -14,6 +14,7 @@ import {
   useJobCreateForm,
 } from '~/composables/jobs/useJobCreateForm'
 import { formatDateTimeDe } from '~/lib/format-cache'
+import { fromSelectValue, toSelectValue } from '~/lib/select-items'
 
 const props = withDefaults(
   defineProps<{
@@ -163,13 +164,13 @@ onScopeDispose(dispose)
           <div class="grid gap-3 sm:grid-cols-2">
             <FieldLabel v-if="companies.length" label="Organisation">
               <USelect
-                :model-value="draft.organisationId"
+                :model-value="toSelectValue(draft.organisationId)"
                 :items="companyItems"
                 value-key="value"
                 label-key="label"
                 :disabled="saving"
                 class="w-full"
-                @update:model-value="(v) => (draft.organisationId = typeof v === 'string' ? v : '')"
+                @update:model-value="(v) => (draft.organisationId = fromSelectValue(v))"
               />
             </FieldLabel>
             <FieldLabel v-if="!draft.organisationId" label="Kundenname *">

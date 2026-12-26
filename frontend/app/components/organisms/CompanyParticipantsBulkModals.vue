@@ -30,13 +30,15 @@ const emit = defineEmits<{
 <template>
   <UModal
     :open="bulkCoursesOpen"
+    :dismissible="!busy"
+    :close="!busy"
     title="Kurse für Auswahl zuweisen"
     :description="`${selectedCount} ausgewählte Teilnehmende.`"
     :ui="{
       content: 'max-h-[92dvh] w-[min(36rem,calc(100%-2rem))] max-w-none',
       body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
     }"
-    @update:open="!$event && emit('update:bulkCoursesOpen', false)"
+    @update:open="!$event && !busy && emit('update:bulkCoursesOpen', false)"
   >
     <template #body>
       <div class="grid gap-3 text-sm">
@@ -110,9 +112,11 @@ const emit = defineEmits<{
   </UModal>
   <UModal
     :open="confirmBulkRemove"
+    :dismissible="!busy"
+    :close="!busy"
     title="Ausgewählte Teilnehmende entfernen"
     :description="`${selectedCount} ausgewählte Personen.`"
-    @update:open="!$event && emit('update:confirmBulkRemove', false)"
+    @update:open="!$event && !busy && emit('update:confirmBulkRemove', false)"
   >
     <template #body>
       <p class="text-sm text-muted">Die Verknüpfung dieser Personen mit {{ companyName }} wird aufgehoben.</p>

@@ -180,13 +180,17 @@ fn is_active_systemd_state(state: &str) -> bool {
 fn native_unit_stop_timeout_secs(unit: &str) -> u64 {
     match unit {
         "luminovia-notices.service" | "luminovia-push.service" => 300,
+        "luminovia-worker@files.service" => 240,
         "luminovia-webhook.service"
         | "luminovia-invite-http.service"
         | "luminovia-deletions-http.service"
         | "luminovia-maintenance.service"
         | "luminovia-alerts.service"
         | "luminovia-publication.service"
-        | "luminovia-auth-events.service" => 90,
+        | "luminovia-auth-events.service"
+        | "luminovia-platform.service" => 90,
+        "luminovia-finance.service" => 75,
+        "luminovia-website-enquiry.service" => 60,
         _ => 30,
     }
 }

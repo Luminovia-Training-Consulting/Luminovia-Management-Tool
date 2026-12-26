@@ -66,7 +66,7 @@ export function usePortalQuery<TData, TError = unknown>(
       enabled,
       staleTime: options.staleTime ?? DEFAULT_QUERY_STALE_MS,
       gcTime: options.gcTime ?? DEFAULT_QUERY_GC_MS,
-      refetchOnReconnect: options.refetchOnReconnect,
+      refetchOnReconnect: options.refetchOnReconnect ?? false,
       refetchOnWindowFocus: options.refetchOnWindowFocus ?? false,
       placeholderData: options.keepPrevious ? keepPreviousData : options.placeholderData,
       retry,

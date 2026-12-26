@@ -400,11 +400,15 @@ export function useAdminMail(options: {
           result === 'in_progress' || result === 'queued' ? 'Versand wird verarbeitet.' : 'Versand bestätigt.'
         messageTone.value = 'success'
       }
+      if (!ctx.signal.aborted) await load({ keepFeedback: true, force: true })
     } catch {
-      message.value = 'Nicht bestätigt. Prüfe den aktuellen Zustellstatus vor einem weiteren Versuch.'
-      messageTone.value = 'destructive'
+      if (!ctx.signal.aborted) {
+        message.value = 'Nicht bestätigt. Prüfe den aktuellen Zustellstatus vor einem weiteren Versuch.'
+        messageTone.value = 'destructive'
+      }
+    } finally {
+      if (!ctx.signal.aborted) busy.value = false
     }
-    if (!ctx.signal.aborted) await load({ keepFeedback: true, force: true })
   }
 
   async function runBulkRetry() {

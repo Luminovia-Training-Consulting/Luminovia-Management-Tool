@@ -77,7 +77,7 @@ function flushSync() {
 }
 
 function scheduleSync() {
-  clearSyncTimer()
+  if (syncTimer !== undefined) return
   syncTimer = setTimeout(flushSync, Math.max(250, props.syncDebounceMs))
 }
 

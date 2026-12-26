@@ -441,6 +441,7 @@ export function usePeopleDirectory() {
     bulkError.value = ''
     roles.value = undefined
     allLoaded.value = false
+    offset.value = 0
     void load({ keepStatus: true })
   }
   function resetFilters() {
@@ -496,6 +497,7 @@ export function usePeopleDirectory() {
     noticeTone.value = 'success'
     notice.value = 'Account endgültig gelöscht.'
     allLoaded.value = false
+    offset.value = 0
     void load({ keepNotice: true })
   }
   function onSavedNotice(msg?: string, tone: 'success' | 'warning' = 'success') {
@@ -504,6 +506,7 @@ export function usePeopleDirectory() {
       noticeTone.value = tone
     }
     allLoaded.value = false
+    offset.value = 0
     void load({ keepEditing: true, keepNotice: true, keepStatus: true })
   }
   async function activate(person: Person) {
@@ -522,6 +525,7 @@ export function usePeopleDirectory() {
       if (context.signal.aborted) return
       delete status.value[person.id]
       allLoaded.value = false
+      offset.value = 0
       await load({ keepNotice: true, keepStatus: true })
     } catch (error) {
       if (!context.signal.aborted)

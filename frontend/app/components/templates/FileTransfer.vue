@@ -15,7 +15,13 @@ import {
   type Audience,
   type WorkspaceContext,
 } from '~/lib/course-workspace'
-import { acceptedFiles, uploadDocument, uploadFailure, type UploadTarget } from '~/lib/document-upload'
+import {
+  acceptedFilesWithZip,
+  collectQueuedMaterialFiles,
+  uploadDocument,
+  uploadFailure,
+  type UploadTarget,
+} from '~/lib/document-upload'
 import {
   attachmentJobs,
   currentFile,
@@ -181,51 +187,44 @@ async function loadJobs() {
   }
 }
 
-function enqueue(files: File[]) {
+async function enqueue(files: File[]) {
   if (!files.length) return
   error.value = ''
   if (props.item) {
     const single = files[0]
-    if (!single) return
-    queue.value = [{ id: safeRandomUuid(), file: single, status: 'ready' }]
+    if (single) queue.value = [{ id: safeRandomUuid(), file: single, status: 'ready' }]
     return
   }
-  const existing = new Set(
-    queue.value.map((entry) => `${entry.file.name}:${entry.file.size}:${entry.file.lastModified}`),
+  const { additions, skippedNotice } = await collectQueuedMaterialFiles(
+    files,
+    queue.value.map((entry) => entry.file),
+    !pdf.value,
+    ctx.signal,
   )
-  const additions: QueuedFile[] = []
-  for (const file of files) {
-    const signature = `${file.name}:${file.size}:${file.lastModified}`
-    if (existing.has(signature)) continue
-    existing.add(signature)
-    additions.push({ id: safeRandomUuid(), file, status: 'ready' })
+  if (skippedNotice) error.value = skippedNotice
+  if (additions.length) {
+    queue.value = [
+      ...queue.value,
+      ...additions.map((file) => ({ id: safeRandomUuid(), file, status: 'ready' as const })),
+    ]
   }
-  if (additions.length) queue.value = [...queue.value, ...additions]
 }
-
 function removeFromQueue(id: string) {
-  if (busy.value) return
-  queue.value = queue.value.filter((entry) => entry.id !== id)
+  if (!busy.value) queue.value = queue.value.filter((entry) => entry.id !== id)
 }
-
 function onDragOver(event: DragEvent) {
   if (busy.value) return
   event.preventDefault()
   dragging.value = true
 }
-
 function onDragLeave() {
   dragging.value = false
 }
-
 function onDrop(event: DragEvent) {
   event.preventDefault()
   dragging.value = false
-  if (busy.value) return
-  const dropped = Array.from(event.dataTransfer?.files ?? [])
-  enqueue(dropped)
+  if (!busy.value) void enqueue(Array.from(event.dataTransfer?.files ?? []))
 }
-
 function updateItem(id: string, patch: Partial<QueuedFile>) {
   queue.value = queue.value.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry))
 }
@@ -564,11 +563,11 @@ function setScope(value: unknown) {
       </div>
       <PortalFilePicker
         label="Datei auswählen"
-        :accept="pdf ? '.pdf' : acceptedFiles"
+        :accept="pdf ? '.pdf' : acceptedFilesWithZip"
         :multiple="!item"
         :disabled="busy"
-        @select="enqueue([$event])"
-        @files="enqueue"
+        @select="void enqueue([$event])"
+        @files="void enqueue($event)"
       />
       <p v-if="!item" class="text-xs text-muted">
         Ziehe eine oder mehrere Dateien hierher, um sie in die Upload-Warteschlange aufzunehmen.

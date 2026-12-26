@@ -6,7 +6,7 @@ import ScormPackageReviewForm from '~/components/organisms/ScormPackageReviewFor
 import ScormStaticPlayer from '~/components/organisms/ScormStaticPlayer.vue'
 import { useCourseScormMaterials } from '~/composables/courses/useCourseScormMaterials'
 import type { WorkspaceContext } from '~/lib/course-workspace'
-import { fromSelectValue, selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 import { portalCardClass } from '~/lib/tones'
 
 const ScormActiveFrame = defineAsyncComponent(() => import('~/components/organisms/ScormActiveFrame.vue'))
@@ -145,7 +145,7 @@ onBeforeUnmount(() => {
     <template v-else-if="state.catalogue.value">
       <UFormField label="SCORM-Paket auswählen">
         <USelect
-          :model-value="state.selectedId.value"
+          :model-value="toSelectValue(state.selectedId.value)"
           :items="packageItems"
           value-key="value"
           label-key="label"

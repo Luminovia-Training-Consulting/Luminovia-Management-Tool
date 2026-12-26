@@ -224,7 +224,17 @@ async function runDeleteRequest() {
       </li>
     </ul>
 
-    <UModal v-model:open="deleteOpen" title="Konto löschen beantragen">
+    <UModal
+      :open="deleteOpen"
+      :dismissible="!deleteBusy"
+      :close="!deleteBusy"
+      title="Konto löschen beantragen"
+      @update:open="
+        (v) => {
+          if (!v) closeDeleteModal()
+        }
+      "
+    >
       <template #body>
         <div class="grid gap-4 text-sm">
           <UAlert

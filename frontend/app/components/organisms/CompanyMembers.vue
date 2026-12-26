@@ -161,6 +161,18 @@ function metaFor(id: string) {
       <h3 class="font-semibold">Mitarbeitendenkonten</h3>
       <div v-if="rows.length" class="flex flex-wrap items-center gap-2">
         <UButton
+          v-if="selectableRows.length"
+          type="button"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="!!busy || loading || selectedIds.length === selectableRows.length"
+          @click="selectAll"
+        >
+          Alle auswählen
+        </UButton>
+        <UButton
           color="neutral"
           variant="outline"
           size="sm"
@@ -190,24 +202,14 @@ function metaFor(id: string) {
       </div>
     </div>
     <div
-      v-if="selectableRows.length"
+      v-if="selectedIds.length"
       class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
       role="region"
       aria-label="Sammelaktionen für Mitarbeitende"
     >
       <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
       <UButton
-        size="sm"
-        color="neutral"
-        variant="outline"
-        class="rounded-full"
-        :disabled="!!busy || loading || selectedIds.length === selectableRows.length"
-        @click="selectAll"
-      >
-        Alle auswählen
-      </UButton>
-      <UButton
-        v-if="selectedIds.length"
+        type="button"
         size="sm"
         color="neutral"
         variant="ghost"

@@ -6,6 +6,7 @@ import { useCourseTextExam } from '~/composables/courses/useCourseTextExam'
 import type { CourseWorkspace, WorkspaceContext } from '~/lib/course-workspace'
 import { portalCardClass } from '~/lib/tones'
 import { dateTime } from '../../../shared/courses/dates'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 
 const CourseTextExamAuthor = defineAsyncComponent(
   () => import('~/components/organisms/CourseTextExamAuthor.vue'),
@@ -55,11 +56,13 @@ const extraLearner = ref('')
 const extraMinutes = ref('0')
 
 const versionItems = computed(() => {
-  const list = (state.value?.versions ?? []).map((item) => ({
-    label: `${item.title} (Version ${item.revision})${item.published_at ? '' : ' · Entwurf'}`,
-    value: String(item.revision),
-  }))
-  return [{ label: 'Aktuelle Prüfung', value: '' }, ...list]
+  const list = (state.value?.versions ?? []).map((item) =>
+    selectItem(
+      `${item.title} (Version ${item.revision})${item.published_at ? '' : ' · Entwurf'}`,
+      String(item.revision),
+    ),
+  )
+  return [selectItem('Aktuelle Prüfung', ''), ...list]
 })
 const allowanceItems = computed(() =>
   (state.value?.time_allowances?.rows ?? []).map((row) => ({
@@ -149,13 +152,18 @@ function saveExtraTime() {
         label="Prüfungsversion"
       >
         <USelect
-          :model-value="revision !== undefined ? String(revision) : ''"
+          :model-value="toSelectValue(revision !== undefined ? String(revision) : '')"
           :items="versionItems"
           value-key="value"
           label-key="label"
           class="w-full sm:max-w-md"
           :disabled="busy"
-          @update:model-value="(val) => guardedNavigate(() => selectVersion(val ? Number(val) : undefined))"
+          @update:model-value="
+            (val) => {
+              const next = fromSelectValue(val)
+              guardedNavigate(() => selectVersion(next ? Number(next) : undefined))
+            }
+          "
         />
       </UFormField>
 

@@ -133,13 +133,19 @@ function format(slot: { starts_at: string; ends_at: string }) {
   >
   <UModal
     :open="open"
+    :dismissible="!busy"
+    :close="!busy"
     title="Kursserie"
     description="Nur unveröffentlichte Entwürfe ohne geschützte oder vergangene Termine lassen sich ändern."
     :ui="{
       content: 'max-h-[92dvh] w-[min(60rem,calc(100%-2rem))] max-w-none',
       body: 'min-h-0 flex-1 overflow-y-auto p-5',
     }"
-    @update:open="open = $event"
+    @update:open="
+      (v) => {
+        if (!busy) open = v
+      }
+    "
   >
     <template #body>
       <AsyncState v-if="value === undefined" :state="status" @retry="reload" />

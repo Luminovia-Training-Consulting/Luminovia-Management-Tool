@@ -5,7 +5,7 @@ import CourseMaterialShareForm from '~/components/organisms/CourseMaterialShareF
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import { portalCardClass, toneAt } from '~/lib/tones'
 import { courseFailure } from '~/lib/course-library'
-import { uploadFailure } from '~/lib/document-upload'
+import { expandMaterialZipFiles, uploadFailure } from '~/lib/document-upload'
 import {
   changeMaterial,
   mayShare,
@@ -42,6 +42,7 @@ const removing = ref('')
 const audience = ref<Audience>('staff')
 const category = ref<'material' | 'report'>('material')
 const upload = shallowRef<{ file: File; key: string; version?: string }>()
+const uploads = shallowRef<{ file: File; key: string; version?: string }[]>()
 const reviewed = shallowRef<ReviewedVersion[]>()
 const chosen = ref('')
 
@@ -70,6 +71,7 @@ watch(
   () => props.workspace,
   () => {
     upload.value = undefined
+    uploads.value = undefined
     reviewed.value = undefined
     chosen.value = ''
     removing.value = ''
@@ -79,7 +81,19 @@ watch(
 )
 
 function select(file: File) {
-  if (!busy.value) upload.value = { file, key: safeRandomUuid() }
+  void selectMany([file])
+}
+
+async function selectMany(files: File[]) {
+  if (busy.value || !files.length) return
+  error.value = ''
+  const { files: expanded, skipped } = await expandMaterialZipFiles(files, props.ctx?.signal)
+  if (skipped.length) {
+    error.value = `Übersprungene ZIP-Einträge: ${skipped.slice(0, 5).join(', ')}${skipped.length > 5 ? ' …' : ''}`
+  }
+  const items = expanded.map((file) => ({ file, key: safeRandomUuid() }))
+  upload.value = items[0]
+  uploads.value = items.length > 1 ? items : undefined
 }
 
 async function switchSource() {
@@ -110,21 +124,32 @@ async function execute(action: 'resource_remove' | 'resource_acknowledge' | 'sha
   try {
     if (action === 'share') {
       if (!props.company) return
-      const input = upload.value
-      let version = reviewed.value
-        ? reviewed.value.find((row) => row.id === chosen.value)?.id
-        : input?.version
-      if (!version) {
-        if (!input || reviewed.value) return
-        uploading = true
-        version = await uploadMaterial(scope, props.workspace, input.file, input.key)
+      const queue = uploads.value?.length ? uploads.value : upload.value ? [upload.value] : []
+      if (reviewed.value) {
+        const version = reviewed.value.find((row) => row.id === chosen.value)?.id
+        if (!version) return
+        await shareMaterial(scope, props.workspace, version, audience.value, category.value)
         scope.signal.throwIfAborted()
-        upload.value = { ...input, version }
-        uploading = false
+        notice.value = 'Datei freigegeben.'
+      } else {
+        if (!queue.length) return
+        let sharedCount = 0
+        for (let i = 0; i < queue.length; i++) {
+          const item = queue[i]!
+          let version = item.version
+          if (!version) {
+            uploading = true
+            version = await uploadMaterial(scope, props.workspace, item.file, item.key)
+            scope.signal.throwIfAborted()
+            item.version = version
+            uploading = false
+          }
+          await shareMaterial(scope, props.workspace, version, audience.value, category.value)
+          scope.signal.throwIfAborted()
+          sharedCount++
+        }
+        notice.value = sharedCount > 1 ? `${sharedCount} Dateien freigegeben.` : 'Datei freigegeben.'
       }
-      await shareMaterial(scope, props.workspace, version, audience.value, category.value)
-      scope.signal.throwIfAborted()
-      notice.value = 'Datei freigegeben.'
     } else {
       await changeMaterial(scope, props.workspace, id, action)
       scope.signal.throwIfAborted()
@@ -191,8 +216,10 @@ async function execute(action: 'resource_remove' | 'resource_acknowledge' | 'sha
       :busy="busy"
       :reviewed="reviewed"
       :upload="upload"
+      :uploads="uploads"
       @switch-source="switchSource"
       @select="select"
+      @files="selectMany"
       @submit="execute('share')"
     />
   </UCard>

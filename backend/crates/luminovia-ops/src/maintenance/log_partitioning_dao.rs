@@ -202,9 +202,12 @@ BEGIN\n\
     IF pol.qual IS NULL AND pol.with_check IS NULL THEN\n\
       RAISE EXCEPTION 'Refusing to replay unconstrained policy % on {schema}.{table}', pol.policyname;\n\
     END IF;\n\
-    SELECT string_agg(\n\
-             CASE WHEN r = 'public' THEN 'PUBLIC' ELSE quote_ident(r) END,\n\
-             ', '\n\
+    SELECT COALESCE(\n\
+             string_agg(\n\
+               CASE WHEN r = 'public' THEN 'PUBLIC' ELSE quote_ident(r) END,\n\
+               ', '\n\
+             ),\n\
+             'PUBLIC'\n\
            )\n\
       INTO v_roles\n\
       FROM unnest(pol.roles) AS r;\n\

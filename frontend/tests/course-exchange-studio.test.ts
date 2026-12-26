@@ -179,8 +179,9 @@ describe('course exchange studio helpers', () => {
     expect(rev.rows[2]?.canAssign).toBe(false)
 
     expect(rev.rows[3]?.canSynthesizeOffer).toBe(true)
-    expect(rev.rows[3]?.canPublish).toBe(false)
-    expect(rev.rows[3]?.canAssign).toBe(false)
+    expect(rev.rows[3]?.companyPlatform).toBe(true)
+    expect(rev.rows[3]?.canPublish).toBe(true)
+    expect(rev.rows[3]?.canAssign).toBe(true)
 
     const mismatchRev = localReview([entries[1]!], staffAccess, orgAlpha)
     expect(mismatchRev.rows[0]?.companyMismatch).toBe(true)

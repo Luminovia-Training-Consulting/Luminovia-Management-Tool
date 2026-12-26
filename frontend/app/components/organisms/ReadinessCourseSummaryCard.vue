@@ -82,6 +82,15 @@ function ringStroke(state: string) {
     </p>
     <nav class="flex flex-wrap gap-2" aria-label="Kursaktionen">
       <UButton
+        :to="{ path: '/courses', query: { run: id, view: 'course' } }"
+        color="primary"
+        variant="solid"
+        icon="i-lucide-book-open"
+        class="rounded-full"
+      >
+        Kurs öffnen
+      </UButton>
+      <UButton
         :to="{ path: '/courses', query: { run: id, view: 'course', section: 'dates' } }"
         color="primary"
         variant="soft"
@@ -93,9 +102,9 @@ function ringStroke(state: string) {
       <UButton
         :to="{ path: '/courses', query: { run: id, view: 'course', section: 'materials' } }"
         color="warning"
-        variant="outline"
+        variant="soft"
         icon="i-lucide-folder-open"
-        class="rounded-full border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
+        class="rounded-full"
       >
         Materialien
       </UButton>

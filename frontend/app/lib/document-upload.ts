@@ -29,6 +29,148 @@ export type UploadTarget = (
 ) & { replaceId?: string }
 
 export const acceptedFiles = '.pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx,.pptx'
+export const acceptedFilesWithZip = `${acceptedFiles},.zip`
+
+const MATERIAL_MIME_BY_EXT: Record<string, string> = {
+  pdf: 'application/pdf',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  txt: 'text/plain',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+}
+const MAX_ZIP_ARCHIVE_BYTES = 50 * 1024 * 1024
+const MAX_ZIP_EXTRACTED_BYTES = 100 * 1024 * 1024
+const MAX_ZIP_EXTRACTED_FILES = 50
+
+async function readFileAsUint8Array(file: File): Promise<Uint8Array> {
+  if (typeof file.arrayBuffer === 'function') {
+    const buf = await file.arrayBuffer()
+    if (buf.byteLength === file.size) return new Uint8Array(buf)
+  }
+  return await new Promise<Uint8Array>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(reader.error ?? new Error('file_read'))
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) resolve(new Uint8Array(reader.result))
+      else reject(new Error('file_read'))
+    }
+    reader.readAsArrayBuffer(file)
+  })
+}
+
+export async function expandMaterialZipFiles(
+  files: File[],
+  signal?: AbortSignal,
+): Promise<{ files: File[]; skipped: string[] }> {
+  const expanded: File[] = []
+  const skipped: string[] = []
+  let hasZip = false
+  for (const file of files) {
+    if (file.name.toLowerCase().endsWith('.zip')) {
+      hasZip = true
+      break
+    }
+  }
+  if (!hasZip) return { files: [...files], skipped }
+
+  const { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } = await import('@zip.js/zip.js')
+  let totalExtractedBytes = 0
+
+  for (const file of files) {
+    signal?.throwIfAborted()
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      expanded.push(file)
+      continue
+    }
+    if (file.size < 4 || file.size > MAX_ZIP_ARCHIVE_BYTES) {
+      skipped.push(file.name)
+      continue
+    }
+    const bytes = await readFileAsUint8Array(file)
+    const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false })
+    try {
+      const entries = await reader.getEntries()
+      for (const entry of entries) {
+        signal?.throwIfAborted()
+        if (entry.directory) continue
+        const normalized = entry.filename.replace(/\\/g, '/')
+        const segments = normalized.split('/').filter(Boolean)
+        const base = segments.at(-1) ?? ''
+        if (
+          !base ||
+          segments.some((seg) => seg === '..' || seg === '.' || seg === '__MACOSX') ||
+          base.startsWith('.')
+        ) {
+          skipped.push(entry.filename)
+          continue
+        }
+        const ext = base.split('.').pop()?.toLowerCase() ?? ''
+        const mime = MATERIAL_MIME_BY_EXT[ext]
+        if (!mime) {
+          skipped.push(base)
+          continue
+        }
+        if (expanded.length >= MAX_ZIP_EXTRACTED_FILES) {
+          skipped.push(base)
+          continue
+        }
+        const declared = entry.uncompressedSize ?? 0
+        if (declared > MAX_ZIP_EXTRACTED_BYTES || totalExtractedBytes + declared > MAX_ZIP_EXTRACTED_BYTES) {
+          skipped.push(base)
+          continue
+        }
+        if (!entry.getData) {
+          skipped.push(base)
+          continue
+        }
+        const data = await entry.getData(new Uint8ArrayWriter(), { signal })
+        if (data.byteLength < 1 || totalExtractedBytes + data.byteLength > MAX_ZIP_EXTRACTED_BYTES) {
+          skipped.push(base)
+          continue
+        }
+        totalExtractedBytes += data.byteLength
+        expanded.push(
+          new File([data as BlobPart], base.slice(0, 160), {
+            type: mime,
+            lastModified: file.lastModified,
+          }),
+        )
+      }
+    } catch {
+      skipped.push(file.name)
+    } finally {
+      await reader.close().catch(() => {})
+    }
+  }
+  return { files: expanded, skipped }
+}
+
+export async function collectQueuedMaterialFiles(
+  files: File[],
+  existing: File[],
+  expandZip: boolean,
+  signal?: AbortSignal,
+): Promise<{ additions: File[]; skippedNotice: string }> {
+  const { files: expanded, skipped } = expandZip
+    ? await expandMaterialZipFiles(files, signal)
+    : { files, skipped: [] as string[] }
+  const seen = new Set(existing.map((file) => `${file.name}:${file.size}:${file.lastModified}`))
+  const additions: File[] = []
+  for (const file of expanded) {
+    const signature = `${file.name}:${file.size}:${file.lastModified}`
+    if (seen.has(signature)) continue
+    seen.add(signature)
+    additions.push(file)
+  }
+  const skippedNotice = skipped.length
+    ? `Übersprungene ZIP-Einträge: ${skipped.slice(0, 5).join(', ')}${skipped.length > 5 ? ' …' : ''}`
+    : ''
+  return { additions, skippedNotice }
+}
 
 export async function uploadDocument(
   client: SupabaseClient,

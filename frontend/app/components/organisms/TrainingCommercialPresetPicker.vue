@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import { selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 import type { CommercialPreset } from '~/lib/training-price'
 
 const props = withDefaults(
@@ -81,7 +81,7 @@ watch(selectedId, () => {
 })
 
 function onSelect(value: unknown) {
-  selectedId.value = typeof value === 'string' ? value : ''
+  selectedId.value = fromSelectValue(value)
 }
 
 function onToggle(open: boolean) {
@@ -123,7 +123,7 @@ function onConfirmArchive() {
     <div class="grid gap-3" :class="manageable ? 'sm:grid-cols-2' : ''">
       <FieldLabel label="Vorlage wählen" :hint="!manageable ? hint : undefined">
         <USelect
-          :model-value="selectedId"
+          :model-value="toSelectValue(selectedId)"
           :items="items"
           value-key="value"
           label-key="label"
