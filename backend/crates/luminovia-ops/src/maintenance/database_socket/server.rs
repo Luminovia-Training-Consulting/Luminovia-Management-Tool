@@ -47,8 +47,6 @@ const COMMAND: &[&str] = &[
     "-c",
     "pg_stat_statements.track=top",
     "-c",
-    "lock_timeout=2000ms",
-    "-c",
     "idle_in_transaction_session_timeout=15000ms",
 ];
 const LEGACY_COMMAND: &[&str] = &[

@@ -71,6 +71,68 @@ const SFC_LOC_RATCHET: Record<string, number> = {
   'app/components/organisms/JobBoardColumn.vue': 404,
   'app/components/templates/CourseCreator.vue': 401,
 }
+interface TemplateAstProp {
+  type: number
+  name: string
+  arg?: { type: number; content?: string }
+}
+interface TemplateAstNode {
+  type: number
+  tag?: string
+  props?: TemplateAstProp[]
+  children?: TemplateAstNode[]
+  branches?: TemplateAstNode[]
+  loc?: { start: { line: number } }
+}
+const hasTemplateProp = (node: TemplateAstNode, name: string) =>
+  (node.props ?? []).some(
+    (prop) =>
+      (prop.type === 6 && prop.name === name) ||
+      (prop.type === 7 && prop.name === 'bind' && prop.arg?.type === 4 && prop.arg.content === name),
+  )
+const checkFormButtons = (node: TemplateAstNode, inForm: boolean, fail: (reason: string) => void) => {
+  const isForm = node.type === 1 && (node.tag === 'form' || node.tag === 'UForm' || node.tag === 'u-form')
+  if (
+    inForm &&
+    node.type === 1 &&
+    (node.tag === 'UButton' || node.tag === 'u-button') &&
+    !hasTemplateProp(node, 'type') &&
+    !hasTemplateProp(node, 'to') &&
+    !hasTemplateProp(node, 'href')
+  ) {
+    const line = node.loc?.start.line ?? 0
+    fail(`UButton inside form at line ${line} must specify explicit type="submit" or type="button"`)
+  }
+  const nextInForm = inForm || isForm
+  for (const child of node.children ?? []) checkFormButtons(child, nextInForm, fail)
+  for (const branch of node.branches ?? []) checkFormButtons(branch, nextInForm, fail)
+}
+const checkRouterScrollGuard = (routerFile: string, fail: (reason: string) => void) => {
+  const source = readFileSync(routerFile, 'utf8')
+  const match = /\bscrollBehavior\s*\([^)]*\)\s*\{/.exec(source)
+  if (!match) {
+    fail('Missing scrollBehavior handler')
+    return
+  }
+  const bodyStart = match.index + match[0].length
+  let depth = 1
+  let bodyEnd = bodyStart
+  while (bodyEnd < source.length && depth > 0) {
+    if (source[bodyEnd] === '{') depth++
+    else if (source[bodyEnd] === '}') depth--
+    bodyEnd++
+  }
+  const body = source
+    .slice(bodyStart, Math.max(bodyStart, bodyEnd - 1))
+    .replace(/\/\/[^\n]*/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+  if (
+    !/if\s*\(\s*(?:to\.path\s*===\s*from\.path|from\.path\s*===\s*to\.path)\s*\)\s*return\s+false\b/.test(
+      body,
+    )
+  )
+    fail('scrollBehavior must guard same-path query updates (if (to.path === from.path) return false)')
+}
 const seenRatchet = new Set<string>()
 const failures: string[] = []
 for (const file of readdirSync(root, { recursive: true })) {
@@ -91,6 +153,8 @@ for (const file of readdirSync(root, { recursive: true })) {
   const { descriptor, errors } = parse(source, { filename: file })
   for (const error of errors) fail(error.message)
   if (descriptor.template && !errors.length) {
+    if (descriptor.template.ast)
+      checkFormButtons(descriptor.template.ast as unknown as TemplateAstNode, false, fail)
     const result = compileTemplate({
       source: descriptor.template.content,
       filename: file,
@@ -124,8 +188,12 @@ for (const file of readdirSync(root, { recursive: true })) {
     if (layers.indexOf(match[1]) > layers.indexOf(layer)) fail('Upward dependency on ' + match[1])
   }
 }
+const routerOptionsPath = resolve(root, 'router.options.ts')
+checkRouterScrollGuard(routerOptionsPath, (reason) => failures.push('app/router.options.ts ' + reason))
 for (const entry of Object.keys(SFC_LOC_RATCHET)) {
   if (!seenRatchet.has(entry)) failures.push(`${entry} missing from disk; remove from SFC_LOC_RATCHET`)
 }
 if (failures.length) throw Error(failures.join('\n'))
-console.log('Vue component boundaries, primitives, thin pages, SFC ratchet and tokens checked')
+console.log(
+  'Vue component boundaries, primitives, form button types, scroll guard, thin pages, SFC ratchet and tokens checked',
+)

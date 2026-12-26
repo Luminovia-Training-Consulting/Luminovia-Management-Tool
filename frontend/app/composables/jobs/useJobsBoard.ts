@@ -800,6 +800,8 @@ export function useJobsBoard() {
         !showAside ||
         !reviewState ||
         reviewState === 'accepted' ||
+        !rolesLoaded.value ||
+        !hasTeachingRole(roles.value) ||
         !portal ||
         !authSession.value
       ) {

@@ -131,7 +131,9 @@ function submit() {
               "
           /></label>
           <UButton type="submit">Hinweise speichern</UButton>
-          <UButton color="neutral" variant="outline" @click="values = undefined">Abbrechen</UButton>
+          <UButton type="button" color="neutral" variant="outline" @click="values = undefined"
+            >Abbrechen</UButton
+          >
         </fieldset>
       </form>
       <p v-if="error" role="alert">{{ error }}</p>

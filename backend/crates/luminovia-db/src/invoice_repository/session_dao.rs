@@ -85,16 +85,13 @@ pub(super) async fn begin(
     local_context!(
         &mut *tx,
         "role" => @fixed:"authenticated",
-        "statement_timeout" => @fixed:"3000ms",
+        "statement_timeout" => @fixed:"8000ms",
         "lock_timeout" => @fixed:"2000ms",
         "idle_in_transaction_session_timeout" => @fixed:"15000ms",
         "DateStyle" => @fixed:"ISO, YMD",
         "jit" => @fixed:"off",
         "random_page_cost" => @fixed:"1.1",
-        "work_mem" => @fixed:"8MB",
-        "join_collapse_limit" => @fixed:"4",
-        "from_collapse_limit" => @fixed:"4",
-        "plan_cache_mode" => @fixed:"force_generic_plan"
+        "work_mem" => @fixed:"8MB"
     )
     .await?;
     Ok(tx)
@@ -123,9 +120,6 @@ pub(super) async fn begin_request(
         "jit" => @fixed:"off",
         "random_page_cost" => @fixed:"1.1",
         "work_mem" => @fixed:"8MB",
-        "join_collapse_limit" => @fixed:"4",
-        "from_collapse_limit" => @fixed:"4",
-        "plan_cache_mode" => @fixed:"force_generic_plan",
         "request.jwt.claims" => @fixed:claims,
         "request.path" => @fixed:path,
         "request.method" => @fixed:"POST"

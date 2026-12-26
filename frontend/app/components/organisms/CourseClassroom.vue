@@ -7,14 +7,14 @@ import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import { portalCardClass } from '~/lib/tones'
 const props = defineProps<{ room: CourseWorkspace; zone: string | null; busy: boolean; locked: boolean }>()
 defineEmits<{ change: [action: ClassroomChange] }>()
-const editing = ref(false)
-const url = ref(props.room.link?.url ?? '')
-const company = ref(!!props.room.link?.company_platform)
-const contact = ref(props.room.selectedContact ?? '')
-const label = ref('')
-const visible = ref(false)
-const checkIn = ref('')
-const body = ref(props.room.notebook?.body ?? '')
+const editing = ref(false),
+  label = ref(''),
+  visible = ref(false),
+  checkIn = ref('')
+const url = ref(props.room.link?.url ?? ''),
+  company = ref(!!props.room.link?.company_platform)
+const contact = ref(props.room.selectedContact ?? ''),
+  body = ref(props.room.notebook?.body ?? '')
 const rating = ref(props.room.feedback ? String(props.room.feedback.rating) : '')
 const comment = ref(props.room.feedback?.comment ?? '')
 const contactItems = computed(() => [
@@ -57,6 +57,10 @@ function statusColor(value: string | null | undefined): 'success' | 'error' | 'w
   if (value === 'reported') return 'info'
   return 'neutral'
 }
+const hasRoomContent = (r: CourseWorkspace) =>
+  [r.notebook, r.summary, r.completion, r.feedback !== undefined, r.link, r.contact].some(Boolean) ||
+  [r.access.manager, r.registerSessions.length, r.contacts.length, r.preparation.length].some(Boolean) ||
+  r.sessions.length > 0
 </script>
 <template>
   <UAlert
@@ -180,6 +184,7 @@ function statusColor(value: string | null | undefined): 'success' | 'error' | 'w
             einzelner Termine.
           </p>
           <UButton
+            type="button"
             color="neutral"
             variant="outline"
             class="justify-self-start rounded-full"
@@ -210,7 +215,12 @@ function statusColor(value: string | null | undefined): 'success' | 'error' | 'w
               "
               >{{ !company && !url.trim() ? 'LMS-Zugang entfernen' : 'LMS-Zugang speichern' }}</UButton
             >
-            <UButton color="neutral" variant="ghost" class="rounded-full" @click="editing = false"
+            <UButton
+              type="button"
+              color="neutral"
+              variant="ghost"
+              class="rounded-full"
+              @click="editing = false"
               >Abbrechen</UButton
             >
           </div>
@@ -301,6 +311,7 @@ function statusColor(value: string | null | undefined): 'success' | 'error' | 'w
         </label>
         <div class="flex flex-wrap gap-2">
           <UButton
+            type="button"
             color="neutral"
             variant="outline"
             class="rounded-full"
@@ -438,19 +449,7 @@ function statusColor(value: string | null | undefined): 'success' | 'error' | 'w
       </p>
     </PortalDisclosure>
     <UAlert
-      v-if="
-        !room.registerSessions.length &&
-        !room.notebook &&
-        !room.summary &&
-        !room.completion &&
-        room.feedback === undefined &&
-        !room.link &&
-        !room.contact &&
-        !room.contacts.length &&
-        !room.access.manager &&
-        !room.preparation.length &&
-        !room.sessions.length
-      "
+      v-if="!hasRoomContent(room)"
       color="neutral"
       variant="subtle"
       role="status"

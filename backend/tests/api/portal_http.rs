@@ -148,6 +148,31 @@ async fn api_portal_http() {
         let owner_headers = test_actor_headers(&owner, &fixture.recovery_endpoints.app_origin)?;
         let peer_headers = test_actor_headers(&peer, &fixture.recovery_endpoints.app_origin)?;
 
+        let bootstrap = http_request(
+            &http,
+            &fixture.url,
+            Method::POST,
+            "/rest/v1/rpc/portal_bootstrap",
+            &owner_headers,
+            Some(json!({})),
+        )
+        .await?
+        .json(200)?;
+        assert_eq!(bootstrap["access"], true);
+        assert_eq!(bootstrap["capabilities"]["edition"], "internal");
+        assert!(
+            bootstrap["permissions"]
+                .as_array()
+                .is_some_and(|p| !p.is_empty()),
+            "expected non-empty permissions in {bootstrap}"
+        );
+        assert!(
+            bootstrap["directory"]
+                .as_array()
+                .is_some_and(|r| r.iter().any(|v| v == "lecturer")),
+            "expected lecturer role in bootstrap directory {bootstrap}"
+        );
+
         let prefix = "/functions/v1/portal-api/v1/";
         let list = format!("{prefix}saved_job_views");
         let update = format!("{prefix}save_job_view");

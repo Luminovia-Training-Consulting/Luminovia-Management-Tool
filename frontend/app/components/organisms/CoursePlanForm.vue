@@ -123,8 +123,7 @@ function applyImportedBlock(payload: PlannerBlockInsertPayload) {
 <template>
   <fieldset class="grid min-w-0 gap-4 text-sm">
     <template v-if="!editing">
-      <div class="grid gap-1.5">
-        <label class="font-medium">Firma</label>
+      <UFormField label="Firma">
         <USelectMenu
           v-model:open="companyOpen"
           v-model:search-term="companySearch"
@@ -135,6 +134,7 @@ function applyImportedBlock(payload: PlannerBlockInsertPayload) {
           :loading="loading"
           :placeholder="series ? 'Firma auswählen' : 'Ohne Firma'"
           :search-input="{ placeholder: 'Firma suchen …' }"
+          role="combobox"
           class="w-full"
           @update:model-value="changeCompany"
         >
@@ -155,9 +155,8 @@ function applyImportedBlock(payload: PlannerBlockInsertPayload) {
             </div>
           </template>
         </USelectMenu>
-      </div>
-      <div class="grid gap-1.5">
-        <label class="font-medium">Kursvorlage</label>
+      </UFormField>
+      <UFormField label="Kursvorlage">
         <USelectMenu
           v-model:open="templateOpen"
           v-model:search-term="templateSearch"
@@ -168,6 +167,7 @@ function applyImportedBlock(payload: PlannerBlockInsertPayload) {
           :loading="loading"
           placeholder="Vorlage auswählen"
           :search-input="{ placeholder: 'Vorlage suchen …' }"
+          role="combobox"
           class="w-full"
           @update:model-value="draft.template = fromSelectValue($event)"
         >
@@ -188,7 +188,7 @@ function applyImportedBlock(payload: PlannerBlockInsertPayload) {
             </div>
           </template>
         </USelectMenu>
-      </div>
+      </UFormField>
       <p v-if="loading" role="status">Auswahl wird geladen …</p>
       <p v-if="!loading && !eligible.length" class="text-muted">
         Keine passende Vorlage. Bitte die Firma auswählen oder unter Vorlagen eine Kursvorlage anlegen.

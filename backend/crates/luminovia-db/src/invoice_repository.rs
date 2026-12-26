@@ -1363,7 +1363,7 @@ impl InvoiceRepository {
         ) {
             "15000ms"
         } else {
-            "3000ms"
+            "8000ms"
         };
         let id = session.actor.to_string();
         let claims = serde_json::json!({"sub":id,"role":"authenticated","aal":session.assurance,"session_id":session.session_id}).to_string();

@@ -50,6 +50,8 @@ test('Own expense with verified receipt and partial approval of a different lect
     switch (name) {
       case 'session_directory':
         return reply(['admin', 'lecturer'])
+      case 'access':
+        return reply({ can_admin: false, kinds: [] })
       case 'personal_calendar_window':
         return reply({ items: [], has_more: false })
       case 'commercial_access':

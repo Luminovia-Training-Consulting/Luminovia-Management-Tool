@@ -271,11 +271,11 @@ test('participant overview panel and modernized tabbed LMS course room', async (
     '/my-reviews',
   )
   await expect(overview.getByRole('link', { name: /Chats/ })).toHaveAttribute('href', '/chat')
-  await expect(overview.getByRole('link', { name: /Forum/ })).toHaveAttribute('href', '/chats/forum')
+  await expect(overview.getByRole('link', { name: /Forum/ })).toHaveCount(0)
   await expect(overview.getByText('Offene Unternehmenseinladungen')).toBeVisible()
   await overview.getByRole('button', { name: 'Einladung annehmen' }).click()
   await expect(overview.getByText('Einladung von Nordlicht GmbH wurde angenommen.')).toBeVisible()
-  await expect(overview.locator('progress')).toHaveAttribute('value', '2')
+  await expect(overview.getByRole('progressbar', { name: '50%' })).toHaveAttribute('aria-valuenow', '2')
   await expect(overview.getByRole('link', { name: 'Aufgaben' })).toHaveAttribute(
     'href',
     `/lms?run=${runId}&section=assignments`,

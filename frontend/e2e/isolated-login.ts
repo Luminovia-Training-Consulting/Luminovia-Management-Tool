@@ -40,7 +40,9 @@ export async function signIn(
       case 'dashboard_preferences':
       case 'session_directory':
       case 'get_my_calendar_color_preferences':
+      case 'course_library':
         if (customOverview || new URL(page.url()).pathname !== '/') return route.fallback()
+        if (path === 'course_library') return reply([])
         if (path === 'session_directory') {
           const lookup = route.request().postDataJSON()?.p_lookup
           if (lookup === 'roles') return reply([])
@@ -81,6 +83,22 @@ export async function signIn(
         return reply(true)
       case 'get_my_permissions':
         return reply(permissions)
+      case 'portal_bootstrap':
+        if (customOverview || customInstallation) return reply(null)
+        return reply({
+          access: true,
+          permissions,
+          capabilities: { edition: 'internal', lms_available: true },
+          directory: null,
+          preferences: null,
+          avatar: null,
+        })
+      case 'events':
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/event-stream',
+          body: ': ok\n\n',
+        })
       default:
         return route.fallback()
     }

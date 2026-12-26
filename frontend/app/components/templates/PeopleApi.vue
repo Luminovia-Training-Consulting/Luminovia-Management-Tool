@@ -16,11 +16,7 @@ import type { PeopleContext } from '~/lib/people-details'
 import { portalCardClass } from '~/lib/tones'
 import PortalToggleGroup, { type ToggleGroupChoice } from '~/components/atoms/PortalToggleGroup.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-const { ctx, person, inDialog } = defineProps<{
-  ctx: PeopleContext
-  person: Person
-  inDialog?: boolean
-}>()
+const { ctx, person, inDialog } = defineProps<{ ctx: PeopleContext; person: Person; inDialog?: boolean }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const runtimeConfig = useRuntimeConfig()
 const current = shallowRef<AccountApi>(),
@@ -36,10 +32,10 @@ const review = ref<'scopes' | 'issue' | 'revoke' | 'bulk-revoke'>(),
   credential = ref('')
 const tokenFilter = ref<'all' | 'active' | 'revoked'>('all')
 const selectedTokenIds = shallowRef<string[]>([])
-const copiedToken = ref(false)
-const copiedCurl = ref(false)
-let copyTokenTimer: ReturnType<typeof setTimeout> | undefined
-let copyCurlTimer: ReturnType<typeof setTimeout> | undefined
+const copiedToken = ref(false),
+  copiedCurl = ref(false)
+let copyTokenTimer: ReturnType<typeof setTimeout> | undefined,
+  copyCurlTimer: ReturnType<typeof setTimeout> | undefined
 const names = { 'planning.read': 'Planung lesen', 'planning.write': 'Planung bearbeiten' }
 const activeTokens = computed(() => (current.value?.tokens ?? []).filter((item) => !item.revoked_at))
 const revokedTokens = computed(() => (current.value?.tokens ?? []).filter((item) => Boolean(item.revoked_at)))
@@ -188,9 +184,7 @@ async function request(write = false) {
         message.value = ok
           ? `${ok} Schlüssel widerrufen, ${errCount} fehlgeschlagen. Bitte Stand prüfen.`
           : `${errCount} Schlüssel konnten nicht widerrufen werden.`
-      } else if (ok) {
-        message.value = `${ok} Schlüssel widerrufen.`
-      }
+      } else if (ok) message.value = `${ok} Schlüssel widerrufen.`
     }
     draft.value = [...current.value!.scopes]
     grants.value = []
@@ -398,7 +392,13 @@ onUnmounted(() => {
             :disabled="busy || !grants.length || !label.trim()"
             >Schlüssel erstellen</UButton
           >
-          <UButton color="neutral" variant="outline" class="rounded-full" :disabled="busy" @click="resetForm"
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="resetForm"
             >Abbrechen</UButton
           >
         </div>

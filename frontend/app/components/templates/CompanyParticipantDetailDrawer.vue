@@ -84,6 +84,7 @@ const onOpenChange = (next: boolean) => {
               <UButton
                 v-if="d.referenceStale.value"
                 v-bind="DRAWER_UI.outline"
+                type="button"
                 label="Aktuellen Stand übernehmen"
                 @click="d.referenceDraft.value = null"
               />

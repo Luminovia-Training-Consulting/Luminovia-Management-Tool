@@ -65,9 +65,11 @@ const itemCount = computed(() => Math.max(1, Math.floor(props.count ?? defaultCo
 const loadingLabel = computed(() => props.message || states.loading[0])
 const emptyDescription = computed(() => props.message ?? (props.title ? undefined : states.empty[0]))
 const refId = computed(() =>
-  props.state === 'unavailable' || props.state === 'denied'
+  props.state === 'unavailable'
     ? (normalizeRequestId(props.requestId) ?? getRecentErrorRequestId())
-    : undefined,
+    : props.state === 'denied'
+      ? normalizeRequestId(props.requestId)
+      : undefined,
 )
 const rootClass = computed(() =>
   props.state === 'loading' && props.variant === 'inline'

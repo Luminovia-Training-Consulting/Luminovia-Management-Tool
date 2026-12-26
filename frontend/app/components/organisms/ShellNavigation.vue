@@ -173,7 +173,11 @@ onMounted(() => {
             >
               <UIcon :name="item.icon ?? 'i-lucide-circle'" class="size-4 shrink-0" />
             </span>
-            <span :class="collapsed ? 'sr-only' : 'min-w-0 text-start wrap-anywhere'">{{ item.label }}</span>
+            <span
+              :title="collapsed ? undefined : item.label"
+              :class="collapsed ? 'sr-only' : 'min-w-0 truncate text-start'"
+              >{{ item.label }}</span
+            >
             <UBadge
               v-if="item.badge !== undefined"
               color="neutral"

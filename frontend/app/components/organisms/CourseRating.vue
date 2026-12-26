@@ -147,6 +147,7 @@ watch(
         </UButton>
         <UButton
           v-if="previous"
+          type="button"
           color="neutral"
           variant="outline"
           class="rounded-full"

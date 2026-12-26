@@ -107,6 +107,7 @@ function setClaimChecked(id: string, checked: boolean) {
       <template v-else-if="selected"
         ><p class="text-muted wrap-anywhere">{{ selected }}</p>
         <UButton
+          type="button"
           color="primary"
           variant="soft"
           class="rounded-full"

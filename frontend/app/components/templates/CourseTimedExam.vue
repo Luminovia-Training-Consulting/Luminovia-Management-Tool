@@ -168,6 +168,7 @@ function confirmFinalSubmit() {
             </UButton>
             <UButton
               v-if="readyVersion && !selectedFile"
+              type="button"
               color="primary"
               variant="solid"
               icon="i-lucide-send"

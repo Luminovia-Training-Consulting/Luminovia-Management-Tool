@@ -10,6 +10,7 @@ import { membershipCompanies } from '~/lib/company-contracts'
 import { companyLimit } from '~/lib/company-directory'
 import { canManageTemplates, mayPlan, planCompanies } from '~/lib/course-planning'
 import { downloadCsv } from '~/lib/csv-export'
+import { deletionAccess } from '~/lib/entity-removal'
 import { deCollator } from '~/lib/format-cache'
 import { sessionRequest } from '~/lib/order-request'
 import { fetchPortalQuery, invalidateDomainQueries } from '~/lib/query-client'
@@ -34,7 +35,6 @@ import {
   mayReview,
   resumeTemplate,
   reviewTemplate,
-  templateAccess,
   templateAttempt,
   templateFailure,
   templateOperations,
@@ -238,17 +238,21 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       // Owner names are decorative; rows fall back to the generic company badge.
     }
   }
-  async function loadAuthority(ctx: TemplateContext) {
+  async function loadAuthority(ctx: TemplateContext, explicit = false) {
     try {
-      const access = await templateAccess(ctx)
+      const access = await deletionAccess(ctx)
+      if (ctx.signal.aborted) return
       if (!access.kinds.includes('course_template')) return
       const operations = await templateOperations(ctx)
       if (!ctx.signal.aborted) {
         authority.value = access
         pending.value = operations
+        accessError.value = ''
       }
     } catch (error) {
-      if (!ctx.signal.aborted) accessError.value = explanations[templateFailure(error)]
+      if (ctx.signal.aborted) return
+      authority.value = undefined
+      if (explicit) accessError.value = explanations[templateFailure(error)]
     }
   }
   watch(
@@ -265,9 +269,14 @@ export function useTemplateDirectory(initialSearch?: () => string) {
         activeScopeKey === scopeKey &&
         previousValues[2] !== currentRetry &&
         rows.value.length > 0
-      activeScopeKey = scopeKey
       const keepState = preserveOnReload
       preserveOnReload = false
+      const explicitAuthorityCheck =
+        previousValues !== undefined &&
+        activeScopeKey === scopeKey &&
+        previousValues[2] !== currentRetry &&
+        !keepState
+      activeScopeKey = scopeKey
       select()
       editor.value = undefined
       if (!usedInitialSearch) {
@@ -299,7 +308,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       }
       context = { client, session: session.value, signal: controller.signal }
       void load(true, isRetryOnly || keepState)
-      void loadAuthority(context)
+      void loadAuthority(context, explicitAuthorityCheck)
       if (!isRetryOnly || !owners.value.size) void loadOwners(context)
     },
     { immediate: true, flush: 'sync' },

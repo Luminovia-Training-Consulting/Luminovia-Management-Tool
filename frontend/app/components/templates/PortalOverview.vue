@@ -106,15 +106,7 @@ const canReadFinancialSummary = computed(() =>
 )
 const canReadUpcomingCourses = computed(() =>
   Boolean(
-    actor.value &&
-    client &&
-    session.value &&
-    online.value &&
-    (permissions.value.includes('courses.manage') ||
-      permissions.value.includes('jobs.manage') ||
-      scope.value?.staff ||
-      scope.value?.company ||
-      scope.value?.teaching),
+    actor.value && client && session.value && online.value && permissions.value.includes('courses.manage'),
   ),
 )
 
@@ -199,6 +191,11 @@ const hasSide = computed(() =>
   Boolean(summary.value && scope.value && (dates.value.length || summary.value.suggestions.length)),
 )
 const showParticipantOverview = computed(() => Boolean(roles.value.includes('participant')))
+const agendaDefaultScope = computed<'personal' | 'courses'>(() =>
+  scope.value?.company || (showParticipantOverview.value && !scope.value?.teaching && !scope.value?.staff)
+    ? 'courses'
+    : 'personal',
+)
 const router = useRouter()
 const pendingSearch = useState<string>('portal-header-search', () => '')
 const portalSearch = computed(() =>
@@ -305,7 +302,8 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
           :class="cn(portalCardClass({ accent: 'blue', surface: 'tile' }), 'min-w-0')"
           :ui="{ body: 'min-w-0 p-4' }"
         >
-          <Agenda compact default-scope="courses" />
+          <Agenda v-if="scope" compact :default-scope="agendaDefaultScope" />
+          <USkeleton v-else class="h-48 w-full rounded-xl" />
         </UCard>
         <UCard
           v-else-if="rolesError"

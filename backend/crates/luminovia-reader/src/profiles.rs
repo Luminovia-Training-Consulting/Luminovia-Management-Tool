@@ -561,7 +561,7 @@ mod directory {
                 "u",
                 Expr::col(("u", "user_id")).equals(("a", "id")),
             )
-            .and_where(path().eq("/rpc/session_directory"))
+            .and_where(path().is_in(["/rpc/session_directory", "/rpc/portal_bootstrap"]))
             .and_where(
                 Expr::col(("a", "operational"))
                     .or(Expr::col(("a", "guest")))
@@ -660,6 +660,7 @@ mod directory {
         for sql in [&roles, &people, &skills, &topics] {
             assert!(sql.contains("/rpc/session_directory"));
         }
+        assert!(roles.contains("/rpc/portal_bootstrap"));
         assert!(roles.contains("guest") && roles.contains("participant"));
         assert!(people.contains("users.manage") && people.contains("bio_de"));
         assert!(skills.contains("qualifications.verify") && skills.contains("valid_until"));

@@ -160,6 +160,25 @@ test('private appointment, course detail and calendar round trip', async ({ page
           hidden_widgets: [],
           version: 0,
         })
+      case 'course_scorm_packages':
+      case 'course_h5p_packages':
+        return reply({ can_publish: false, can_complete: false, packages: [] })
+      case 'session_directory': {
+        const lookup = req.postDataJSON()?.p_lookup
+        if (lookup === 'roles') return reply([])
+        if (lookup === 'profile')
+          return reply({
+            id: actor,
+            active: true,
+            display_name: 'Test',
+            luminovia_user_id: null,
+            bio_de: null,
+            bio_en: null,
+            phone: null,
+            time_zone: 'Europe/Berlin',
+          })
+        return reply([])
+      }
       case 'access':
         return reply({ can_admin: false, kinds: [] })
       default:

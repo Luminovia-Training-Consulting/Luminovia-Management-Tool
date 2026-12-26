@@ -212,10 +212,17 @@ async function submit() {
             <UButton type="submit" :color="archive ? 'error' : 'primary'" variant="solid">{{
               archive ? 'Archivierung bestätigen' : 'Vorgabe speichern'
             }}</UButton>
-            <UButton v-if="edit && !archive" color="neutral" variant="outline" @click="archive = true"
+            <UButton
+              v-if="edit && !archive"
+              type="button"
+              color="neutral"
+              variant="outline"
+              @click="archive = true"
               >Vorgabe archivieren</UButton
             >
-            <UButton color="neutral" variant="ghost" @click="edit = undefined">Abbrechen</UButton>
+            <UButton type="button" color="neutral" variant="ghost" @click="edit = undefined"
+              >Abbrechen</UButton
+            >
           </fieldset>
         </form>
       </div>

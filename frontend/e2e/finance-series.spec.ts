@@ -25,6 +25,8 @@ test('staff series approvals, scoped forecast and local metadata fill', async ({
         return reply({ items: [], has_more: false })
       case 'session_directory':
         return reply(['admin'])
+      case 'access':
+        return reply({ can_admin: false, kinds: [] })
       case 'commercial_access':
         return reply({ can_manage_finance: true, can_submit_invoice: false })
       case 'invoice_history':

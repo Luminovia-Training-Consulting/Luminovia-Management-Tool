@@ -1308,6 +1308,7 @@ async fn summary(
             "/rest/v1/rpc/installation_capabilities"
                 | "/rest/v1/rpc/portal_access"
                 | "/rest/v1/rpc/get_my_permissions"
+                | "/rest/v1/rpc/portal_bootstrap"
         );
     let probe_read = bootstrap
         && matches!(method, Method::GET | Method::HEAD)

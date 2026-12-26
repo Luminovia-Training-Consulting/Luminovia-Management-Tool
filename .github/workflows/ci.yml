@@ -236,7 +236,7 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: "0"
           CARGO_INCREMENTAL: "0"
           CARGO_BUILD_JOBS: "2"
-        run: "cargo nextest run --config-file ../.config/nextest.toml --locked -p luminovia-ops --lib --run-ignored only academy_export::host::tests::"
+        run: "cargo nextest run --config-file ../.config/nextest.toml --locked -p luminovia-academy-export --lib --run-ignored only academy_export::host::tests::"
       - name: Complete isolated local verification
         id: application
         if: needs.scope.outputs.profile == 'full'

@@ -11,6 +11,7 @@ import { avatarVersion, readAvatar } from '~/lib/profile-avatar'
 import {
   invalidatePortalQueriesForUser,
   peekPortalQuery,
+  portalBootstrapKey,
   portalDomainKey,
   registerPortalCacheClearHook,
   swrPortalQuery,
@@ -143,7 +144,12 @@ function createProfileAvatarState() {
         signal,
         retry: 'read' as const,
       }
-      const nextVersion = await avatarVersion(ctx)
+      const seeded = !force
+        ? peekPortalQuery<{ version_id: string; updated_at: string } | null>(
+            portalBootstrapKey(userId, 'profile_avatar'),
+          )
+        : undefined
+      const nextVersion = seeded !== undefined ? (seeded?.version_id ?? null) : await avatarVersion(ctx)
       if (!nextVersion) return { versionId: null, blob: null }
       const blob = await readAvatar(ctx, config, nextVersion)
       return { versionId: nextVersion, blob }
@@ -181,18 +187,24 @@ function createProfileAvatarState() {
   const unregisterClear = registerPortalCacheClearHook(reset)
 
   watch(
-    [authenticated, () => session.value?.user.id ?? '', () => capabilities.value?.academy, isOperational],
-    ([isAuthenticated, userId, academy, operational]) => {
+    [
+      authenticated,
+      () => session.value?.user.id ?? '',
+      () => capabilities.value?.academy,
+      isOperational,
+      rolesLoaded,
+    ],
+    ([isAuthenticated, userId, academy, operational, loaded]) => {
       if (!isAuthenticated || !userId) {
         reset()
         return
       }
-      if (academy === true || !operational) {
+      if (academy === true || (loaded && !operational)) {
         abortInflight()
         clearDisplay()
         return
       }
-      if (academy !== false) return
+      if (academy !== false || !operational) return
       if (activeUserId && activeUserId !== userId) {
         abortInflight()
         clearDisplay()

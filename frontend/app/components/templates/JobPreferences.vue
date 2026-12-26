@@ -61,6 +61,7 @@ function toggle(value: boolean) {
             <UButton
               v-for="format in teachingFormats"
               :key="format"
+              type="button"
               class="rounded-full"
               :color="draft.delivery_formats.includes(format) ? 'primary' : 'neutral'"
               :variant="draft.delivery_formats.includes(format) ? 'solid' : 'outline'"
@@ -76,6 +77,7 @@ function toggle(value: boolean) {
             <UButton
               v-for="(label, i) in weekdays"
               :key="label"
+              type="button"
               size="sm"
               class="rounded-full"
               :color="draft.teaching_days.includes(i + 1) ? 'primary' : 'neutral'"
@@ -101,6 +103,7 @@ function toggle(value: boolean) {
             title="Das Ende muss nach dem Beginn liegen."
           />
           <UButton
+            type="button"
             color="neutral"
             variant="outline"
             class="rounded-full"

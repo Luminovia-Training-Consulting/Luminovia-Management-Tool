@@ -198,6 +198,7 @@ onMounted(() => {
           </UButton>
           <UButton
             v-if="!adding"
+            type="button"
             color="neutral"
             variant="outline"
             class="rounded-full"
@@ -235,6 +236,7 @@ onMounted(() => {
             >Anlegen und auswählen</UButton
           >
           <UButton
+            type="button"
             color="neutral"
             variant="ghost"
             class="rounded-full"
@@ -328,7 +330,12 @@ onMounted(() => {
               <UButton type="submit" color="primary" variant="solid" :disabled="busy || !editing.name.trim()"
                 >Klasse speichern</UButton
               >
-              <UButton color="neutral" variant="ghost" :disabled="busy" @click="editing = undefined"
+              <UButton
+                type="button"
+                color="neutral"
+                variant="ghost"
+                :disabled="busy"
+                @click="editing = undefined"
                 >Abbrechen</UButton
               >
             </div>

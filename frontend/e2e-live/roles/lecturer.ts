@@ -30,7 +30,7 @@ export async function runLecturerRoleCheck(page: Page) {
   await expect(page.getByRole('heading', { name: 'Rechnung einreichen' })).toBeVisible()
 
   await visitRoute(page, '/help')
-  await expect(page.getByRole('heading', { name: /Hilfe/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Hilfe/, level: 2 })).toBeVisible()
   const helpNav = page.locator('nav[aria-label="Hilfethemen"]')
   await expect(helpNav.getByRole('link', { name: 'Dashboard' })).toBeVisible()
   await expect(helpNav.locator('a[href*="topic=admin"]')).toHaveCount(0)

@@ -187,6 +187,7 @@ function confirmPublish() {
             <span class="font-medium">Aufgabe {{ index + 1 }}</span>
             <UButton
               v-if="questions.length > 1"
+              type="button"
               color="neutral"
               variant="ghost"
               size="xs"
@@ -225,6 +226,7 @@ function confirmPublish() {
       <div class="flex flex-wrap gap-2">
         <UButton
           v-if="questions.length < 20"
+          type="button"
           color="neutral"
           variant="outline"
           icon="i-lucide-plus"
@@ -247,6 +249,7 @@ function confirmPublish() {
         </UButton>
         <UButton
           v-if="paper && !paper.published_at"
+          type="button"
           color="primary"
           variant="solid"
           icon="i-lucide-send"

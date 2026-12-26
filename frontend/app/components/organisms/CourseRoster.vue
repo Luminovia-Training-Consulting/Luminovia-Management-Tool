@@ -287,7 +287,9 @@ function save(row: AttendanceRow) {
         />
         <div class="flex flex-wrap gap-2">
           <UButton type="submit" size="sm">Anwesenheit speichern</UButton>
-          <UButton size="sm" color="neutral" variant="outline" @click="current = ''">Abbrechen</UButton>
+          <UButton type="button" size="sm" color="neutral" variant="outline" @click="current = ''"
+            >Abbrechen</UButton
+          >
         </div>
       </form>
     </div>

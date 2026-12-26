@@ -65,7 +65,11 @@ fn portal_installation() -> SelectStatement {
         .binary(PgBinOper::GetJsonField, "modules")
         .eq(module_list);
     let internal_path = path().eq("/rpc/installation_capabilities");
-    let portal_path = path().is_in(["/rpc/portal_access", "/rpc/get_my_permissions"]);
+    let portal_path = path().is_in([
+        "/rpc/portal_access",
+        "/rpc/get_my_permissions",
+        "/rpc/portal_bootstrap",
+    ]);
     Query::select()
         .columns([("i", "installation_id"), ("i", "edition")])
         .expr_as(enabled, "enabled")
@@ -123,6 +127,7 @@ fn portal_views_keep_null_sensitive_installation_facts_and_login_scope() {
     assert!(installation.contains("licensed"));
     assert!(installation.contains("lms-standard"));
     assert!(installation.contains("portal_access"));
+    assert!(installation.contains("portal_bootstrap"));
     assert!(installation.contains("observed"));
     assert!(installation.contains("release_commit"));
 }

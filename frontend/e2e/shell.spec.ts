@@ -100,6 +100,24 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
     if (path === 'global_calendar_events') await eventsReady
     if (path === 'global_calendar_events')
       return route.fulfill({ json: { items: [], has_more: false, next_cursor: null } })
+    if (path === 'events')
+      return route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': ok\n\n' })
+    if (path === 'course_library') return route.fulfill({ json: [] })
+    if (path === 'portal_bootstrap')
+      return route.fulfill({
+        json: {
+          access: true,
+          permissions: ['courses.manage'],
+          capabilities: { edition: 'internal', lms_available: true },
+          directory: [],
+          preferences: {
+            widget_order: ['teaching_day', 'activity', 'contracts', 'files', 'followups'],
+            hidden_widgets: [],
+            version: 0,
+          },
+          avatar: null,
+        },
+      })
     const json =
       path === 'human-login'
         ? { access_token: token, refresh_token: 'isolated' }

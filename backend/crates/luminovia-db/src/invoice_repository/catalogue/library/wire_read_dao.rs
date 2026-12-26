@@ -1,6 +1,6 @@
 use crate::invoice_repository::{
     ReadError,
-    builder::{statement, text, uuid},
+    builder::{statement, text, uuid, uuid_set},
 };
 use sea_query::{Asterisk, Expr, ExprTrait, JoinType, Order, Query, SelectStatement, UnionType};
 use sqlx::PgConnection;
@@ -150,6 +150,7 @@ pub(super) async fn block_with_sources(
     Ok((block, sources))
 }
 
+#[derive(sqlx::FromRow)]
 pub(super) struct TemplateRow {
     pub(super) id: String,
     pub(super) title: Option<String>,
@@ -163,80 +164,54 @@ pub(super) struct TemplateRow {
     pub(super) building_block_source_id: Option<String>,
 }
 
-#[derive(sqlx::FromRow)]
-struct TemplateUnionRow {
-    kind: String,
-    id: Option<String>,
-    t1: Option<String>,
-    t2: Option<String>,
-    t3: Option<String>,
-    t4: Option<String>,
-    t5: Option<String>,
-    t6: Option<String>,
-    t7: Option<String>,
-    t8: Option<String>,
-    b1: Option<bool>,
-}
-
-fn apply_template_filters(query: &mut SelectStatement, after: Option<&str>, company: Option<&str>) {
-    query.from_as(("private", "library_templates"), "t");
+fn templates_query(after: Option<&str>, company: Option<&str>) -> SelectStatement {
+    let mut query = Query::select();
+    query
+        .expr_as(Expr::col(("t", "id")).cast_as("text"), "id")
+        .expr_as(Expr::col(("t", "title")), "title")
+        .expr_as(Expr::col(("t", "description")), "description")
+        .expr_as(Expr::col(("t", "syllabus")), "syllabus")
+        .expr_as(Expr::col(("t", "prerequisites")), "prerequisites")
+        .expr_as(Expr::col(("t", "exam_required")), "exam_required")
+        .expr_as(
+            Expr::col(("t", "archived_at")).cast_as("text"),
+            "archived_at",
+        )
+        .expr_as(
+            Expr::col(("t", "owner_organisation_id")).cast_as("text"),
+            "owner_organisation_id",
+        )
+        .expr_as(
+            Expr::col(("t", "building_block_id")).cast_as("text"),
+            "building_block_id",
+        )
+        .expr_as(
+            Expr::col(("t", "building_block_source_id")).cast_as("text"),
+            "building_block_source_id",
+        )
+        .from_as(("private", "library_templates"), "t");
     if let Some(after) = after {
         query.and_where(Expr::col(("t", "id")).gt(uuid(after)));
     }
     if let Some(company) = company {
         query.and_where(Expr::col(("t", "owner_organisation_id")).eq(uuid(company)));
     }
-    query.order_by(("t", "id"), Order::Asc).limit(50);
+    query.order_by(("t", "id"), Order::Asc).limit(50).take()
 }
 
-fn templates_with_topics_query(after: Option<&str>, company: Option<&str>) -> SelectStatement {
-    let mut template_ids = Query::select();
-    template_ids.column(("t", "id"));
-    apply_template_filters(&mut template_ids, after, company);
-
-    let mut templates = Query::select();
-    templates
-        .expr_as(Expr::val("template").cast_as("text"), "kind")
-        .expr_as(Expr::col(("t", "id")).cast_as("text"), "id")
-        .expr_as(Expr::col(("t", "title")), "t1")
-        .expr_as(Expr::col(("t", "description")), "t2")
-        .expr_as(Expr::col(("t", "syllabus")), "t3")
-        .expr_as(Expr::col(("t", "prerequisites")), "t4")
-        .expr_as(Expr::col(("t", "archived_at")).cast_as("text"), "t5")
+fn template_topics_query(template_ids: &[String]) -> SelectStatement {
+    Query::select()
         .expr_as(
-            Expr::col(("t", "owner_organisation_id")).cast_as("text"),
-            "t6",
+            Expr::col(("tp", "template_id")).cast_as("text"),
+            "template_id",
         )
-        .expr_as(Expr::col(("t", "building_block_id")).cast_as("text"), "t7")
-        .expr_as(
-            Expr::col(("t", "building_block_source_id")).cast_as("text"),
-            "t8",
-        )
-        .expr_as(Expr::col(("t", "exam_required")), "b1");
-    apply_template_filters(&mut templates, after, company);
-
-    let topics = Query::select()
-        .expr_as(Expr::val("topic").cast_as("text"), "kind")
-        .expr_as(Expr::col(("tp", "template_id")).cast_as("text"), "id")
-        .expr_as(Expr::col(("tp", "topic_id")).cast_as("text"), "t1")
-        .expr_as(null_text(), "t2")
-        .expr_as(null_text(), "t3")
-        .expr_as(null_text(), "t4")
-        .expr_as(null_text(), "t5")
-        .expr_as(null_text(), "t6")
-        .expr_as(null_text(), "t7")
-        .expr_as(null_text(), "t8")
-        .expr_as(null_bool(), "b1")
+        .expr_as(Expr::col(("tp", "topic_id")).cast_as("text"), "topic_id")
         .from_as(("private", "library_topics"), "tp")
-        .and_where(Expr::col(("tp", "template_id")).in_subquery(template_ids.take()))
+        .and_where(uuid_set("template_id", template_ids))
         .order_by(("tp", "template_id"), Order::Asc)
         .order_by(("tp", "topic_id"), Order::Asc)
         .limit(10001)
-        .take();
-
-    let mut combined = wrap_arm(templates.take(), "tpl");
-    combined.union(UnionType::All, wrap_arm(topics, "tpc"));
-    combined
+        .take()
 }
 
 pub(super) async fn templates_with_topics(
@@ -244,48 +219,38 @@ pub(super) async fn templates_with_topics(
     after: Option<&str>,
     company: Option<&str>,
 ) -> Result<(Vec<TemplateRow>, Vec<(String, String)>)> {
-    let (sql, args) = statement(&templates_with_topics_query(after, company));
-    let mut templates = Vec::new();
-    let mut topics = Vec::new();
-    let mut rows = sqlx::query_as_with::<_, TemplateUnionRow, _>(sql, args).fetch(db);
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let row = row?;
-        match row.kind.as_str() {
-            "template" => templates.push(TemplateRow {
-                id: row.id.ok_or(ReadError::Invalid)?,
-                title: row.t1,
-                description: row.t2,
-                syllabus: row.t3,
-                prerequisites: row.t4,
-                archived_at: row.t5,
-                owner_organisation_id: row.t6,
-                building_block_id: row.t7,
-                building_block_source_id: row.t8,
-                exam_required: row.b1.ok_or(ReadError::Invalid)?,
-            }),
-            "topic" => topics.push((
-                row.id.ok_or(ReadError::Invalid)?,
-                row.t1.ok_or(ReadError::Invalid)?,
-            )),
-            _ => return Err(ReadError::Invalid),
-        }
+    let (sql, args) = statement(&templates_query(after, company));
+    let templates = sqlx::query_as_with::<_, TemplateRow, _>(sql, args)
+        .fetch_all(&mut *db)
+        .await?;
+    if templates.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
     }
+    let template_ids: Vec<String> = templates.iter().map(|t| t.id.clone()).collect();
+    let (sql, args) = statement(&template_topics_query(&template_ids));
+    let topics = sqlx::query_as_with::<_, (String, String), _>(sql, args)
+        .fetch_all(db)
+        .await?;
     Ok((templates, topics))
 }
 
+#[derive(sqlx::FromRow)]
 pub(super) struct LinkedRunRow {
     pub(super) id: String,
     pub(super) created_at: String,
     pub(super) time_zone: String,
 }
 
-fn apply_linked_filters(
-    query: &mut SelectStatement,
+fn linked_runs_query(
     template: &str,
     before_at: Option<&str>,
     before_id: Option<&str>,
-) {
+) -> SelectStatement {
+    let mut query = Query::select();
     query
+        .expr_as(Expr::col(("r", "id")).cast_as("text"), "id")
+        .expr_as(Expr::col(("r", "created_at")).cast_as("text"), "created_at")
+        .expr_as(Expr::col(("r", "time_zone")), "time_zone")
         .from_as(("private", "library_linked_runs"), "r")
         .and_where(Expr::col(("r", "template_id")).eq(uuid(template)));
     if let (Some(at), Some(bid)) = (before_at, before_id) {
@@ -303,37 +268,17 @@ fn apply_linked_filters(
     query
         .order_by(("r", "created_at"), Order::Desc)
         .order_by(("r", "id"), Order::Asc)
-        .limit(250);
+        .limit(250)
+        .take()
 }
 
-fn linked_with_starts_query(
-    template: &str,
-    before_at: Option<&str>,
-    before_id: Option<&str>,
-) -> SelectStatement {
-    let mut linked_ids = Query::select();
-    linked_ids.column(("r", "id"));
-    apply_linked_filters(&mut linked_ids, template, before_at, before_id);
-
-    let mut runs = Query::select();
-    runs.expr_as(Expr::val("run").cast_as("text"), "kind")
-        .expr_as(Expr::col(("r", "id")).cast_as("text"), "id")
-        .expr_as(Expr::col(("r", "created_at")).cast_as("text"), "t1")
-        .expr_as(Expr::col(("r", "time_zone")), "t2");
-    apply_linked_filters(&mut runs, template, before_at, before_id);
-
-    let slots = Query::select()
-        .expr_as(Expr::val("slot").cast_as("text"), "kind")
+fn linked_sessions_query(run_ids: &[String]) -> SelectStatement {
+    Query::select()
         .expr_as(Expr::col(("s", "course_run_id")).cast_as("text"), "id")
-        .expr_as(Expr::col(("s", "starts_at")).cast_as("text"), "t1")
-        .expr_as(null_text(), "t2")
+        .expr_as(Expr::col(("s", "starts_at")).cast_as("text"), "starts_at")
         .from_as(("private", "library_linked_sessions"), "s")
-        .and_where(Expr::col(("s", "course_run_id")).in_subquery(linked_ids.take()))
-        .take();
-
-    let mut combined = wrap_arm(runs.take(), "lr");
-    combined.union(UnionType::All, wrap_arm(slots, "ls"));
-    combined
+        .and_where(uuid_set("course_run_id", run_ids))
+        .take()
 }
 
 pub(super) async fn linked_with_starts(
@@ -342,24 +287,18 @@ pub(super) async fn linked_with_starts(
     before_at: Option<&str>,
     before_id: Option<&str>,
 ) -> Result<(Vec<LinkedRunRow>, Vec<(String, Option<String>)>)> {
-    let (sql, args) = statement(&linked_with_starts_query(template, before_at, before_id));
-    let mut runs = Vec::new();
-    let mut starts = Vec::new();
-    let mut rows =
-        sqlx::query_as_with::<_, (String, String, Option<String>, Option<String>), _>(sql, args)
-            .fetch(db);
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let (kind, id, t1, t2) = row?;
-        match kind.as_str() {
-            "run" => runs.push(LinkedRunRow {
-                id,
-                created_at: t1.ok_or(ReadError::Invalid)?,
-                time_zone: t2.ok_or(ReadError::Invalid)?,
-            }),
-            "slot" => starts.push((id, t1)),
-            _ => return Err(ReadError::Invalid),
-        }
+    let (sql, args) = statement(&linked_runs_query(template, before_at, before_id));
+    let runs = sqlx::query_as_with::<_, LinkedRunRow, _>(sql, args)
+        .fetch_all(&mut *db)
+        .await?;
+    if runs.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
     }
+    let run_ids: Vec<String> = runs.iter().map(|r| r.id.clone()).collect();
+    let (sql, args) = statement(&linked_sessions_query(&run_ids));
+    let starts = sqlx::query_as_with::<_, (String, Option<String>), _>(sql, args)
+        .fetch_all(db)
+        .await?;
     Ok((runs, starts))
 }
 
@@ -558,16 +497,16 @@ mod tests {
         assert!(!codes_after.contains("IS NULL"), "{codes_after}");
         assert!(codes_after.contains("\"id\" >"), "{codes_after}");
 
-        let tpl_plain = templates_with_topics_query(None, None).to_string(PostgresQueryBuilder);
+        let tpl_plain = templates_query(None, None).to_string(PostgresQueryBuilder);
         assert!(!tpl_plain.contains("IS NULL"), "{tpl_plain}");
         assert!(!tpl_plain.contains("\"id\" >"), "{tpl_plain}");
         assert!(
             !tpl_plain.contains("owner_organisation_id\" ="),
             "{tpl_plain}"
         );
-        assert!(tpl_plain.contains("UNION ALL"), "{tpl_plain}");
+        assert!(!tpl_plain.contains("UNION ALL"), "{tpl_plain}");
 
-        let tpl_filtered = templates_with_topics_query(
+        let tpl_filtered = templates_query(
             Some("00000000-0000-4000-8000-000000000001"),
             Some("00000000-0000-4000-8000-000000000002"),
         )
@@ -578,15 +517,21 @@ mod tests {
             tpl_filtered.contains("owner_organisation_id\" ="),
             "{tpl_filtered}"
         );
+        assert!(!tpl_filtered.contains("UNION ALL"), "{tpl_filtered}");
 
-        let linked_plain =
-            linked_with_starts_query("00000000-0000-4000-8000-000000000001", None, None)
-                .to_string(PostgresQueryBuilder);
+        let topics = template_topics_query(&["00000000-0000-4000-8000-000000000001".into()])
+            .to_string(PostgresQueryBuilder);
+        assert!(topics.contains(r#""private"."library_topics""#), "{topics}");
+        assert!(!topics.contains("UNION ALL"), "{topics}");
+        assert!(!topics.contains("library_templates"), "{topics}");
+
+        let linked_plain = linked_runs_query("00000000-0000-4000-8000-000000000001", None, None)
+            .to_string(PostgresQueryBuilder);
         assert!(!linked_plain.contains("IS NULL"), "{linked_plain}");
         assert!(!linked_plain.contains("created_at\" <"), "{linked_plain}");
-        assert!(linked_plain.contains("UNION ALL"), "{linked_plain}");
+        assert!(!linked_plain.contains("UNION ALL"), "{linked_plain}");
 
-        let linked_cursor = linked_with_starts_query(
+        let linked_cursor = linked_runs_query(
             "00000000-0000-4000-8000-000000000001",
             Some("2026-12-01T10:00:00Z"),
             Some("00000000-0000-4000-8000-000000000002"),
@@ -595,5 +540,15 @@ mod tests {
         assert!(!linked_cursor.contains("IS NULL"), "{linked_cursor}");
         assert!(linked_cursor.contains("created_at\" <"), "{linked_cursor}");
         assert!(linked_cursor.contains("\"r\".\"id\" >"), "{linked_cursor}");
+        assert!(!linked_cursor.contains("UNION ALL"), "{linked_cursor}");
+
+        let sessions = linked_sessions_query(&["00000000-0000-4000-8000-000000000001".into()])
+            .to_string(PostgresQueryBuilder);
+        assert!(
+            sessions.contains(r#""private"."library_linked_sessions""#),
+            "{sessions}"
+        );
+        assert!(!sessions.contains("UNION ALL"), "{sessions}");
+        assert!(!sessions.contains("library_linked_runs"), "{sessions}");
     }
 }

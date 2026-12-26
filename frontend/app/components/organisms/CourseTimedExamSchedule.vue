@@ -291,7 +291,14 @@ function reloadAll() {
         >
           Bearbeitungszeit speichern
         </UButton>
-        <UButton v-if="extraConflict" color="neutral" variant="outline" size="sm" @click="reloadAll">
+        <UButton
+          v-if="extraConflict"
+          type="button"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          @click="reloadAll"
+        >
           Zeitregel neu laden
         </UButton>
       </form>

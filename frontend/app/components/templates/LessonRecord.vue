@@ -78,9 +78,14 @@ function sign() {
           <p class="whitespace-pre-wrap">{{ description }}</p>
           <p>Die Signatur wird mit deinem Konto und dem aktuellen Zeitpunkt gespeichert.</p>
           <div class="flex flex-wrap gap-2">
-            <UButton color="primary" variant="solid" class="rounded-full" @click="sign"
+            <UButton type="button" color="primary" variant="solid" class="rounded-full" @click="sign"
               >Jetzt signieren</UButton
-            ><UButton color="neutral" variant="outline" class="rounded-full" @click="preview = false"
+            ><UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              @click="preview = false"
               >Zurück</UButton
             >
           </div></template

@@ -6,11 +6,14 @@ test('requires a login and checks the active account before a confirmed password
 }) => {
   await page.route('**/backend/**', (route) => route.fulfill({ json: null }))
   await page.goto('/auth/password')
-  await expect(page).toHaveURL(/\/login$/)
-  await signIn(page, [])
+  await expect(page).toHaveURL(/\/login\?returnTo=(?:%2F|\/)auth(?:%2F|\/)password$/)
+  await signIn(page, ['jobs.manage'], false, '')
+  await expect(page).toHaveURL(/\/auth\/password$/)
   const calls: string[] = []
   await page.route('**/backend/**', (route) => {
     const path = new URL(route.request().url()).pathname.split('/').pop()!
+    if (path === 'session_directory' && route.request().postDataJSON()?.p_lookup === 'roles')
+      return route.fulfill({ json: ['lecturer', 'management'] })
     if (path === 'dashboard_preferences')
       return route.fulfill({
         json: {
@@ -42,7 +45,7 @@ test('requires a login and checks the active account before a confirmed password
     }
     return route.fallback()
   })
-  await page.goto('/security')
+  await page.goto('/settings')
   await expect(page.getByText('Kontosprache')).toBeVisible()
   await page.getByRole('tab', { name: 'Darstellung', exact: true }).click()
   await page.getByRole('button', { name: 'Nach unten', exact: true }).click()
@@ -83,12 +86,12 @@ test('keeps the chosen colour scheme when stored preferences differ and saves ch
     }
     return route.fallback()
   })
-  await page.goto('/security')
+  await page.goto('/settings')
   const scheme = page.getByRole('combobox', { name: 'Farbschema' })
   await expect(scheme).toContainText('Hell')
   await expect(page.locator('html')).not.toHaveClass(/dark/)
   await selectUiOption(page, scheme, 'Dunkel')
   await expect(page.locator('html')).toHaveClass(/dark/)
-  await expect.poll(() => saved).toEqual([{ theme: 'dark', language: 'de' }])
+  await expect.poll(() => saved).toEqual([{ theme: 'dark' }])
   await expect(page.locator('html')).toHaveClass(/dark/)
 })

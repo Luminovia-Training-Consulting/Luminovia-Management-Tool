@@ -644,7 +644,6 @@ async fn dispatch(
             next,
             &gateway.dashboard,
             &gateway.allowed,
-            &gateway.tenant,
             headers,
             request_id,
         )

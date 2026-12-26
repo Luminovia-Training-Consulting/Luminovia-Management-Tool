@@ -57,7 +57,9 @@ const valid = computed(() => {
         <p>{{ editor.row.title }} · {{ money(editor.row.requested_amount, editor.row.currency) }}</p>
         <p class="whitespace-pre-line break-words">{{ editor.row.description }}</p>
         <p v-if="editor.row.review_note">{{ editor.row.review_note }}</p>
-        <UButton color="neutral" variant="outline" @click="emit('download')">Bisherigen Beleg laden</UButton>
+        <UButton type="button" color="neutral" variant="outline" @click="emit('download')"
+          >Bisherigen Beleg laden</UButton
+        >
       </template>
       <template v-if="draft.action === 'submit' || draft.action === 'resubmit'">
         <label class="block"
@@ -140,7 +142,7 @@ const valid = computed(() => {
         </template>
       </template>
       <p v-if="error" role="alert">{{ error }}</p>
-      <UButton v-if="!checked" :disabled="!valid || busy" @click="checked = true">{{
+      <UButton v-if="!checked" type="button" :disabled="!valid || busy" @click="checked = true">{{
         actionNames[draft.action]
       }}</UButton>
       <UButton v-else type="submit" :disabled="!valid || busy"

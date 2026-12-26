@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, ref } from 'vue'
+import type { RouteLocationNormalized, RouteLocationNormalizedLoaded } from 'vue-router'
 import routerOptions from '../app/router.options'
 import { aggregateAgendaViewState } from '../app/lib/agenda-view-state'
 import { shiftIsoDayByMonths, matchesAgendaCategory } from '../app/lib/agenda-ics'
@@ -70,6 +71,40 @@ describe('Shard W4-C splits, deduplication, and wirings', () => {
       query: { thread: 'abc' },
       hash: '#post-1',
     })
+  })
+
+  it('keeps scroll position on same-path query changes and handles hash, savedPosition, and path changes', () => {
+    const makeRoute = (
+      path: string,
+      name: 'calendar' | 'courses',
+      options: { query?: Record<string, string>; hash?: string } = {},
+    ): RouteLocationNormalized & RouteLocationNormalizedLoaded => {
+      const query = options.query ?? {}
+      const hash = options.hash ?? ''
+      const search = new URLSearchParams(query).toString()
+      const base = {
+        path,
+        fullPath: `${path}${search ? `?${search}` : ''}${hash}`,
+        params: {},
+        query,
+        hash,
+        matched: [],
+        meta: {},
+        redirectedFrom: undefined,
+      }
+      return name === 'calendar' ? { ...base, name: 'calendar' } : { ...base, name: 'courses' }
+    }
+
+    const calendar = makeRoute('/calendar', 'calendar')
+    const calendarDay = makeRoute('/calendar', 'calendar', { query: { day: '2030-07-08' } })
+    const calendarSection = makeRoute('/calendar', 'calendar', { hash: '#sec' })
+    const courses = makeRoute('/courses', 'courses')
+    const saved = { left: 12, top: 240 }
+
+    expect(routerOptions.scrollBehavior(calendarDay, calendar, null)).toBe(false)
+    expect(routerOptions.scrollBehavior(calendarSection, calendar, null)).toEqual({ el: '#sec' })
+    expect(routerOptions.scrollBehavior(courses, calendar, saved)).toEqual(saved)
+    expect(routerOptions.scrollBehavior(courses, calendar, null)).toEqual({ top: 0, behavior: 'instant' })
   })
 
   it('wires W3A-1 admin bulk invoice permanent deletion queue in FinanceWorkspace and composable', async () => {

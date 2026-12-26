@@ -2,9 +2,7 @@ use crate::invoice_repository::{
     ReadError,
     builder::{literal_pattern, statement, uuid, uuid_set},
 };
-use sea_query::{
-    Asterisk, Expr, ExprTrait, Func, JoinType, Order, Query, SelectStatement, UnionType,
-};
+use sea_query::{Expr, ExprTrait, Func, JoinType, Order, Query, SelectStatement};
 use sqlx::PgConnection;
 
 use super::super::super::Result;
@@ -196,30 +194,10 @@ pub(super) async fn page(db: &mut PgConnection, params: &PageQuery<'_>) -> Resul
         .await?)
 }
 
-fn wrap_arm(select: SelectStatement, alias: &'static str) -> SelectStatement {
-    Query::select()
-        .column(Asterisk)
-        .from_subquery(select, alias)
-        .take()
-}
-
-fn null_text() -> Expr {
-    Expr::null().cast_as("text")
-}
-
-fn null_bool() -> Expr {
-    Expr::null().cast_as("boolean")
-}
-
-fn null_int() -> Expr {
-    Expr::null().cast_as("int")
-}
-
 fn facet_lecturers_query(internal: bool, own: bool) -> SelectStatement {
     let mut query = Query::select();
     query
         .distinct()
-        .expr_as(Expr::val("lecturer").cast_as("text"), "kind")
         .expr_as(Expr::col(("a", "lecturer_id")).cast_as("text"), "id")
         .expr_as(Expr::col(("a", "display_name")), "name")
         .expr_as(
@@ -255,7 +233,6 @@ fn facet_companies_query(internal: bool, own: bool) -> SelectStatement {
     let mut query = Query::select();
     query
         .distinct()
-        .expr_as(Expr::val("company").cast_as("text"), "kind")
         .expr_as(Expr::col(("c", "id")).cast_as("text"), "id")
         .expr_as(Expr::col(("c", "name")), "name")
         .expr_as(
@@ -290,40 +267,33 @@ fn facet_companies_query(internal: bool, own: bool) -> SelectStatement {
         .take()
 }
 
-fn facets_query(internal: bool, own: bool) -> SelectStatement {
-    let mut query = wrap_arm(facet_lecturers_query(internal, own), "l");
-    query.union(
-        UnionType::All,
-        wrap_arm(facet_companies_query(internal, own), "c"),
-    );
-    query
-}
-
 pub(super) struct Facets {
     pub(super) lecturers: Vec<(String, String)>,
     pub(super) companies: Vec<(String, String)>,
 }
 
 pub(super) async fn facets(db: &mut PgConnection, internal: bool, own: bool) -> Result<Facets> {
-    let (sql, args) = statement(&facets_query(internal, own));
-    let mut lecturers = Vec::new();
-    let mut companies = Vec::new();
-    let mut rows =
-        sqlx::query_as_with::<_, (String, String, String, String), _>(sql, args).fetch(db);
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let (kind, id, name, _) = row?;
-        match kind.as_str() {
-            "lecturer" => lecturers.push((id, name)),
-            "company" => companies.push((id, name)),
-            _ => return Err(ReadError::Invalid),
-        }
-    }
+    let (l_sql, l_args) = statement(&facet_lecturers_query(internal, own));
+    let lecturers = sqlx::query_as_with::<_, (String, String, String), _>(l_sql, l_args)
+        .fetch_all(&mut *db)
+        .await?
+        .into_iter()
+        .map(|(id, name, _)| (id, name))
+        .collect();
+    let (c_sql, c_args) = statement(&facet_companies_query(internal, own));
+    let companies = sqlx::query_as_with::<_, (String, String, String), _>(c_sql, c_args)
+        .fetch_all(db)
+        .await?
+        .into_iter()
+        .map(|(id, name, _)| (id, name))
+        .collect();
     Ok(Facets {
         lecturers,
         companies,
     })
 }
 
+#[derive(sqlx::FromRow)]
 pub(super) struct SlotRow {
     pub(super) course_run_id: String,
     pub(super) id: String,
@@ -331,6 +301,7 @@ pub(super) struct SlotRow {
     pub(super) ends_at: String,
 }
 
+#[derive(sqlx::FromRow)]
 pub(super) struct OfferRow {
     pub(super) id: String,
     pub(super) course_run_id: String,
@@ -342,18 +313,21 @@ pub(super) struct OfferRow {
     pub(super) mine: bool,
 }
 
+#[derive(sqlx::FromRow)]
 pub(super) struct AssignmentRow {
     pub(super) job_id: String,
     pub(super) lecturer_id: String,
     pub(super) display_name: Option<String>,
 }
 
+#[derive(sqlx::FromRow)]
 pub(super) struct CustomerRow {
     pub(super) id: String,
     pub(super) name: String,
     pub(super) archived_at: Option<String>,
 }
 
+#[derive(sqlx::FromRow)]
 pub(super) struct TemplateRow {
     pub(super) id: String,
     pub(super) title: Option<String>,
@@ -367,6 +341,7 @@ pub(super) struct TemplateRow {
     pub(super) building_block_source_id: Option<String>,
 }
 
+#[derive(sqlx::FromRow)]
 pub(super) struct TopicRow {
     pub(super) template_id: String,
     pub(super) kind: String,
@@ -395,307 +370,190 @@ pub(super) struct RunChildren {
     pub(super) topics: Vec<TopicRow>,
 }
 
-#[derive(sqlx::FromRow)]
-struct ChildRow {
-    kind: String,
-    key1: Option<String>,
-    key2: Option<String>,
-    t1: Option<String>,
-    t2: Option<String>,
-    t3: Option<String>,
-    t4: Option<String>,
-    t5: Option<String>,
-    t6: Option<String>,
-    t7: Option<String>,
-    t8: Option<String>,
-    b1: Option<bool>,
-    b2: Option<bool>,
-    i1: Option<i32>,
-}
-
-fn child_arm(
-    kind: &'static str,
-    alias: &'static str,
-    key1: Expr,
-    key2: Expr,
-    t_cols: [Expr; 8],
-    b_cols: [Expr; 2],
-    i1: Expr,
-) -> (SelectStatement, &'static str) {
-    let mut query = Query::select();
-    query
-        .expr_as(Expr::val(kind).cast_as("text"), "kind")
-        .expr_as(key1, "key1")
-        .expr_as(key2, "key2");
-    for (name, expr) in ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"]
-        .into_iter()
-        .zip(t_cols)
-    {
-        query.expr_as(expr, name);
-    }
-    query
-        .expr_as(b_cols[0].clone(), "b1")
-        .expr_as(b_cols[1].clone(), "b2")
-        .expr_as(i1, "i1");
-    (query, alias)
-}
-
-fn run_children_query(params: &ChildrenQuery<'_>) -> SelectStatement {
-    let (mut slots_q, slots_alias) = child_arm(
-        "slot",
-        "ls",
-        Expr::col(("s", "course_run_id")).cast_as("text"),
-        Expr::col(("s", "id")).cast_as("text"),
-        [
-            Expr::col(("s", "starts_at")).cast_as("text"),
-            Expr::col(("s", "ends_at")).cast_as("text"),
-            null_text(),
-            null_text(),
-            null_text(),
-            null_text(),
-            null_text(),
-            null_text(),
-        ],
-        [null_bool(), null_bool()],
-        null_int(),
-    );
-    slots_q
+fn slots_query(run_ids: &[String]) -> SelectStatement {
+    Query::select()
+        .expr_as(
+            Expr::col(("s", "course_run_id")).cast_as("text"),
+            "course_run_id",
+        )
+        .expr_as(Expr::col(("s", "id")).cast_as("text"), "id")
+        .expr_as(Expr::col(("s", "starts_at")).cast_as("text"), "starts_at")
+        .expr_as(Expr::col(("s", "ends_at")).cast_as("text"), "ends_at")
         .from_as(("private", "library_slots"), "s")
-        .and_where(uuid_set("course_run_id", params.run_ids))
+        .and_where(uuid_set("course_run_id", run_ids))
         .order_by(("s", "course_run_id"), Order::Asc)
         .order_by(("s", "starts_at"), Order::Asc)
         .order_by(("s", "id"), Order::Asc)
-        .limit(10001);
+        .limit(10001)
+        .take()
+}
 
-    let (mut offers_q, offers_alias) = child_arm(
-        "offer",
-        "lo",
-        Expr::col(("o", "course_run_id")).cast_as("text"),
-        Expr::col(("o", "id")).cast_as("text"),
-        [
-            Expr::col(("o", "title")),
-            Expr::col(("o", "status")).cast_as("text"),
+fn offers_query(run_ids: &[String], internal: bool, own: bool) -> SelectStatement {
+    let mut query = Query::select();
+    query
+        .expr_as(Expr::col(("o", "id")).cast_as("text"), "id")
+        .expr_as(
+            Expr::col(("o", "course_run_id")).cast_as("text"),
+            "course_run_id",
+        )
+        .expr_as(Expr::col(("o", "title")), "title")
+        .expr_as(Expr::col(("o", "status")).cast_as("text"), "status")
+        .expr_as(Expr::col(("o", "company_internal")), "company_internal")
+        .expr_as(
             Expr::col(("o", "claim_deadline")).cast_as("text"),
-            null_text(),
-            null_text(),
-            null_text(),
-            null_text(),
-            null_text(),
-        ],
-        [
-            Expr::col(("o", "company_internal")),
-            Expr::col(("o", "mine")),
-        ],
-        Expr::col(("o", "capacity")),
-    );
-    offers_q
+            "claim_deadline",
+        )
+        .expr_as(Expr::col(("o", "capacity")), "capacity")
+        .expr_as(Expr::col(("o", "mine")), "mine")
         .from_as(("private", "library_offers_v2"), "o")
-        .and_where(uuid_set("course_run_id", params.run_ids));
-    if params.internal {
-        offers_q.and_where(Expr::col(("o", "company_internal")));
-        if params.own {
-            offers_q.and_where(Expr::col(("o", "mine")));
+        .and_where(uuid_set("course_run_id", run_ids));
+    if internal {
+        query.and_where(Expr::col(("o", "company_internal")));
+        if own {
+            query.and_where(Expr::col(("o", "mine")));
         }
     }
-    offers_q
+    query
         .order_by(("o", "course_run_id"), Order::Asc)
         .order_by(("o", "id"), Order::Asc)
-        .limit(2001);
+        .limit(2001)
+        .take()
+}
 
-    let mut combined = wrap_arm(slots_q, slots_alias);
-    combined.union(UnionType::All, wrap_arm(offers_q, offers_alias));
-
-    if params.assignments {
-        let mut offer_ids = Query::select();
-        offer_ids
-            .column(("oj", "id"))
-            .from_as(("private", "library_offers_v2"), "oj")
-            .and_where(uuid_set("course_run_id", params.run_ids));
-        if params.internal {
-            offer_ids.and_where(Expr::col(("oj", "company_internal")));
-            if params.own {
-                offer_ids.and_where(Expr::col(("oj", "mine")));
-            }
-        }
-        offer_ids
-            .order_by(("oj", "course_run_id"), Order::Asc)
-            .order_by(("oj", "id"), Order::Asc)
-            .limit(2001);
-        let (mut assignments_q, assignments_alias) = child_arm(
-            "assignment",
-            "la",
-            Expr::col(("a", "job_id")).cast_as("text"),
+fn assignments_query(offer_ids: &[String]) -> SelectStatement {
+    Query::select()
+        .expr_as(Expr::col(("a", "job_id")).cast_as("text"), "job_id")
+        .expr_as(
             Expr::col(("a", "lecturer_id")).cast_as("text"),
-            [
-                Expr::col(("a", "display_name")),
-                null_text(),
-                null_text(),
-                null_text(),
-                null_text(),
-                null_text(),
-                null_text(),
-                null_text(),
-            ],
-            [null_bool(), null_bool()],
-            null_int(),
-        );
-        assignments_q
-            .from_as(("private", "library_assignments"), "a")
-            .and_where(Expr::col(("a", "job_id")).in_subquery(offer_ids.take()))
-            .order_by(("a", "job_id"), Order::Asc)
-            .order_by(("a", "lecturer_id"), Order::Asc)
-            .limit(10001);
-        combined.union(UnionType::All, wrap_arm(assignments_q, assignments_alias));
-    }
+            "lecturer_id",
+        )
+        .expr_as(Expr::col(("a", "display_name")), "display_name")
+        .from_as(("private", "library_assignments"), "a")
+        .and_where(uuid_set("job_id", offer_ids))
+        .order_by(("a", "job_id"), Order::Asc)
+        .order_by(("a", "lecturer_id"), Order::Asc)
+        .limit(10001)
+        .take()
+}
 
-    if params.metadata && !params.company_ids.is_empty() {
-        let (mut customers_q, customers_alias) = child_arm(
-            "customer",
-            "lc",
-            Expr::col(("c", "id")).cast_as("text"),
-            null_text(),
-            [
-                Expr::col(("c", "name")),
-                Expr::col(("c", "archived_at")).cast_as("text"),
-                null_text(),
-                null_text(),
-                null_text(),
-                null_text(),
-                null_text(),
-                null_text(),
-            ],
-            [null_bool(), null_bool()],
-            null_int(),
-        );
-        customers_q
-            .from_as(("private", "library_customers"), "c")
-            .and_where(uuid_set("id", params.company_ids));
-        combined.union(UnionType::All, wrap_arm(customers_q, customers_alias));
-    }
+fn customers_query(company_ids: &[String]) -> SelectStatement {
+    Query::select()
+        .expr_as(Expr::col(("c", "id")).cast_as("text"), "id")
+        .expr_as(Expr::col(("c", "name")), "name")
+        .expr_as(
+            Expr::col(("c", "archived_at")).cast_as("text"),
+            "archived_at",
+        )
+        .from_as(("private", "library_customers"), "c")
+        .and_where(uuid_set("id", company_ids))
+        .take()
+}
 
-    if params.metadata && !params.template_ids.is_empty() {
-        let (mut templates_q, templates_alias) = child_arm(
-            "template",
-            "lt",
-            Expr::col(("t", "id")).cast_as("text"),
-            null_text(),
-            [
-                Expr::col(("t", "title")),
-                Expr::col(("t", "description")),
-                if params.full {
-                    Expr::col(("t", "syllabus"))
-                } else {
-                    null_text()
-                },
-                if params.full {
-                    Expr::col(("t", "prerequisites"))
-                } else {
-                    null_text()
-                },
-                Expr::col(("t", "archived_at")).cast_as("text"),
-                Expr::col(("t", "owner_organisation_id")).cast_as("text"),
-                Expr::col(("t", "building_block_id")).cast_as("text"),
-                Expr::col(("t", "building_block_source_id")).cast_as("text"),
-            ],
-            [Expr::col(("t", "exam_required")), null_bool()],
-            null_int(),
-        );
-        templates_q
-            .from_as(("private", "library_templates"), "t")
-            .and_where(uuid_set("id", params.template_ids))
-            .order_by(("t", "id"), Order::Asc)
-            .limit(51);
-        combined.union(UnionType::All, wrap_arm(templates_q, templates_alias));
+fn templates_query(template_ids: &[String], full: bool) -> SelectStatement {
+    let syllabus = if full {
+        Expr::col(("t", "syllabus"))
+    } else {
+        Expr::null().cast_as("text")
+    };
+    let prerequisites = if full {
+        Expr::col(("t", "prerequisites"))
+    } else {
+        Expr::null().cast_as("text")
+    };
+    Query::select()
+        .expr_as(Expr::col(("t", "id")).cast_as("text"), "id")
+        .expr_as(Expr::col(("t", "title")), "title")
+        .expr_as(Expr::col(("t", "description")), "description")
+        .expr_as(syllabus, "syllabus")
+        .expr_as(prerequisites, "prerequisites")
+        .expr_as(Expr::col(("t", "exam_required")), "exam_required")
+        .expr_as(
+            Expr::col(("t", "archived_at")).cast_as("text"),
+            "archived_at",
+        )
+        .expr_as(
+            Expr::col(("t", "owner_organisation_id")).cast_as("text"),
+            "owner_organisation_id",
+        )
+        .expr_as(
+            Expr::col(("t", "building_block_id")).cast_as("text"),
+            "building_block_id",
+        )
+        .expr_as(
+            Expr::col(("t", "building_block_source_id")).cast_as("text"),
+            "building_block_source_id",
+        )
+        .from_as(("private", "library_templates"), "t")
+        .and_where(uuid_set("id", template_ids))
+        .order_by(("t", "id"), Order::Asc)
+        .limit(51)
+        .take()
+}
 
-        let (mut topics_q, topics_alias) = child_arm(
-            "topic",
-            "ltp",
+fn topics_query(template_ids: &[String]) -> SelectStatement {
+    Query::select()
+        .expr_as(
             Expr::col(("tp", "template_id")).cast_as("text"),
-            Expr::col(("tp", "kind")).cast_as("text"),
-            [
-                Expr::col(("tp", "label_de")),
-                Expr::col(("tp", "label_en")),
-                null_text(),
-                null_text(),
-                null_text(),
-                null_text(),
-                null_text(),
-                null_text(),
-            ],
-            [null_bool(), null_bool()],
-            null_int(),
-        );
-        topics_q
-            .from_as(("private", "library_export_topics"), "tp")
-            .and_where(uuid_set("template_id", params.template_ids))
-            .order_by(("tp", "template_id"), Order::Asc)
-            .order_by(("tp", "kind"), Order::Asc)
-            .order_by(("tp", "label_de"), Order::Asc)
-            .order_by(("tp", "label_en"), Order::Asc)
-            .limit(2501);
-        combined.union(UnionType::All, wrap_arm(topics_q, topics_alias));
-    }
-
-    combined
+            "template_id",
+        )
+        .expr_as(Expr::col(("tp", "kind")).cast_as("text"), "kind")
+        .expr_as(Expr::col(("tp", "label_de")), "label_de")
+        .expr_as(Expr::col(("tp", "label_en")), "label_en")
+        .from_as(("private", "library_export_topics"), "tp")
+        .and_where(uuid_set("template_id", template_ids))
+        .order_by(("tp", "template_id"), Order::Asc)
+        .order_by(("tp", "kind"), Order::Asc)
+        .order_by(("tp", "label_de"), Order::Asc)
+        .order_by(("tp", "label_en"), Order::Asc)
+        .limit(2501)
+        .take()
 }
 
 pub(super) async fn run_children(
     db: &mut PgConnection,
     params: &ChildrenQuery<'_>,
 ) -> Result<RunChildren> {
-    let (sql, args) = statement(&run_children_query(params));
     let mut result = RunChildren::default();
-    let mut rows = sqlx::query_as_with::<_, ChildRow, _>(sql, args).fetch(db);
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let row = row?;
-        match row.kind.as_str() {
-            "slot" => result.slots.push(SlotRow {
-                course_run_id: row.key1.ok_or(ReadError::Invalid)?,
-                id: row.key2.ok_or(ReadError::Invalid)?,
-                starts_at: row.t1.ok_or(ReadError::Invalid)?,
-                ends_at: row.t2.ok_or(ReadError::Invalid)?,
-            }),
-            "offer" => result.offers.push(OfferRow {
-                course_run_id: row.key1.ok_or(ReadError::Invalid)?,
-                id: row.key2.ok_or(ReadError::Invalid)?,
-                title: row.t1.ok_or(ReadError::Invalid)?,
-                status: row.t2.ok_or(ReadError::Invalid)?,
-                claim_deadline: row.t3,
-                company_internal: row.b1.ok_or(ReadError::Invalid)?,
-                mine: row.b2.ok_or(ReadError::Invalid)?,
-                capacity: row.i1.ok_or(ReadError::Invalid)?,
-            }),
-            "assignment" => result.assignments.push(AssignmentRow {
-                job_id: row.key1.ok_or(ReadError::Invalid)?,
-                lecturer_id: row.key2.ok_or(ReadError::Invalid)?,
-                display_name: row.t1,
-            }),
-            "customer" => result.customers.push(CustomerRow {
-                id: row.key1.ok_or(ReadError::Invalid)?,
-                name: row.t1.ok_or(ReadError::Invalid)?,
-                archived_at: row.t2,
-            }),
-            "template" => result.templates.push(TemplateRow {
-                id: row.key1.ok_or(ReadError::Invalid)?,
-                title: row.t1,
-                description: row.t2,
-                syllabus: row.t3,
-                prerequisites: row.t4,
-                archived_at: row.t5,
-                owner_organisation_id: row.t6,
-                building_block_id: row.t7,
-                building_block_source_id: row.t8,
-                exam_required: row.b1.ok_or(ReadError::Invalid)?,
-            }),
-            "topic" => result.topics.push(TopicRow {
-                template_id: row.key1.ok_or(ReadError::Invalid)?,
-                kind: row.key2.ok_or(ReadError::Invalid)?,
-                label_de: row.t1,
-                label_en: row.t2,
-            }),
-            _ => return Err(ReadError::Invalid),
-        }
+    let (sql, args) = statement(&slots_query(params.run_ids));
+    result.slots = sqlx::query_as_with::<_, SlotRow, _>(sql, args)
+        .fetch_all(&mut *db)
+        .await?;
+
+    let (sql, args) = statement(&offers_query(params.run_ids, params.internal, params.own));
+    result.offers = sqlx::query_as_with::<_, OfferRow, _>(sql, args)
+        .fetch_all(&mut *db)
+        .await?;
+    if result.offers.len() > 2000 {
+        return Err(ReadError::TooLarge);
     }
+
+    if params.assignments && !result.offers.is_empty() {
+        let offer_ids: Vec<String> = result.offers.iter().map(|o| o.id.clone()).collect();
+        let (sql, args) = statement(&assignments_query(&offer_ids));
+        result.assignments = sqlx::query_as_with::<_, AssignmentRow, _>(sql, args)
+            .fetch_all(&mut *db)
+            .await?;
+    }
+
+    if params.metadata && !params.company_ids.is_empty() {
+        let (sql, args) = statement(&customers_query(params.company_ids));
+        result.customers = sqlx::query_as_with::<_, CustomerRow, _>(sql, args)
+            .fetch_all(&mut *db)
+            .await?;
+    }
+
+    if params.metadata && !params.template_ids.is_empty() {
+        let (sql, args) = statement(&templates_query(params.template_ids, params.full));
+        result.templates = sqlx::query_as_with::<_, TemplateRow, _>(sql, args)
+            .fetch_all(&mut *db)
+            .await?;
+
+        let (sql, args) = statement(&topics_query(params.template_ids));
+        result.topics = sqlx::query_as_with::<_, TopicRow, _>(sql, args)
+            .fetch_all(db)
+            .await?;
+    }
+
     Ok(result)
 }
 
@@ -709,53 +567,38 @@ mod tests {
     }
 
     #[test]
-    fn run_children_query_batches_requested_arms_with_limits() {
+    fn run_children_queries_stay_simple_and_avoid_union_all() {
         let run_ids = vec!["00000000-0000-4000-8000-000000000001".into()];
+        let offer_ids = vec!["00000000-0000-4000-8000-000000000004".into()];
         let company_ids = vec!["00000000-0000-4000-8000-000000000002".into()];
         let template_ids = vec!["00000000-0000-4000-8000-000000000003".into()];
-        let (sql, _) = statement(&run_children_query(&ChildrenQuery {
-            run_ids: &run_ids,
-            internal: false,
-            own: false,
-            assignments: true,
-            metadata: true,
-            full: true,
-            company_ids: &company_ids,
-            template_ids: &template_ids,
-        }));
-        let plain = sql.0;
-        for marker in [
-            r#""private"."library_slots""#,
-            r#""private"."library_offers_v2""#,
-            r#""private"."library_assignments""#,
-            r#""private"."library_customers""#,
-            r#""private"."library_templates""#,
-            r#""private"."library_export_topics""#,
-            "UNION ALL",
-            r#""tp"."kind""#,
+        let (slots, _) = statement(&slots_query(&run_ids));
+        let (offers, _) = statement(&offers_query(&run_ids, true, true));
+        let (assignments, _) = statement(&assignments_query(&offer_ids));
+        let (customers, _) = statement(&customers_query(&company_ids));
+        let (templates, _) = statement(&templates_query(&template_ids, true));
+        let (topics, _) = statement(&topics_query(&template_ids));
+        assert!(slots.0.contains(r#""private"."library_slots""#));
+        assert!(offers.0.contains(r#""private"."library_offers_v2""#));
+        assert!(offers.0.contains(r#""o"."company_internal""#));
+        assert!(offers.0.contains(r#""o"."mine""#));
+        assert!(assignments.0.contains(r#""private"."library_assignments""#));
+        assert!(!assignments.0.contains("library_offers_v2"));
+        assert!(customers.0.contains(r#""private"."library_customers""#));
+        assert!(templates.0.contains(r#""private"."library_templates""#));
+        assert!(topics.0.contains(r#""private"."library_export_topics""#));
+        assert!(topics.0.contains(r#""tp"."kind""#));
+        for sql in [
+            slots.0,
+            offers.0,
+            assignments.0,
+            customers.0,
+            templates.0,
+            topics.0,
         ] {
-            assert!(plain.contains(marker), "missing {marker} in {plain}");
+            assert!(!sql.contains("UNION ALL"), "{sql}");
+            assert!(!sql.contains("IS NULL"), "{sql}");
         }
-        assert!(!plain.contains("IS NULL"), "{plain}");
-        assert_eq!(plain.matches("LIMIT").count(), 6, "{plain}");
-
-        let (sql, _) = statement(&run_children_query(&ChildrenQuery {
-            run_ids: &run_ids,
-            internal: true,
-            own: true,
-            assignments: false,
-            metadata: false,
-            full: false,
-            company_ids: &[],
-            template_ids: &[],
-        }));
-        let minimal = sql.0;
-        assert!(!minimal.contains("library_assignments"), "{minimal}");
-        assert!(!minimal.contains("library_customers"), "{minimal}");
-        assert!(!minimal.contains("library_templates"), "{minimal}");
-        assert!(!minimal.contains("library_export_topics"), "{minimal}");
-        assert!(minimal.contains(r#""o"."company_internal""#), "{minimal}");
-        assert!(minimal.contains(r#""o"."mine""#), "{minimal}");
     }
 
     #[test]
@@ -856,10 +699,7 @@ mod tests {
         assert!(!companies.contains("library_offers_v2"), "{companies}");
         assert!(companies.contains(r#""sort_key""#), "{companies}");
         assert!(companies.contains("LIMIT"), "{companies}");
-
-        let (sql, _) = statement(&facets_query(true, false));
-        let combined = sql.0;
-        assert!(combined.contains("UNION ALL"), "{combined}");
-        assert_eq!(combined.matches("LIMIT").count(), 2, "{combined}");
+        assert!(!lecturers.contains("UNION ALL"), "{lecturers}");
+        assert!(!companies.contains("UNION ALL"), "{companies}");
     }
 }

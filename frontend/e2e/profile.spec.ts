@@ -65,6 +65,34 @@ test('own CV and explicit qualification consent', async ({ page }) => {
         return reply({ visible: false, can_share: true, version: 0 })
       case 'personal_calendar_window':
         return reply({ items: [], has_more: false, next_cursor: null })
+      case 'analytics_report': {
+        const amount = {
+          past_net: 0,
+          future_net: 0,
+          past_gross: null,
+          future_gross: null,
+          missing_gross: null,
+          lecturer_cash: 0,
+          customer_cash: null,
+        }
+        return reply({
+          time_zone: 'Europe/Berlin',
+          can_model_pipeline: false,
+          months: [
+            {
+              month: req.postDataJSON().p_from,
+              history: false,
+              forecast: true,
+              past_assignments: 0,
+              future_assignments: 0,
+              past_minutes: 0,
+              future_minutes: 0,
+              open_positions: null,
+              currencies: { EUR: amount, AUD: amount },
+            },
+          ],
+        })
+      }
       case 'session_directory': {
         const lookup = req.postDataJSON().p_lookup
         if (lookup === 'roles') return reply(['lecturer'])

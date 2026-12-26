@@ -191,6 +191,7 @@ function openProfile(participantId: string, name: string) {
         >
           <div class="flex min-w-0 flex-wrap items-center gap-2">
             <UButton
+              type="button"
               color="neutral"
               variant="ghost"
               size="sm"
@@ -201,6 +202,7 @@ function openProfile(participantId: string, name: string) {
             </UButton>
             <UButton
               v-if="row.version_id"
+              type="button"
               color="neutral"
               variant="outline"
               size="xs"
@@ -256,6 +258,7 @@ function openProfile(participantId: string, name: string) {
           Bewertungen speichern
         </UButton>
         <UButton
+          type="button"
           color="primary"
           variant="solid"
           icon="i-lucide-send"
@@ -267,6 +270,7 @@ function openProfile(participantId: string, name: string) {
         </UButton>
         <UButton
           v-if="importRoster.length"
+          type="button"
           color="neutral"
           variant="soft"
           icon="i-lucide-upload"

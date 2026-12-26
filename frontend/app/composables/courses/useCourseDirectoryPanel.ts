@@ -362,7 +362,7 @@ export function useCourseDirectoryPanel({ props, onRefresh }: UseCourseDirectory
       selectedCompanyId.value || selectedLecturerId.value || debouncedSearch.value,
     )
     const args = {
-      ...courseRequest(actor, cursor, true, true),
+      ...courseRequest(actor, cursor, true),
       company: selectedCompanyId.value,
       ...(selectedLecturerId.value ? { lecturer: selectedLecturerId.value } : {}),
       ...(debouncedSearch.value ? { search: debouncedSearch.value } : {}),

@@ -229,14 +229,34 @@ export async function prefetchCourseLibrary(
   }
 }
 
+export interface IdlePrefetchOptions {
+  roles?: readonly string[]
+  path?: string
+}
+
 /** Schedule idle-time speculative prefetching after initial dashboard boot. */
 export function scheduleIdlePrefetch(
   client: SupabaseClient,
   session: Session,
   permKey: string,
   delayMs = 200,
+  options?: IdlePrefetchOptions,
 ): () => void {
   if (typeof window === 'undefined') return () => {}
+  const permSet = new Set(
+    permKey
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean),
+  )
+  const roles = options?.roles ?? []
+  const isGuestOnly = permSet.size === 0 && roles.length > 0 && roles.every((role) => role === 'guest')
+  if (isGuestOnly) return () => {}
+
+  const canPrefetchCourses = permSet.has('courses.manage') && options?.path === '/courses'
+  const shouldPrefetchCalendar = options?.path === '/calendar'
+  if (!canPrefetchCourses && !shouldPrefetchCalendar) return () => {}
+
   const controller = new AbortController()
   let cancelled = false
   let idleHandle: number | undefined
@@ -244,8 +264,13 @@ export function scheduleIdlePrefetch(
 
   const run = () => {
     if (cancelled || !isOnlineAndVisible()) return
-    void prefetchCalendarCourses(client, session, permKey, { signal: controller.signal })
-    void prefetchCourseLibrary(client, session, permKey, controller.signal)
+    const currentPath = window.location.pathname.replace(/\/$/, '') || '/'
+    if (shouldPrefetchCalendar && currentPath === '/calendar') {
+      void prefetchCalendarCourses(client, session, permKey, { signal: controller.signal })
+    }
+    if (canPrefetchCourses && currentPath === '/courses') {
+      void prefetchCourseLibrary(client, session, permKey, controller.signal)
+    }
   }
 
   const delayTimer = setTimeout(() => {

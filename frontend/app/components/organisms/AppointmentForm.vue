@@ -71,10 +71,15 @@ function change(field: keyof AppointmentDraft, value: string | number | null | u
     <p v-if="confirming" role="alert" class="font-medium">Diesen privaten Termin endgültig löschen?</p>
     <div class="flex flex-wrap gap-2">
       <template v-if="confirming">
-        <UButton color="error" variant="solid" :disabled="busy" @click="$emit('remove')"
+        <UButton type="button" color="error" variant="solid" :disabled="busy" @click="$emit('remove')"
           >Löschen bestätigen</UButton
         >
-        <UButton color="neutral" variant="outline" :disabled="busy" @click="$emit('confirm', false)"
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          :disabled="busy"
+          @click="$emit('confirm', false)"
           >Zurück</UButton
         >
       </template>
@@ -83,10 +88,16 @@ function change(field: keyof AppointmentDraft, value: string | number | null | u
           busy ? 'Speichert …' : series ? 'Serie prüfen' : 'Speichern'
         }}</UButton>
         <slot name="actions" />
-        <UButton color="neutral" variant="outline" :disabled="busy" @click="$emit('cancel')"
+        <UButton type="button" color="neutral" variant="outline" :disabled="busy" @click="$emit('cancel')"
           >Abbrechen</UButton
         >
-        <UButton v-if="editing" color="error" variant="ghost" :disabled="busy" @click="$emit('confirm', true)"
+        <UButton
+          type="button"
+          v-if="editing"
+          color="error"
+          variant="ghost"
+          :disabled="busy"
+          @click="$emit('confirm', true)"
           >Löschen</UButton
         >
       </template>

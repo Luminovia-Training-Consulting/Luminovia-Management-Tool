@@ -297,11 +297,18 @@ function format(slot: { starts_at: string; ends_at: string }) {
         <template v-if="transferError">
           <UAlert color="error" variant="subtle" role="alert" :description="transferError" />
           <div class="flex flex-wrap justify-end gap-2">
-            <UButton color="neutral" variant="outline" @click="reload">Serie neu laden</UButton>
+            <UButton type="button" color="neutral" variant="outline" @click="reload">Serie neu laden</UButton>
           </div>
         </template>
         <div v-else class="flex flex-wrap justify-end gap-2">
-          <UButton v-if="review" color="neutral" variant="outline" :disabled="busy" @click="back">
+          <UButton
+            v-if="review"
+            type="button"
+            color="neutral"
+            variant="outline"
+            :disabled="busy"
+            @click="back"
+          >
             Zurück zur Bearbeitung
           </UButton>
           <UButton

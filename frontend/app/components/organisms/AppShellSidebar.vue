@@ -29,7 +29,7 @@ const emit = defineEmits<{
     :class="
       cn(
         'portal-shell-chrome dark sidebar-surface sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-hairline/60 text-default lg:flex',
-        collapsed ? 'w-20' : 'w-66',
+        collapsed ? 'w-20' : 'w-72',
       )
     "
   >

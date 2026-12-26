@@ -134,7 +134,7 @@ function onToggle(next: boolean) {
             >
               <UIcon :name="item.icon ?? 'i-lucide-circle'" class="size-4 shrink-0" />
             </span>
-            <span class="min-w-0 text-start wrap-anywhere">{{ item.label }}</span>
+            <span class="min-w-0 truncate text-start" :title="item.label">{{ item.label }}</span>
             <UBadge
               v-if="item.badge !== undefined"
               color="neutral"
@@ -208,7 +208,7 @@ function onToggle(next: boolean) {
           >
             <UIcon :name="item.icon ?? 'i-lucide-circle'" class="size-4 shrink-0" />
           </span>
-          <span class="min-w-0 text-start wrap-anywhere">{{ item.label }}</span>
+          <span class="min-w-0 truncate text-start" :title="item.label">{{ item.label }}</span>
           <UBadge
             v-if="item.badge !== undefined"
             color="neutral"

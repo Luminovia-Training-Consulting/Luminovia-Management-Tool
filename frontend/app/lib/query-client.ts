@@ -1,5 +1,6 @@
 import { QueryClient, type QueryKey } from '@tanstack/vue-query'
 import { isReadErrorExhausted } from './read-retry'
+import { clearRecentErrorRequestId } from './request-correlation'
 import { accessDenied } from './scoped-rpc'
 
 export const SWR_STALE_WINDOW_MS = 5 * 60_000
@@ -455,6 +456,7 @@ export function invalidateDomainQueries(...prefixes: string[]): void {
  */
 export function clearPortalQueries(): void {
   clearEpoch++
+  clearRecentErrorRequestId()
   void portalQueryClient.cancelQueries()
   portalQueryClient.clear()
   for (const hook of clearHooks) {

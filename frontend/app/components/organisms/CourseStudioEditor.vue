@@ -34,8 +34,12 @@ const reviewKinds = ['request_review', 'approve_review', 'return_review', 'cance
 
 const props = defineProps<{ room: CourseWorkspace; data: Studio }>()
 const emit = defineEmits<{ change: [action: StudioChange] }>()
+function cloneCurriculum(value: Curriculum): Curriculum {
+  return JSON.parse(JSON.stringify(value)) as Curriculum
+}
+
 const initial = shallowRef<Curriculum>(props.data.draft_content ?? props.data.published_content)
-const draft = ref<Curriculum>(structuredClone(initial.value))
+const draft = ref<Curriculum>(cloneCurriculum(initial.value))
 const moduleIndex = ref('0')
 const lessonIndex = ref('0')
 const date = ref('')
@@ -142,7 +146,7 @@ watch(
       if (!dirty.value && !bodyPendingParse) {
         const nextInitial = props.data.draft_content ?? props.data.published_content
         initial.value = nextInitial
-        const cloned = structuredClone(nextInitial)
+        const cloned = cloneCurriculum(nextInitial)
         suppressDirtyWatchRef = cloned
         draft.value = cloned
         syncBodyText()
@@ -158,7 +162,7 @@ watch(
     validationPending.value = false
     const nextInitial = props.data.draft_content ?? props.data.published_content
     initial.value = nextInitial
-    const cloned = structuredClone(nextInitial)
+    const cloned = cloneCurriculum(nextInitial)
     suppressDirtyWatchRef = cloned
     draft.value = cloned
     dirty.value = false

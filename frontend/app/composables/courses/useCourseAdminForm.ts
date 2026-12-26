@@ -435,16 +435,20 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
         .catch(() => {
           // Keep current organisation selectable even if full directory fails.
         }),
-      sessionRequest(portal, current, 'course_chat_protection', { p_run_id: currentCourse.id }, signal)
-        .then((data) => {
-          if (signal.aborted) return
-          const parsed = chatProtectionSchema.safeParse(data)
-          if (parsed.success) chatProtection.value = parsed.data
-        })
-        .catch(() => {
-          // Optional chat protection panel.
-        }),
     ]
+    if (isAdmin.value || roles.value.includes('client')) {
+      tasks.push(
+        sessionRequest(portal, current, 'course_chat_protection', { p_run_id: currentCourse.id }, signal)
+          .then((data) => {
+            if (signal.aborted) return
+            const parsed = chatProtectionSchema.safeParse(data)
+            if (parsed.success) chatProtection.value = parsed.data
+          })
+          .catch(() => {
+            // Optional chat protection panel.
+          }),
+      )
+    }
 
     const firstJob = currentCourse.jobs[0]
     if (firstJob) {

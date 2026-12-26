@@ -63,9 +63,10 @@ export default {
     )
     return [...routes, ...aliases.filter((entry) => !routes.some((route) => route.path === entry.path))]
   },
-  scrollBehavior(to, _from, savedPosition) {
+  scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition
     if (to.hash) return { el: to.hash }
+    if (to.path === from.path) return false
     return { top: 0, behavior: 'instant' }
   },
 } satisfies RouterConfig

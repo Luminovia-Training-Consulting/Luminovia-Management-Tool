@@ -11,7 +11,7 @@ export default defineAppConfig({
     },
     button: {
       slots: {
-        base: 'min-h-11 font-semibold cursor-pointer transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        base: 'min-h-11 justify-center font-semibold cursor-pointer transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
       },
       defaultVariants: {
         size: 'md',
@@ -51,17 +51,17 @@ export default defineAppConfig({
     },
     input: {
       slots: {
-        base: 'min-h-11 rounded-xl',
+        base: 'min-h-11 rounded-lg',
       },
     },
     textarea: {
       slots: {
-        base: 'rounded-xl',
+        base: 'rounded-lg',
       },
     },
     select: {
       slots: {
-        base: 'min-h-11 rounded-xl',
+        base: 'min-h-11 rounded-lg',
       },
     },
     tabs: {

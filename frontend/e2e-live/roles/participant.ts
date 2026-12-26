@@ -35,7 +35,7 @@ export async function runParticipantRoleCheck(page: Page) {
   }
 
   await visitRoute(page, '/help')
-  await expect(page.getByRole('heading', { name: /Hilfe/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Hilfe/, level: 2 })).toBeVisible()
 
   tracker.assertClean()
 }

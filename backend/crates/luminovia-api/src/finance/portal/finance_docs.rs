@@ -226,7 +226,6 @@ pub(super) async fn dispatch(
     next: Next,
     dashboard: &DashboardRepository,
     allowed_origin: &HeaderValue,
-    tenant: &str,
     headers: &mut HeaderMap,
     request_id: u64,
 ) -> Result<Response, Failure> {
@@ -255,7 +254,7 @@ pub(super) async fn dispatch(
     }
 
     if route == Route::CertificateVerify {
-        let key = certificate_signing_key(tenant);
+        let key = certificate_signing_key()?;
         let today = today_utc_iso();
         return handle_certificate_verify(&request, &key, &today);
     }
@@ -274,7 +273,8 @@ pub(super) async fn dispatch(
             json_response(StatusCode::OK, &snapshot)
         }
         Route::CertificatePdf => {
-            let key = certificate_signing_key(tenant);
+            require_certificate_issuer_access(next, auth, request_id).await?;
+            let key = certificate_signing_key()?;
             let origin = allowed_origin
                 .to_str()
                 .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?;
@@ -295,19 +295,24 @@ pub(super) async fn dispatch(
     }
 }
 
-fn certificate_signing_key(tenant: &str) -> [u8; 32] {
-    let secret = std::env::var("LUMINOVIA_CERTIFICATE_VERIFY_SECRET")
-        .ok()
+fn certificate_signing_key_from(
+    primary: Option<&str>,
+    fallback: Option<&str>,
+) -> Result<[u8; 32], Failure> {
+    let secret = primary
         .filter(|value| !value.trim().is_empty())
-        .or_else(|| {
-            std::env::var("CALENDAR_FEED_SECRET")
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-        });
-    match secret {
-        Some(value) => certificate_verify::derive_signing_key(value.as_bytes()),
-        None => certificate_verify::derive_signing_key(tenant.as_bytes()),
-    }
+        .or_else(|| fallback.filter(|value| !value.trim().is_empty()))
+        .ok_or((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "certificate_signing_unconfigured",
+        ))?;
+    Ok(certificate_verify::derive_signing_key(secret.as_bytes()))
+}
+
+fn certificate_signing_key() -> Result<[u8; 32], Failure> {
+    let primary = std::env::var("LUMINOVIA_CERTIFICATE_VERIFY_SECRET").ok();
+    let fallback = std::env::var("CALENDAR_FEED_SECRET").ok();
+    certificate_signing_key_from(primary.as_deref(), fallback.as_deref())
 }
 
 fn today_utc_iso() -> String {
@@ -385,6 +390,61 @@ async fn require_finance_access(
     let access: AccountingAccess = serde_json::from_slice(&bytes)
         .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?;
     if !access.can_manage_customer_invoices && !access.can_export_all_lecturers {
+        return Err((StatusCode::FORBIDDEN, "forbidden"));
+    }
+    Ok(())
+}
+
+async fn require_certificate_issuer_access(
+    next: Next,
+    auth: HeaderValue,
+    request_id: u64,
+) -> Result<(), Failure> {
+    let response = tokio::time::timeout(
+        AUTH_TIMEOUT,
+        super::forward(
+            next,
+            "get_my_permissions",
+            auth,
+            Bytes::from_static(b"{}"),
+            true,
+            request_id,
+            true,
+        ),
+    )
+    .await
+    .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))??;
+
+    match response.status() {
+        StatusCode::OK => {}
+        StatusCode::UNAUTHORIZED => {
+            return Err((StatusCode::UNAUTHORIZED, "authentication_required"));
+        }
+        StatusCode::FORBIDDEN => {
+            return Err((StatusCode::FORBIDDEN, "forbidden"));
+        }
+        _ => {
+            return Err((StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"));
+        }
+    }
+
+    let is_json = single_header(response.headers(), "content-type")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"));
+    if !is_json {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"));
+    }
+
+    let bytes = axum::body::to_bytes(response.into_body(), ACCESS_RESPONSE_LIMIT)
+        .await
+        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?;
+    let permissions: Vec<String> = serde_json::from_slice(&bytes)
+        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?;
+    if !permissions
+        .iter()
+        .any(|p| p == "courses.manage" || p == "users.manage")
+    {
         return Err((StatusCode::FORBIDDEN, "forbidden"));
     }
     Ok(())
@@ -1201,21 +1261,50 @@ mod tests {
         access_payload: Value,
         access_status: StatusCode,
     ) -> Router {
-        let inner = Router::new().route(
-            "/rest/v1/rpc/accounting_access",
-            post(move || {
-                let payload = access_payload.clone();
-                async move {
-                    let mut resp = Response::new(Body::from(payload.to_string()));
-                    *resp.status_mut() = access_status;
-                    resp.headers_mut().insert(
-                        header::CONTENT_TYPE,
-                        HeaderValue::from_static("application/json"),
-                    );
-                    resp
-                }
-            }),
-        );
+        build_router_with_permissions(
+            harness,
+            access_payload,
+            access_status,
+            json!(["courses.manage"]),
+        )
+    }
+
+    fn build_router_with_permissions(
+        harness: TestHarness,
+        access_payload: Value,
+        access_status: StatusCode,
+        permissions_payload: Value,
+    ) -> Router {
+        let inner = Router::new()
+            .route(
+                "/rest/v1/rpc/accounting_access",
+                post(move || {
+                    let payload = access_payload.clone();
+                    async move {
+                        let mut resp = Response::new(Body::from(payload.to_string()));
+                        *resp.status_mut() = access_status;
+                        resp.headers_mut().insert(
+                            header::CONTENT_TYPE,
+                            HeaderValue::from_static("application/json"),
+                        );
+                        resp
+                    }
+                }),
+            )
+            .route(
+                "/rest/v1/rpc/get_my_permissions",
+                post(move || {
+                    let payload = permissions_payload.clone();
+                    async move {
+                        let mut resp = Response::new(Body::from(payload.to_string()));
+                        resp.headers_mut().insert(
+                            header::CONTENT_TYPE,
+                            HeaderValue::from_static("application/json"),
+                        );
+                        resp
+                    }
+                }),
+            );
         Router::new()
             .fallback_service(inner)
             .layer(middleware::from_fn(move |request: Request, next: Next| {
@@ -1272,6 +1361,7 @@ mod tests {
                         match route {
                             Route::CertificateVerify => Err((StatusCode::NOT_FOUND, "not_found")),
                             Route::CertificatePdf => {
+                                require_certificate_issuer_access(next, auth, 42).await?;
                                 handle_certificate_pdf(request, &harness.key, ORIGIN).await
                             }
                             Route::InvoiceEDocument => {
@@ -2078,5 +2168,67 @@ mod tests {
         );
         assert_eq!(safe_filename_segment("///", 64, "inv"), "inv");
         assert_eq!(safe_filename_segment(&"a".repeat(100), 16, "inv").len(), 16);
+    }
+
+    #[test]
+    fn certificate_signing_key_fails_closed_without_secret() {
+        assert_eq!(
+            certificate_signing_key_from(None, None),
+            Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                "certificate_signing_unconfigured",
+            ))
+        );
+        assert_eq!(
+            certificate_signing_key_from(Some("   "), Some("")),
+            Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                "certificate_signing_unconfigured",
+            ))
+        );
+        assert_eq!(
+            certificate_signing_key_from(Some("primary-secret"), Some("fallback-secret")).unwrap(),
+            certificate_verify::derive_signing_key(b"primary-secret")
+        );
+        assert_eq!(
+            certificate_signing_key_from(Some("  "), Some("fallback-secret")).unwrap(),
+            certificate_verify::derive_signing_key(b"fallback-secret")
+        );
+    }
+
+    #[tokio::test]
+    async fn certificate_pdf_denies_non_staff_caller() {
+        let (gotrue, stop) = spawn_mock_gotrue().await;
+        let app = build_router_with_permissions(
+            test_harness(&gotrue),
+            deny_finance_json(),
+            StatusCode::OK,
+            json!([]),
+        );
+        let jwt = bearer_jwt(&gotrue);
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(CERTIFICATE_PDF_PATH)
+                    .header(header::AUTHORIZATION, &jwt)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "certificate_id": "LUM-2026-0042",
+                            "holder_name": "Erika Mustermann",
+                            "course_title": "Testkurs",
+                            "issuer_name": "Luminovia",
+                            "issued_on": "2026-12-01",
+                            "locale": "de"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        let _ = stop.send(true);
     }
 }

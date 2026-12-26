@@ -324,6 +324,7 @@ async function commitImport(): Promise<number | undefined> {
           </UButton>
           <UButton
             v-if="state.review && !state.review.released_at && !hasDraft"
+            type="button"
             color="primary"
             variant="solid"
             icon="i-lucide-send"

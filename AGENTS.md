@@ -69,4 +69,13 @@ All frontend components MUST use **Nuxt UI v4** + **Tailwind CSS v4** syntax —
 - **Tailwind CSS v4 tokens:** Configure `@import 'tailwindcss' source('../');`, `@import '@nuxt/ui';`, and `@theme inline { ... }` in `frontend/app/assets/main.css` (and defaults in `frontend/app/app.config.ts`). Use semantic v4 classes (`bg-default`, `bg-elevated`, `text-default`, `text-muted`, `border-default`); do NOT introduce `tailwind.config.js` or raw hex colors in components.
 - **Large SFC decomposition rule:** Any Vue SFC exceeding **400 LOC** (e.g., `CourseAdminEditDialog.vue`) MUST be split into a thin `.vue` template plus an extracted composable (e.g., `useCourseAdminForm.ts`) and focused subcomponents.
 
+## Engineering & Release Discipline
+
+1. **Green-First CI Gate:** All real Postgres selfhost and browser E2E checks must be green before landing changes on `main` or cutting a release.
+2. **Real Postgres 17 Verification & Simple SQL:** Verify `*_dao.rs` and `luminovia-reader` queries against real PostgreSQL 17, preferring simple indexed SQL over brittle `UNION ALL` queries.
+3. **Product Reduction over 100% Legacy Parity:** Cut clutter and unused legacy features rather than reproducing them; each page must serve one clear primary task.
+4. **Fixed 3 UI Archetypes & Automated Conformance Guards:** Keep views on the 3 fixed archetypes (Card Grid + Large Modal; Clean Table/List + Detail; Guided Multi-Step Wizard), preserve central router scroll handling, and enforce automated conformance checks (`UButton` explicit `type` inside forms, same-path `scrollBehavior` guard).
+5. **Small Verified Vertical Slices:** Ship and verify one slice end-to-end in browser and CI before starting the next.
+6. **Atomic KVM 2 Rollout & Auto-Rollback:** Deploy atomically to KVM 2 with a mandatory automated post-deploy smoke-check and automatic rollback on failure.
+
 See [docs/AGENTS.md](docs/AGENTS.md) for full authorization, privacy, i18n, comment, Git, and approval rules.

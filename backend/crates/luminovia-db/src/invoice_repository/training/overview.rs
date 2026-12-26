@@ -175,7 +175,9 @@ pub(crate) async fn card_progress_map(
         let Some(checks) = settings.get(&id) else {
             continue;
         };
-        by_id.insert(id, progress(course, &checks.evaluate(course, now)?));
+        if let Ok(evaluated) = checks.evaluate(course, now) {
+            by_id.insert(id, progress(course, &evaluated));
+        }
     }
     Ok(by_id)
 }

@@ -294,6 +294,7 @@ function close() {
         /></label>
         <UButton
           v-if="draft.version"
+          type="button"
           color="neutral"
           variant="outline"
           class="justify-self-start"
@@ -351,10 +352,18 @@ function close() {
       <UButton type="submit" :disabled="busy || !draft.version || hasInvalidEndDate">{{
         review ? 'Vertrag registrieren' : 'Daten prüfen'
       }}</UButton>
-      <UButton v-if="review" color="neutral" variant="outline" :disabled="busy" @click="review = false"
+      <UButton
+        v-if="review"
+        type="button"
+        color="neutral"
+        variant="outline"
+        :disabled="busy"
+        @click="review = false"
         >Zurück</UButton
       >
-      <UButton v-else color="neutral" variant="outline" :disabled="busy" @click="close">Schließen</UButton>
+      <UButton v-else type="button" color="neutral" variant="outline" :disabled="busy" @click="close"
+        >Schließen</UButton
+      >
     </div>
   </form>
 </template>

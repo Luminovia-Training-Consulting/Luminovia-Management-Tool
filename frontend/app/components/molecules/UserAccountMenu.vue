@@ -91,22 +91,22 @@ function handleSignOut() {
       variant="ghost"
       size="sm"
       square
-      class="size-11 shrink-0 rounded-full p-0 hover:ring-2 hover:ring-primary/40"
+      class="size-10 min-h-10 shrink-0 rounded-full p-0 hover:ring-2 hover:ring-primary/35"
       :aria-label="labels.accountAndSettings"
       :title="labels.accountAndSettings"
     >
       <UAvatar
         :src="avatarUrl || undefined"
         :alt="primaryIdentity"
-        class="size-10 border-2 border-primary/30 bg-primary/10 text-primary"
+        class="size-9 bg-primary/10 text-primary ring-1 ring-hairline"
       >
         <span
           v-if="initials"
-          class="flex size-full items-center justify-center rounded-full bg-primary/12 text-xs font-semibold tracking-wide text-primary"
+          class="flex size-full items-center justify-center text-xs leading-none font-semibold tracking-wide text-primary"
         >
           {{ initials }}
         </span>
-        <UIcon v-else name="i-lucide-user-round" class="size-5 text-primary" aria-hidden="true" />
+        <UIcon v-else name="i-lucide-user-round" class="size-4.5 text-primary" aria-hidden="true" />
       </UAvatar>
     </UButton>
     <template #content>

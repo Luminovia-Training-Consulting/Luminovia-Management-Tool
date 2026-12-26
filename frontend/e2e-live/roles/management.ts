@@ -23,7 +23,7 @@ export async function runManagementRoleCheck(page: Page) {
   await expect(page.getByRole('heading', { name: /Alle Rechnungen|Rechnungsbuch/ })).toBeVisible()
 
   await visitRoute(page, '/help')
-  await expect(page.getByRole('heading', { name: /Hilfe/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Hilfe/, level: 2 })).toBeVisible()
 
   tracker.assertClean()
 }

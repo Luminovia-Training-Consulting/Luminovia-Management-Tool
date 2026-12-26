@@ -131,7 +131,7 @@ export function useAgendaScopeAndRoute(opts: {
       if (def === 'personal' && !rolesLoaded.value && !isStaffOrAdmin.value) return true
       return def === 'courses'
     }
-    return true
+    return !rolesLoaded.value && !isStaffOrAdmin.value
   })
   const scope = computed<AgendaScope>(() => (shared.value ? 'courses' : 'personal'))
   const run = computed(() => (shared.value ? z.uuid().safeParse(route.query.run).data : undefined))

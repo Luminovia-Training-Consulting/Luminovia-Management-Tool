@@ -104,7 +104,12 @@ const {
         </CoursePlanForm>
         <div v-for="source in loadErrors" :key="source" role="alert" class="space-y-2">
           <p class="text-danger">{{ sourceNames[source] }} konnten nicht geladen werden.</p>
-          <UButton color="neutral" variant="outline" :disabled="busy || !!loading" @click="load(source)"
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            :disabled="busy || !!loading"
+            @click="load(source)"
             >{{ sourceNames[source] }} erneut laden</UButton
           >
         </div>
@@ -130,6 +135,7 @@ const {
           >
           <UButton
             v-if="review"
+            type="button"
             color="neutral"
             variant="outline"
             class="rounded-full"
@@ -137,7 +143,13 @@ const {
             @click="adjust"
             >Anpassen</UButton
           >
-          <UButton color="neutral" variant="ghost" class="rounded-full" :disabled="busy" @click="close"
+          <UButton
+            type="button"
+            color="neutral"
+            variant="ghost"
+            class="rounded-full"
+            :disabled="busy"
+            @click="close"
             >Abbrechen</UButton
           >
         </div>

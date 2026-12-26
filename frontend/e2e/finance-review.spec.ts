@@ -32,6 +32,8 @@ test('Finance review deep link filters by exact request and checks the contract 
     switch (name) {
       case 'session_directory':
         return reply(['admin'])
+      case 'access':
+        return reply({ can_admin: false, kinds: [] })
       case 'personal_calendar_window':
         return reply({ items: [], has_more: false })
       case 'commercial_access':

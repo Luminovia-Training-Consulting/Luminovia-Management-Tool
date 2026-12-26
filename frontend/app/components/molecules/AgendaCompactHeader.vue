@@ -45,13 +45,7 @@ const emit = defineEmits<{
           Kurse
         </UButton>
       </div>
-      <UButton
-        :to="{ path: '/calendar', query: { scope: shared ? 'courses' : 'personal' } }"
-        color="neutral"
-        variant="outline"
-        size="sm"
-        class="rounded-full"
-      >
+      <UButton to="/calendar" color="neutral" variant="outline" size="sm" class="rounded-full">
         Zum Kalender
       </UButton>
     </div>

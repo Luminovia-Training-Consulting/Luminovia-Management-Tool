@@ -312,7 +312,12 @@ const operations = {
         <UButton type="submit" color="error" variant="solid" :disabled="busy"
           >Für Unternehmen sperren</UButton
         >
-        <UButton color="neutral" variant="outline" :disabled="busy" @click="pendingBlock = undefined"
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          :disabled="busy"
+          @click="pendingBlock = undefined"
           >Abbrechen</UButton
         >
       </form>
@@ -355,7 +360,9 @@ const operations = {
           variant="solid"
           >{{ operations[operation.action] }}</UButton
         >
-        <UButton color="neutral" variant="outline" :disabled="busy" @click="reset">Abbrechen</UButton>
+        <UButton type="button" color="neutral" variant="outline" :disabled="busy" @click="reset"
+          >Abbrechen</UButton
+        >
       </form>
       <JobStaffingOverview
         v-else

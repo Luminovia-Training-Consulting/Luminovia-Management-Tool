@@ -82,7 +82,10 @@ export default defineNuxtPlugin(() => {
             return bootstrapPortalSession(portal, session, knownPerms, controller.signal).then((seeded) => {
               if (controller.signal.aborted || !portal) return
               const permKey = (knownPerms.length ? knownPerms : (seeded?.permissions ?? [])).join(',')
-              cancelIdlePrefetch = scheduleIdlePrefetch(portal, session, permKey, 200)
+              cancelIdlePrefetch = scheduleIdlePrefetch(portal, session, permKey, 200, {
+                roles: seeded?.directory ?? [],
+                path: router.currentRoute.value.path.replace(/\/$/, '') || '/',
+              })
             })
           })
           .catch(() => {

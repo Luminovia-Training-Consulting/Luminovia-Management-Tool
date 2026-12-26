@@ -19,7 +19,7 @@ export async function runCompanyRoleCheck(page: Page) {
   await expect(page.getByRole('heading', { name: 'Rechnungsbuch' })).toBeVisible()
 
   await visitRoute(page, '/help')
-  await expect(page.getByRole('heading', { name: /Hilfe/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Hilfe/, level: 2 })).toBeVisible()
 
   tracker.assertClean()
 }

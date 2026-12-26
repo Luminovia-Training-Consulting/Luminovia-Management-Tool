@@ -149,7 +149,13 @@ watch(
             :disabled="busy || stale || (saved.mode === mode && saved.lead_hours === Number(hours))"
             >Freigabe speichern</UButton
           >
-          <UButton color="neutral" variant="outline" class="rounded-full" :disabled="busy" @click="request()"
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="request()"
             >Aktuellen Stand laden</UButton
           >
         </div>

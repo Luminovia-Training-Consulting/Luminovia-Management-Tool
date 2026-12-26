@@ -1,10 +1,12 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
+import { z } from 'zod'
 import { usePortal } from './usePortal'
 import { usePortalAuth } from './usePortalAuth'
 import type { CourseDetail } from '~/lib/course-library'
+import { deletionAccess, deletionReceiptSchema, deletionRequest } from '~/lib/entity-removal'
 import type { TemplateContext } from '~/lib/template-library'
 import {
-  runOperations,
+  mayDeleteRun,
   reviewRun,
   removeRun,
   runAttempt,
@@ -13,6 +15,19 @@ import {
   type TemplateReceipt,
   type TemplateAttempt,
 } from '~/lib/template-removal'
+
+const operationsResponseSchema = z.object({ items: z.array(deletionReceiptSchema) })
+
+async function loadRunOperations(ctx: TemplateContext): Promise<TemplateReceipt[] | undefined> {
+  const access = await deletionAccess(ctx)
+  if (ctx.signal.aborted) return undefined
+  if (!mayDeleteRun(access)) return undefined
+  const data = await deletionRequest(ctx, 'operations')
+  if (ctx.signal.aborted) return undefined
+  return operationsResponseSchema
+    .parse(data)
+    .items.filter((item) => item.kind === 'course_run' && item.status !== 'completed')
+}
 
 const messages = {
   denied: 'Keine Berechtigung zum Löschen dieser Durchführung.',
@@ -64,28 +79,33 @@ export function useCourseRemoval(
   watch(course, cancel, { flush: 'sync' })
   watch(
     [enabled, () => session.value?.user.id, retry],
-    (_, __, cleanup) => {
+    ([isEnabled, userId, currentRetry], previousValues, cleanup) => {
       cancel()
       context = undefined
       attempt.value = pending.value = undefined
       notice.value = failure.value = ''
       saving.value = false
       loading.value = false
-      if (!enabled.value || !client || !session.value) return
+      if (!isEnabled || !client || !session.value) return
       const controller = new AbortController()
       const { signal } = controller
       context = { client, session: session.value, signal }
+      const isRetry =
+        previousValues !== undefined &&
+        previousValues[0] === isEnabled &&
+        previousValues[1] === userId &&
+        previousValues[2] !== currentRetry
       loading.value = true
       cleanup(() => {
         controller.abort()
         preview?.abort()
       })
-      void runOperations(context)
+      void loadRunOperations(context)
         .then((rows) => {
           if (!signal.aborted) pending.value = rows
         })
         .catch((error) => {
-          if (!signal.aborted) failure.value = messages[templateFailure(error)]
+          if (!signal.aborted && isRetry) failure.value = messages[templateFailure(error)]
         })
         .finally(() => {
           if (!signal.aborted) loading.value = false

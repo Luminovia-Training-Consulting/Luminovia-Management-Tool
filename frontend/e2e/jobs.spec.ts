@@ -70,6 +70,14 @@ test('lecturer reviews the offer, confirms once and opens the accepted terms, at
         return reply(null)
       case 'my_job_allocation':
         return reply(claims.length ? allocation : null)
+      case 'job_waitlist':
+        return reply({
+          job_id: job,
+          title,
+          joined: false,
+          available: false,
+          can_join: false,
+        })
       case 'job_lifecycle':
         return reply({
           class_name: 'Gruppe A',

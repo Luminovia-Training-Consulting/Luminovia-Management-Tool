@@ -183,6 +183,7 @@ function submit() {
                   @keydown.enter.prevent="lookup"
               /></label>
               <UButton
+                type="button"
                 color="neutral"
                 variant="outline"
                 :disabled="busy || candidatesLoading"
@@ -217,6 +218,7 @@ function submit() {
               <UButton
                 v-for="person in people"
                 :key="person.id"
+                type="button"
                 size="sm"
                 color="neutral"
                 variant="soft"
